@@ -211,6 +211,59 @@ describe("vault store", () => {
     expect(getVaultSession("asus", "192.168.50.1", { ...options, now: now + 500 })).toBeUndefined();
   });
 
+  it("invalidates a cached session when its credential is re-saved (2026-11-30)", () => {
+    const now = 1_000_000;
+    const save = (token: string, at: number) =>
+      saveVaultSecret(
+        { name: "asus", authKind: "bearer", token, hostAllowlist: ["192.168.50.1"] },
+        { ...options, now: at },
+      );
+    save("TOKEN-OLD", now);
+    saveVaultSession("asus", "192.168.50.1", "SESSION-1", now + 10_000, { ...options, now });
+    expect(getVaultSession("asus", "192.168.50.1", { ...options, now: now + 500 })).toBe(
+      "SESSION-1",
+    );
+    // Replacing the credential (same name, new material) bumps its revision...
+    save("TOKEN-NEW", now + 600);
+    // ...so the cached grant is stale: read back undefined → caller re-authenticates
+    // instead of replaying a token minted from the old credential.
+    expect(getVaultSession("asus", "192.168.50.1", { ...options, now: now + 700 })).toBeUndefined();
+    // A fresh login after the bump caches a valid session again (same TTL window).
+    saveVaultSession("asus", "192.168.50.1", "SESSION-2", now + 10_000, {
+      ...options,
+      now: now + 800,
+    });
+    expect(getVaultSession("asus", "192.168.50.1", { ...options, now: now + 900 })).toBe(
+      "SESSION-2",
+    );
+    // Unchanged credential → still no spurious invalidation on re-read.
+    expect(getVaultSession("asus", "192.168.50.1", { ...options, now: now + 950 })).toBe(
+      "SESSION-2",
+    );
+  });
+
+  it("treats a pre-revision (default-0) row pair as valid backcompat", () => {
+    const now = 1_000_000;
+    saveVaultSecret(
+      { name: "legacy-sess", authKind: "bearer", token: "tok", hostAllowlist: ["h.example"] },
+      options,
+    );
+    // Simulate a pre-migration cached session: both revisions default to 0.
+    const { db } = openOpenClawStateDatabase(options);
+    const key = loadOrCreateVaultKey(options.env);
+    const enc = encryptSecret("LEGACY-SESSION", key);
+    db.prepare(
+      `INSERT INTO vault_session (name, host, token_iv, token_cipher, token_tag, expires_at, created_at)
+       VALUES ('legacy-sess', 'h.example', ?, ?, ?, ?, ?)
+       ON CONFLICT(name, host) DO UPDATE SET token_iv = excluded.token_iv, token_cipher = excluded.token_cipher, token_tag = excluded.token_tag, expires_at = excluded.expires_at`,
+    ).run(enc.iv, enc.ciphertext, enc.tag, now + 10_000, now);
+    db.prepare(`UPDATE vault_secret SET cred_revision = 0 WHERE name = 'legacy-sess'`).run();
+    closeOpenClawStateDatabaseForTest();
+    expect(getVaultSession("legacy-sess", "h.example", { ...options, now: now + 500 })).toBe(
+      "LEGACY-SESSION",
+    );
+  });
+
   it("deletes an entry, its grants, and its sessions", () => {
     saveVaultSecret(
       {

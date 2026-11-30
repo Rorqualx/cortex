@@ -346,6 +346,14 @@ export function saveVaultSecret(input: VaultSecretInput, options: VaultStoreOpti
   const now = options.now ?? Date.now();
   const { db } = openOpenClawStateDatabase(options);
   const kysely = getNodeSqliteKysely<VaultDatabase>(db);
+  // Credential revision (2026-11-30): bumped on every create/replace so cached
+  // login sessions captured against an older revision go stale — consumers
+  // re-authenticate instead of replaying a token minted from old material.
+  const priorRevision = executeSqliteQueryTakeFirstSync(
+    db,
+    kysely.selectFrom("vault_secret").select("cred_revision").where("name", "=", name),
+  )?.cred_revision;
+  const credRevision = (priorRevision ?? 0) + 1;
   const values = {
     name,
     host_allowlist_json: JSON.stringify(input.hostAllowlist.map(normalizeHost)),
@@ -360,6 +368,7 @@ export function saveVaultSecret(input: VaultSecretInput, options: VaultStoreOpti
     auth_config_json: JSON.stringify(config),
     credential_type: null,
     description: input.description?.trim() || null,
+    cred_revision: credRevision,
     created_at: now,
     updated_at: now,
   };
@@ -380,6 +389,7 @@ export function saveVaultSecret(input: VaultSecretInput, options: VaultStoreOpti
           auth_config_json: values.auth_config_json,
           credential_type: null,
           description: values.description,
+          cred_revision: credRevision,
           updated_at: now,
         }),
       ),
@@ -497,11 +507,26 @@ export function getVaultSession(
     db,
     kysely
       .selectFrom("vault_session")
-      .select(["token_iv", "token_cipher", "token_tag", "expires_at"])
-      .where("name", "=", name.trim())
-      .where("host", "=", normalizeHost(host)),
+      .leftJoin("vault_secret", "vault_secret.name", "vault_session.name")
+      .select([
+        "vault_session.token_iv",
+        "vault_session.token_cipher",
+        "vault_session.token_tag",
+        "vault_session.expires_at",
+        "vault_session.secret_revision",
+        "vault_secret.cred_revision",
+      ])
+      .where("vault_session.name", "=", name.trim())
+      .where("vault_session.host", "=", normalizeHost(host)),
   );
+  // A revision mismatch (the credential was replaced after this token was
+  // captured) invalidates the cached grant exactly like time expiry. A missing
+  // secret row (orphan/legacy cache) keeps the pre-revision behavior: judged on
+  // time alone — production always deletes sessions with their secret.
   if (!row || row.expires_at <= now) {
+    return undefined;
+  }
+  if (row.cred_revision !== null && row.secret_revision !== row.cred_revision) {
     return undefined;
   }
   const key = loadOrCreateVaultKey(options.env ?? process.env);
@@ -522,6 +547,12 @@ export function saveVaultSession(
   const encrypted = encryptSecret(token, key);
   const { db } = openOpenClawStateDatabase(options);
   const kysely = getNodeSqliteKysely<VaultDatabase>(db);
+  // Pin the secret's current credential revision onto the cached token so a
+  // later save/replace (revision bump) invalidates this grant.
+  const secretRevision = executeSqliteQueryTakeFirstSync(
+    db,
+    kysely.selectFrom("vault_secret").select("cred_revision").where("name", "=", name.trim()),
+  )?.cred_revision;
   executeSqliteQuerySync(
     db,
     kysely
@@ -533,6 +564,7 @@ export function saveVaultSession(
         token_cipher: encrypted.ciphertext,
         token_tag: encrypted.tag,
         expires_at: expiresAt,
+        secret_revision: secretRevision ?? 0,
         created_at: now,
       })
       .onConflict((conflict) =>
@@ -541,6 +573,7 @@ export function saveVaultSession(
           token_cipher: encrypted.ciphertext,
           token_tag: encrypted.tag,
           expires_at: expiresAt,
+          secret_revision: secretRevision ?? 0,
           created_at: now,
         }),
       ),
