@@ -748,6 +748,10 @@ export async function retrieveTopK(params: {
     superseded?: boolean;
     /** QW3 (2026-10-09, MemoType): resolved typed-fact category for preset dispatch. */
     category?: string;
+    /** ARCH-1 (intent-slot): 1 when this typed fact's slot carries the `intent:`
+     * prefix — populated at both typed lanes, consumed by the intent-boost
+     * composite term (OFF until weightIntentBoost is armed). */
+    intentBoost?: number;
   };
   const items: ScorableItem[] = [];
 
@@ -781,6 +785,7 @@ export async function retrieveTopK(params: {
         tierBoost: config.weightTypedFactTierBoost,
         contextWindow: doc.frontmatter.contextWindow,
         category: resolveTypedFactCategory(typed.slot),
+        intentBoost: typed.slot.startsWith("intent:") ? 1 : 0,
       });
     }
   }
@@ -798,6 +803,7 @@ export async function retrieveTopK(params: {
       tierBoost: config.weightLongTermTierBoost,
       sourceTrust: ltt.sourceTrust,
       category: resolveTypedFactCategory(ltt.slot),
+      intentBoost: ltt.slot.startsWith("intent:") ? 1 : 0,
     });
   }
 
@@ -951,6 +957,7 @@ export async function retrieveTopK(params: {
       significant: item.fact.significant,
       informationGain: item.informationGain,
       sourceTrust: item.sourceTrust,
+      intentBoost: item.intentBoost,
       ...(queryTimeRange ? { queryTimeRange } : {}),
     });
     // Add embedding-based semantic signal when both query and fact have vectors

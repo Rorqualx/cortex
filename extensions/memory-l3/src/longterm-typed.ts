@@ -106,6 +106,24 @@ export function deriveVolatilityClass(slot: string, _value: string): VolatilityC
   return "semi-volatile";
 }
 
+/**
+ * ARCH-1 (intent-slot): minimum confidence an `intent:*` candidate must carry
+ * to consolidate into the long-term typed store. Intent state steers ranking
+ * once armed, so only confident extractions may hold the slot; weaker ones
+ * stay in L2 and re-surface next epoch. Non-intent slots are unaffected.
+ */
+export const INTENT_MIN_CONFIDENCE = 0.7;
+
+/**
+ * ARCH-1 (intent-slot): default volatility by slot prefix. `intent:*` slots
+ * track evolving user intent → volatile; everything else keeps the historical
+ * "semi-volatile" default. Exact-prefix check only — "intentional:x" is a
+ * different (non-intent) slot.
+ */
+export function defaultVolatilityForSlot(slot: string): VolatilityClass {
+  return slot.startsWith("intent:") ? "volatile" : "semi-volatile";
+}
+
 // ---------------------------------------------------------------------------
 // QW-2: Source-trust inference from TypedFact metadata
 // ---------------------------------------------------------------------------
@@ -395,6 +413,15 @@ export async function consolidateLongTermTyped(params: {
     if (candidate.recallCount < config.minRecallCount) {
       continue;
     }
+    // ARCH-1 (intent-slot): intent-state facts steer ranking once the intent
+    // lane is armed, so low-confidence intent candidates are skipped here —
+    // they stay in L2 and re-surface next epoch. Non-intent slots unchanged.
+    if (
+      candidate.slot.startsWith("intent:") &&
+      candidate.latest.confidence < INTENT_MIN_CONFIDENCE
+    ) {
+      continue;
+    }
     const prior = merged.get(candidate.slot);
     // QW-3: Skip maintenance for stable, recently-verified facts with
     // multiple sources — UNLESS the value changed (supersession must fire).
@@ -578,7 +605,9 @@ function promote(c: TypedCandidate, sessionId?: string, modelId?: string): LongT
     // QW-A (LAPSE Finding 2 delta): winning emission's aspect class wins.
     temporalAspect: c.latest.temporalAspect,
     lastAccessedAt: c.latest.createdAt,
-    volatilityClass: deriveVolatilityClass(c.slot, c.latest.value),
+    volatilityClass: c.slot.startsWith("intent:")
+      ? "volatile"
+      : deriveVolatilityClass(c.slot, c.latest.value),
     sourceSessionId: sessionId,
     sourceModel: modelId ?? null,
     sourceTrust: inferSourceTrust(c.latest),
@@ -593,7 +622,7 @@ function promote(c: TypedCandidate, sessionId?: string, modelId?: string): LongT
   fact.perishability = derivePerishability({
     slot: c.slot,
     value: c.latest.value,
-    volatilityClass: fact.volatilityClass ?? "semi-volatile",
+    volatilityClass: fact.volatilityClass ?? defaultVolatilityForSlot(c.slot),
     sourceTrust: fact.sourceTrust,
   });
   // Provenance: thread the source span and chunk ID through to long-term.
@@ -702,7 +731,9 @@ function supersede(
     archived: false,
     archivedAt: null,
     lastAccessedAt: prior.lastAccessedAt,
-    volatilityClass: prior.volatilityClass ?? deriveVolatilityClass(c.slot, c.latest.value),
+    volatilityClass: c.slot.startsWith("intent:")
+      ? "volatile"
+      : (prior.volatilityClass ?? deriveVolatilityClass(c.slot, c.latest.value)),
     sourceSessionId: effectiveSession,
     sourceModel: modelId !== undefined ? modelId : prior.sourceModel,
     sourceTrust: inferSourceTrust(c.latest),
@@ -715,7 +746,7 @@ function supersede(
   result.perishability = derivePerishability({
     slot: c.slot,
     value: c.latest.value,
-    volatilityClass: result.volatilityClass ?? "semi-volatile",
+    volatilityClass: result.volatilityClass ?? defaultVolatilityForSlot(c.slot),
     sourceTrust: result.sourceTrust,
   });
   // Update provenance to point at the new value's source.

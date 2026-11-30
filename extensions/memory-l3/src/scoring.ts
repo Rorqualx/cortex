@@ -135,6 +135,14 @@ export type ScoringConfig = {
    * LongMemEval temporal-category gains. 0 disables. */
   weightTemporalAlignment?: number;
   /**
+   * ARCH-1 (intent-slot, arXiv:2607.20734): additive weight of the intent-boost
+   * lane — a slot-prefix signal marking `intent:*` typed facts (current user
+   * intent). Ships OFF (0): the composite is OFF-identity until an operator
+   * arms it via config or the ZENBRAIN_SCORING_JSON sweep seam. Same optional-
+   * weight law as weightTemporalAlignment.
+   */
+  weightIntentBoost?: number;
+  /**
    * Fact count threshold above which BM25 weight is scaled up. Research
    * (arXiv:2607.26497) shows BM25 overtakes agent-based retrieval at
    * ~10M tokens (~50k facts at current avg fact length). Below this,
@@ -176,6 +184,7 @@ export const DEFAULT_SCORING_CONFIG: ScoringConfig = {
   staleCentralityAttenuation: 0.5,
   staleCentralityMaxDegree: 6,
   weightTemporalAlignment: 0.05,
+  weightIntentBoost: 0,
   corpusSizeBm25Threshold: 50_000,
   corpusSizeBm25ScaleFactor: 1.5,
 };
@@ -349,6 +358,12 @@ export type Signals = {
    * or when the query carries no parseable time expression (uniform 0
    * across facts — non-temporal rankings unchanged). */
   temporalAlignment: number;
+  /**
+   * ARCH-1 (intent-slot): 1 when this fact's slot carries the `intent:`
+   * prefix (user-intent state), 0 otherwise. Populated at both typed
+   * retrieval lanes; absent (undefined) is treated as 0 by `composite()`.
+   */
+  intentBoost?: number;
   /**
    * Polarity multiplier (0–1). Defaults to 1.0 (neutral). For negative-
    * polarity facts, this is set to `config.polarityDemotionFactor` (0.5)
@@ -577,6 +592,8 @@ export function scoreFact(params: {
   sourceTrust?: import("./types.js").SourceTrust;
   /** TEMPS: query-side parsed time range; absent = non-temporal query. */
   queryTimeRange?: QueryTimeRange;
+  /** ARCH-1 (intent-slot): 1 for `intent:*`-slot typed facts, 0 otherwise. */
+  intentBoost?: number;
 }): Signals {
   const factTokens = tokenize(params.fact.text);
   const lexical = jaccard(params.queryTokens, factTokens);
@@ -621,6 +638,7 @@ export function scoreFact(params: {
     temporalAlignment: params.queryTimeRange
       ? temporalAlignmentScore(params.fact, params.queryTimeRange)
       : 0,
+    intentBoost: params.intentBoost ?? 0,
     polarityMultiplier:
       params.fact.polarity === "negative" ? params.config.polarityDemotionFactor : 1.0,
   };
@@ -857,6 +875,7 @@ export function composite(signals: Signals, config: ScoringConfig): number {
     signals.semanticEntropy * config.weightSemanticEntropy +
     signals.validity * config.weightValidity +
     (signals.temporalAlignment ?? 0) * (config.weightTemporalAlignment ?? 0.05) +
+    (signals.intentBoost ?? 0) * (config.weightIntentBoost ?? 0) +
     signals.entityScore * config.weightEntity;
   return weighted * signals.polarityMultiplier;
 }
