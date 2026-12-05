@@ -6,7 +6,7 @@ import type { FactCertainty, FactModality, L2Fact, LongTermFact } from "./types.
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export type VerificationConfig = {
-  /** When true, run the TRUSTMEM 3-axis verification gate on candidates. */
+  /** When true, run the verification gate on candidates. */
   enabled: boolean;
   /** Minimum score (0–1) on each axis. If any axis falls below, promotion is blocked. */
   thresholds: {
@@ -15,12 +15,20 @@ export type VerificationConfig = {
     faithfulness: number;
     /** Optional temporal axis (dates/times retained verbatim). Defaults to 0.7. */
     temporal?: number;
+    /**
+     * Optional decision-criticality axis (DC-Bench counterfactual): would a
+     * different fact value imply a different correct next agent action?
+     * Defaults to 0.5 — deliberately LOW, because LLM judges over-rate
+     * criticality; calibrate against the LongMemEval harness before raising
+     * it enough to block promotions.
+     */
+    decision?: number;
   };
 };
 
 export const DEFAULT_VERIFICATION_CONFIG: VerificationConfig = {
   enabled: false,
-  thresholds: { coverage: 0.7, preservation: 0.7, faithfulness: 0.7, temporal: 0.7 },
+  thresholds: { coverage: 0.7, preservation: 0.7, faithfulness: 0.7, temporal: 0.7, decision: 0.5 },
 };
 
 export type ConsolidationConfig = {
@@ -42,9 +50,10 @@ export type ConsolidationConfig = {
   /** Dayspan bar for tentative-only candidates. */
   tentativeMinDayspanMs: number;
   /**
-   * Optional TRUSTMEM 3-axis verification gate. When enabled, each candidate
-   * that passes promotion thresholds is additionally verified by an LLM for
-   * coverage, preservation, and faithfulness before L3 write.
+   * Optional verification gate. When enabled, each candidate that passes
+   * promotion thresholds is additionally verified by an LLM for coverage,
+   * preservation, faithfulness, temporal retention, and decision criticality
+   * before L3 write.
    */
   verification?: VerificationConfig;
 };
@@ -302,6 +311,7 @@ export async function runVerificationGate(params: {
 
   const scores = parseVerificationResponse(raw, params.candidates.length);
   const temporalThreshold = params.config.thresholds.temporal ?? 0.7;
+  const decisionThreshold = params.config.thresholds.decision ?? 0.5;
   const passed: ConsolidationCandidate[] = [];
   const blocked: ConsolidationCandidate[] = [];
   for (let i = 0; i < params.candidates.length; i++) {
@@ -314,7 +324,8 @@ export async function runVerificationGate(params: {
       s.coverage >= params.config.thresholds.coverage &&
       s.preservation >= params.config.thresholds.preservation &&
       s.faithfulness >= params.config.thresholds.faithfulness &&
-      s.temporal >= temporalThreshold
+      s.temporal >= temporalThreshold &&
+      s.decision >= decisionThreshold
     ) {
       passed.push(candidate);
     } else {
@@ -332,13 +343,14 @@ function buildVerificationPrompt(
   }>,
 ): string {
   const lines: string[] = [
-    "Verify each consolidation candidate below on four axes:",
+    "Verify each consolidation candidate below on five axes:",
     "1. Coverage (0-1): did the consolidated text capture ALL relevant information from the source facts?",
     "2. Preservation (0-1): if a prior long-term fact exists, was nothing lost compared to it? (1.0 if no prior)",
     "3. Faithfulness (0-1): are there any hallucinations or unsupported claims in the consolidated text?",
     "4. Temporal (0-1): are all dates, times, and durations from the source facts retained verbatim, with no abbreviation, rounding, or drift? (1.0 if the source facts contain no dates or times)",
+    "5. Decision (0-1): counterfactual criticality — if this fact's value were different, would the correct next agent action differ? Score 1.0 when a different value clearly changes what the agent should do next; score near 0 for trivia with no action consequence.",
     "",
-    "Respond with a JSON object: { results: [{ coverage: number, preservation: number, faithfulness: number, temporal: number }] }",
+    "Respond with a JSON object: { results: [{ coverage: number, preservation: number, faithfulness: number, temporal: number, decision: number }] }",
     "The results array must match the candidate order below.",
     "",
   ];
@@ -366,7 +378,7 @@ function buildVerificationPrompt(
 }
 
 const VERIFICATION_SYSTEM_PROMPT =
-  "You are a memory-quality verifier. Score each consolidation candidate on four axes (coverage, preservation, faithfulness, temporal) from 0 to 1. Temporal measures whether every date/time expression and time-bounded qualifier (since/until/currently) from the source facts survives verbatim. Be strict: any hallucination, missing information, or mangled date should score below 0.7. Output valid JSON only.";
+  "You are a memory-quality verifier. Score each consolidation candidate on five axes (coverage, preservation, faithfulness, temporal, decision) from 0 to 1. Temporal measures whether every date/time expression and time-bounded qualifier (since/until/currently) from the source facts survives verbatim. Decision measures whether, if this fact's value were different, the correct next agent action would differ — score decision-critical facts (preferences, parameters, instructions) high and trivia low. Be strict: any hallucination, missing information, or mangled date should score below 0.7. Output valid JSON only.";
 
 function parseVerificationResponse(
   raw: string,
@@ -376,6 +388,7 @@ function parseVerificationResponse(
   preservation: number;
   faithfulness: number;
   temporal: number;
+  decision: number;
 }> {
   try {
     const parsed = JSON.parse(raw.trim().replace(/^```json\s*|\s*```$/g, "")) as unknown;
@@ -387,10 +400,11 @@ function parseVerificationResponse(
       preservation: number;
       faithfulness: number;
       temporal: number;
+      decision: number;
     }> = [];
     for (const item of obj.results) {
       if (!item || typeof item !== "object") {
-        out.push({ coverage: 1, preservation: 1, faithfulness: 1, temporal: 1 });
+        out.push({ coverage: 1, preservation: 1, faithfulness: 1, temporal: 1, decision: 1 });
         continue;
       }
       const i = item as Record<string, unknown>;
@@ -399,11 +413,12 @@ function parseVerificationResponse(
         preservation: typeof i.preservation === "number" ? clamp01(i.preservation) : 1,
         faithfulness: typeof i.faithfulness === "number" ? clamp01(i.faithfulness) : 1,
         temporal: typeof i.temporal === "number" ? clamp01(i.temporal) : 1,
+        decision: typeof i.decision === "number" ? clamp01(i.decision) : 1,
       });
     }
     // Pad if too short
     while (out.length < expectedCount) {
-      out.push({ coverage: 1, preservation: 1, faithfulness: 1, temporal: 1 });
+      out.push({ coverage: 1, preservation: 1, faithfulness: 1, temporal: 1, decision: 1 });
     }
     return out.slice(0, expectedCount);
   } catch {
@@ -411,14 +426,19 @@ function parseVerificationResponse(
   }
 }
 
-function fillDefaults(
-  n: number,
-): Array<{ coverage: number; preservation: number; faithfulness: number; temporal: number }> {
+function fillDefaults(n: number): Array<{
+  coverage: number;
+  preservation: number;
+  faithfulness: number;
+  temporal: number;
+  decision: number;
+}> {
   return Array.from({ length: n }, () => ({
     coverage: 1,
     preservation: 1,
     faithfulness: 1,
     temporal: 1,
+    decision: 1,
   }));
 }
 
