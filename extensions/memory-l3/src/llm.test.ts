@@ -366,7 +366,7 @@ describe("extractFacts", () => {
     expect(result.typedFacts[0]!.slot).toBe("user:phone");
     expect(caller).toHaveBeenCalledOnce();
     const call = caller.mock.calls[0]![0];
-    expect(call.systemPrompt).toContain("PROMPT_VERSION=20");
+    expect(call.systemPrompt).toContain("PROMPT_VERSION=21");
     // QW1 (2026-08-16): extraction prompts must demand verbatim temporal expressions.
     expect(call.systemPrompt).toContain("TEMPORAL");
     // QW-1 (2026-10-07): AgentMemGate speculation gate — fact|plan|correction modality.
@@ -375,6 +375,8 @@ describe("extractFacts", () => {
     expect(call.systemPrompt).toContain("ASPECT");
     // QW2 (2026-10-05): Manufactured Confidence — hedges stay hedged in fact text.
     expect(call.systemPrompt).toContain("HEDGE");
+    // QW-1 (2026-12-05): LAPSE — sourceSpan carries the user's verbatim wording as evidence.
+    expect(call.systemPrompt).toContain("SOURCE_SPAN");
     // QW-2 (2026-10-06): LAPSE time-bounded vs. standing validity preservation.
     expect(call.systemPrompt).toContain("VALIDITY");
     // QW-4 (2026-10-10): Gated Memory applicability scope conditions.
