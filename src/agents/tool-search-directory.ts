@@ -1,6 +1,7 @@
 import { normalizeStringEntries } from "@openclaw/normalization-core/string-normalization";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { pruneMapToMaxSize } from "../infra/map-size.js";
+import { compactToolReturnsHint } from "./tool-schema-hints.js";
 import {
   applyToolCatalogCompaction,
   collectUniqueCatalogToolNames,
@@ -138,7 +139,12 @@ function formatToolDirectoryEntry(
     return `- ${name}${owner}`;
   }
   const description = compactDirectoryDescription(entry.description, descriptionMaxChars);
-  return `- ${name}${owner}: ${description || "No description."}`;
+  // Return-shape hints measurably steer tool choice; derive them from the trusted
+  // output schema only, never hand-written, so they cannot drift from reality.
+  // Entry-source gating above keeps untrusted mcp/client schemas untraversed here.
+  const returns = compactToolReturnsHint(entry.outputSchema);
+  const returnsSuffix = returns ? ` Returns: ${returns}` : "";
+  return `- ${name}${owner}: ${description || "No description."}${returnsSuffix}`;
 }
 
 function formatToolSearchCatalogDirectory(

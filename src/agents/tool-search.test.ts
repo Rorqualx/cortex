@@ -653,6 +653,44 @@ describe("Tool Search", () => {
     expect(directory).toContain(`${"x".repeat(176)}...`);
     expect(directory).not.toContain("\uD83D");
   });
+
+  it("appends schema-derived Returns hints to directory lines", () => {
+    const config = { tools: { toolSearch: { enabled: true, mode: "directory" } } } as never;
+    const shaped = pluginTool("fake_shaped", "Fetch a fake record");
+    shaped.outputSchema = Type.Object(
+      { id: Type.String(), tags: Type.Array(Type.String()) },
+      { additionalProperties: false },
+    );
+    const long = pluginTool("fake_long", "Return a wide record");
+    long.outputSchema = Type.Object(
+      Object.fromEntries(
+        Array.from({ length: 12 }, (_, index) => [`column_${index}`, Type.String()]),
+      ),
+      { additionalProperties: false },
+    );
+    const plain = pluginTool("fake_plain", "Describe a fake record");
+    const ctx = { config, catalogRef: createToolSearchCatalogRef() };
+    applyToolSchemaDirectoryCatalog({
+      ...ctx,
+      tools: [fakeTool(TOOL_SEARCH_RAW_TOOL_NAME, "search"), shaped, long, plain],
+    });
+
+    const directory = buildToolSchemaDirectoryPrompt(ctx);
+
+    expect(directory).toContain(
+      "- fake_shaped (fake-catalog): Fetch a fake record Returns: { id: string; tags: Array<string> }",
+    );
+    // Wide schemas truncate to a bounded one-liner instead of crowding the prompt.
+    const longLine = directory
+      .split("\n")
+      .find((line) => line.startsWith("- fake_long (fake-catalog):"));
+    expect(longLine).toBeDefined();
+    const longReturns = longLine?.split(" Returns: ")[1] ?? "";
+    expect(longReturns.length).toBeLessThanOrEqual(64);
+    expect(longReturns.endsWith("...")).toBe(true);
+    expect(directory).toContain("- fake_plain (fake-catalog): Describe a fake record");
+    expect(directory).not.toContain("fake_plain (fake-catalog): Describe a fake record Returns");
+  });
   afterEach(() => {
     resetGlobalHookRunner();
     resetAdjustedParamsByToolCallIdForTests();

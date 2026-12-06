@@ -1,5 +1,6 @@
 /** Bounded TypeScript-style hints for model-visible tool input and output schemas. */
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
+import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 
 export const MAX_TOOL_SCHEMA_DECLARATION_CHARS = 32_768;
 
@@ -474,4 +475,22 @@ export function compactToolInputHint(schema: unknown): string {
 export function compactToolOutputHint(schema: unknown): string | undefined {
   const hint = compactSchemaType(schema, 0, OUTPUT_LIMITS);
   return hint.complete && hint.text.length <= OUTPUT_LIMITS.maxChars ? hint.text : undefined;
+}
+
+// Description-only surfaces (the deferred-tool directory) repeat this line for every
+// entry, so the return-shape payload must stay a compact one-liner, not a full hint.
+const MAX_COMPACT_RETURNS_HINT_CHARS = 64;
+
+/** One-line return-shape payload for description-only tool surfaces (tool directory).
+ * Derived from the same trusted output schema as compactToolOutputHint; truncated hints
+ * remain usable because tool_describe still serves the full schema on demand. */
+export function compactToolReturnsHint(schema: unknown): string | undefined {
+  const hint = compactToolOutputHint(schema);
+  if (hint === undefined) {
+    return undefined;
+  }
+  if (hint.length <= MAX_COMPACT_RETURNS_HINT_CHARS) {
+    return hint;
+  }
+  return `${truncateUtf16Safe(hint, MAX_COMPACT_RETURNS_HINT_CHARS - 3).trimEnd()}...`;
 }
