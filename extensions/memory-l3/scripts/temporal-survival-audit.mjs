@@ -8,6 +8,12 @@
 // structured temporal_aspect field (PROMPT_VERSION=20) makes the distinction
 // addressable; this metric verifies the wording actually survives.
 //
+// QW-4 extension (2026-12-06, NCA prerequisite): PER-FACT-TYPE slice — survival
+// of each anchor scored per destination type (typed-fact fields, prose facts,
+// body). The prerequisite measurement for non-uniform per-type retention
+// budgets (A-3): which downstream consumer actually preserves temporal
+// anchors, and how much is lost from all types combined.
+//
 // Read-only diagnostic: measures what fraction of explicit temporal anchors
 // (ISO dates/timestamps, slash dates, clock times, month-day references) in
 // PRE-compaction messages (`l1_archive/<chunkId>.jsonl`) survive into the
@@ -116,27 +122,34 @@ function messageText(record) {
   return parts.join("\n");
 }
 
-/** Concatenate the distilled (post-compaction) content of an L2 chunk row:
- * prose fact texts + reasoning, typed slot/value/unit/sourceSpan, and body. */
-function postHaystack(frontmatterJson, body) {
+/** Distilled (post-compaction) content of an L2 chunk row, SPLIT by destination
+ * fact type (QW-4): typed-fact fields, prose-fact texts+reasoning, and body.
+ * An anchor survives overall if it appears in any of the three. */
+function postHaystacks(frontmatterJson, body) {
   let fm;
   try {
     fm = JSON.parse(frontmatterJson);
   } catch {
     fm = {};
   }
-  const parts = [typeof body === "string" ? body : ""];
+  const bodyText = typeof body === "string" ? body : "";
+  const factParts = [];
   for (const fact of fm.facts ?? []) {
-    if (typeof fact?.text === "string") parts.push(fact.text);
-    if (typeof fact?.reasoning === "string") parts.push(fact.reasoning);
+    if (typeof fact?.text === "string") factParts.push(fact.text);
+    if (typeof fact?.reasoning === "string") factParts.push(fact.reasoning);
   }
+  const typedParts = [];
   for (const typed of fm.typedFacts ?? []) {
     for (const key of ["slot", "value", "unit", "sourceSpan"]) {
       const v = typed?.[key];
-      if (typeof v === "string") parts.push(v);
+      if (typeof v === "string") typedParts.push(v);
     }
   }
-  return parts.join("\n");
+  return {
+    body: bodyText,
+    facts: factParts.join("\n"),
+    typed: typedParts.join("\n"),
+  };
 }
 
 const args = process.argv.slice(2);
@@ -186,6 +199,10 @@ const selectChunk = db.prepare("SELECT frontmatter, body FROM l3_l2_chunks WHERE
 const stats = new Map(CATEGORIES.map(({ name }) => [name, { survived: 0, total: 0 }]));
 // QW-A: aspectual-form stats, same shape (matched-pair survival per class).
 const aspectStats = new Map(ASPECT_CATEGORIES.map(({ name }) => [name, { survived: 0, total: 0 }]));
+// QW-4: per-destination-fact-type survival. Denominator for every type is the
+// total distinct anchors; an anchor can survive into more than one type.
+const FACT_TYPES = ["typed-fact", "prose-fact", "body"];
+const typeStats = new Map(FACT_TYPES.map((name) => [name, { survived: 0 }]));
 let chunksWithAspects = 0;
 const chunkRows = [];
 let unpaired = 0;
@@ -218,7 +235,8 @@ for (const file of archiveFiles) {
   }
 
   const anchors = extractAnchors(pre);
-  const post = postHaystack(row.frontmatter, row.body);
+  const hs = postHaystacks(row.frontmatter, row.body);
+  const post = [hs.body, hs.facts, hs.typed].join("\n");
   let chunkTotal = 0;
   let chunkSurvived = 0;
   for (const [category, set] of anchors) {
@@ -226,12 +244,19 @@ for (const file of archiveFiles) {
     for (const anchor of set) {
       s.total += 1;
       chunkTotal += 1;
-      // Substring survival: the exact anchor string appears in the distilled
-      // output. Generic clock times can false-positive across long outputs;
+      // Substring survival per destination fact type (QW-4): the exact anchor
+      // string appears in that type's distilled text. Overall survival = any
+      // type. Generic clock times can false-positive across long outputs;
       // acceptable for an audit-grade metric.
-      if (post.includes(anchor)) {
+      const inTyped = hs.typed.includes(anchor);
+      const inFacts = hs.facts.includes(anchor);
+      const inBody = hs.body.includes(anchor);
+      if (inTyped || inFacts || inBody) {
         s.survived += 1;
         chunkSurvived += 1;
+        if (inTyped) typeStats.get("typed-fact").survived += 1;
+        if (inFacts) typeStats.get("prose-fact").survived += 1;
+        if (inBody) typeStats.get("body").survived += 1;
       }
     }
   }
@@ -296,6 +321,24 @@ for (const c of perCategory) {
 console.log("");
 console.log(
   `OVERALL: ${survivedAll}/${totalAll} distinct temporal anchors survived = ${pct(survivedAll, totalAll) ?? "n/a"}`,
+);
+
+// QW-4 per-fact-type slice (destination of surviving anchors; prerequisite
+// for non-uniform per-type retention budgets — A-3).
+console.log("");
+console.log(
+  `per fact type (denominator = all ${totalAll} distinct anchors; an anchor may land in several types):`,
+);
+console.log("fact type     survived/total  survival");
+for (const t of FACT_TYPES) {
+  const s = typeStats.get(t);
+  console.log(
+    `${t.padEnd(13)} ${String(s.survived).padStart(4)}/${String(totalAll).padEnd(6)}    ${pct(s.survived, totalAll) ?? "n/a"}`,
+  );
+}
+const lostAnchors = totalAll - survivedAll;
+console.log(
+  `LOST (in no fact type): ${lostAnchors}/${totalAll} = ${pct(lostAnchors, totalAll) ?? "n/a"}`,
 );
 
 // QW-A aspectual-flattening table (matched-pair verb-form survival).
