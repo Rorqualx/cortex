@@ -279,10 +279,11 @@ describe("passesPromotionThresholds", () => {
       recallCount: 1,
       firstSeenAt: NOW,
       lastConfirmedAt: NOW + 4 * MS_PER_DAY,
-      sourceChunkIds: ["chunk-1"],
+      // Two backing episodes: isolated-confirmed scrutiny must not apply.
+      sourceChunkIds: ["chunk-1", "chunk-2"],
       certainty: "confirmed" as const,
     };
-    // Without behavioral use the single chunk cannot clear minRecallCount 2.
+    // Without behavioral use the single recall cannot clear minRecallCount 2.
     expect(passesPromotionThresholds(candidate, baseCfg)).toBe(false);
     // Two recorded prompt injections substitute for one distinct-chunk recall.
     expect(passesPromotionThresholds({ ...candidate, retrievalUseCount: 2 }, baseCfg)).toBe(true);
@@ -362,7 +363,7 @@ describe("passesPromotionThresholds", () => {
   });
 
   it("holds tentative facts to the higher recall and dayspan bars", () => {
-    const tentative = (recallCount: number, spanDays: number) =>
+    const tentative = (recallCount: number, spanDays: number, chunks = ["a", "b", "c"]) =>
       passesPromotionThresholds(
         {
           dedupKey: "k:1",
@@ -371,15 +372,94 @@ describe("passesPromotionThresholds", () => {
           recallCount,
           firstSeenAt: NOW - spanDays * MS_PER_DAY,
           lastConfirmedAt: NOW,
-          sourceChunkIds: ["a", "b", "c"],
+          sourceChunkIds: chunks,
           certainty: "tentative",
         },
         baseCfg,
       );
-    // Clears the confirmed bar (2 recalls / 3 days) but not the tentative bar.
+    // Clears the confirmed bar (2 recalls / 3 days) but not the tentative recall bar.
     expect(tentative(2, 4)).toBe(false);
-    expect(tentative(3, 4)).toBe(false);
+    // Thin episode backing (two chunks) keeps the full tentative dayspan bar.
+    expect(tentative(3, 4, ["a", "b"])).toBe(false);
+    // Well-supported tentative facts (three episodes) relax to the confirmed dayspan bar.
+    expect(tentative(3, 4)).toBe(true);
     expect(tentative(3, 6)).toBe(true);
+  });
+
+  it("relaxes the tentative dayspan bar for well-supported facts (STARK support)", () => {
+    // Three distinct episodes within the confirmed 3-day span: passes the
+    // relaxed bar, would fail the default tentativeMinDayspanMs of 5 days.
+    expect(
+      passesPromotionThresholds(
+        {
+          dedupKey: "k:1",
+          text: "well supported speculation",
+          importance: 0.7,
+          recallCount: 3,
+          firstSeenAt: NOW - 3 * MS_PER_DAY,
+          lastConfirmedAt: NOW,
+          sourceChunkIds: ["a", "b", "c"],
+          certainty: "tentative",
+        },
+        baseCfg,
+      ),
+    ).toBe(true);
+    // An explicit config can restore the strict bar for well-supported facts.
+    expect(
+      passesPromotionThresholds(
+        {
+          dedupKey: "k:1",
+          text: "well supported speculation",
+          importance: 0.7,
+          recallCount: 3,
+          firstSeenAt: NOW - 3 * MS_PER_DAY,
+          lastConfirmedAt: NOW,
+          sourceChunkIds: ["a", "b", "c"],
+          certainty: "tentative",
+        },
+        { ...baseCfg, wellSupportedTentativeMinDayspanMs: 5 * MS_PER_DAY },
+      ),
+    ).toBe(false);
+  });
+
+  it("isolated confirmed facts clear one extra recall (STARK scrutiny)", () => {
+    const isolated = (recallCount: number, retrievalUseCount?: number) =>
+      passesPromotionThresholds(
+        {
+          dedupKey: "k:iso",
+          text: "single-episode repetition",
+          importance: 0.7,
+          recallCount,
+          firstSeenAt: NOW - 4 * MS_PER_DAY,
+          lastConfirmedAt: NOW,
+          sourceChunkIds: ["chunk-1"],
+          certainty: "confirmed" as const,
+          ...(retrievalUseCount === undefined ? {} : { retrievalUseCount }),
+        },
+        baseCfg,
+      );
+    // Two same-episode occurrences previously promoted; isolated scrutiny raises the bar to 3.
+    expect(isolated(2)).toBe(false);
+    // A third occurrence clears the raised bar.
+    expect(isolated(3)).toBe(true);
+    // Behavioral use credit still bridges exactly one recall of the raised bar.
+    expect(isolated(2, 2)).toBe(true);
+    // Opting out of the scrutiny restores the previous behavior.
+    expect(
+      passesPromotionThresholds(
+        {
+          dedupKey: "k:iso",
+          text: "single-episode repetition",
+          importance: 0.7,
+          recallCount: 2,
+          firstSeenAt: NOW - 4 * MS_PER_DAY,
+          lastConfirmedAt: NOW,
+          sourceChunkIds: ["chunk-1"],
+          certainty: "confirmed",
+        },
+        { ...baseCfg, isolatedConfirmedExtraRecall: 0 },
+      ),
+    ).toBe(true);
   });
 
   it("rejects when importance is below threshold even with high recall", () => {

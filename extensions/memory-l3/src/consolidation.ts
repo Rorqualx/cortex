@@ -42,6 +42,23 @@ export type ConsolidationConfig = {
   /** Dayspan bar for tentative-only candidates. */
   tentativeMinDayspanMs: number;
   /**
+   * STARK support modulation (2026-12-06): distinct backing episodes
+   * (sourceChunkIds.length) needed before a tentative candidate earns the
+   * relaxed dayspan bar. Optional; defaults to 3.
+   */
+  wellSupportedEpisodeCount?: number;
+  /**
+   * Relaxed dayspan bar for well-supported tentative candidates. Optional;
+   * defaults to the confirmed minDayspanMs — three independent episodes are
+   * stronger evidence than five days of single-thread repetition.
+   */
+  wellSupportedTentativeMinDayspanMs?: number;
+  /**
+   * Extra recall occurrences isolated confirmed candidates (every occurrence
+   * from a single backing episode) must clear. Optional; defaults to 1.
+   */
+  isolatedConfirmedExtraRecall?: number;
+  /**
    * Optional TRUSTMEM 3-axis verification gate. When enabled, each candidate
    * that passes promotion thresholds is additionally verified by an LLM for
    * coverage, preservation, and faithfulness before L3 write.
@@ -66,6 +83,13 @@ export const DEFAULT_CONSOLIDATION_CONFIG: ConsolidationConfig = {
  * independent chunks, so the credit is capped.
  */
 const RETRIEVAL_USE_RECALL_CREDIT_CAP = 1;
+
+/** Default episode backing before a tentative candidate counts as well supported. */
+const DEFAULT_WELL_SUPPORTED_EPISODE_COUNT = 3;
+/** Default extra recall for confirmed candidates backed by a single episode. */
+const DEFAULT_ISOLATED_CONFIRMED_EXTRA_RECALL = 1;
+/** A candidate backed by exactly one episode is isolated, by definition. */
+const ISOLATED_EPISODE_COUNT = 1;
 
 /** Rank for upgrading candidate certainty: any stronger occurrence wins. */
 const CERTAINTY_RANK: Record<FactCertainty, number> = {
@@ -206,8 +230,28 @@ export function passesPromotionThresholds(
   if (!tentative && candidate.importance >= config.highImportancePassthrough) {
     return true;
   }
-  const minRecallCount = tentative ? config.tentativeMinRecallCount : config.minRecallCount;
-  const minDayspanMs = tentative ? config.tentativeMinDayspanMs : config.minDayspanMs;
+  // STARK support modulation: distinct-episode backing (sourceChunkIds.length)
+  // is orthogonal to recallCount (raw occurrence count). Well-supported
+  // tentative facts promote earlier via the relaxed dayspan bar; isolated
+  // confirmed facts must clear extra recall scrutiny.
+  const supportCount = candidate.sourceChunkIds.length;
+  const wellSupportedTentative =
+    tentative &&
+    supportCount >= (config.wellSupportedEpisodeCount ?? DEFAULT_WELL_SUPPORTED_EPISODE_COUNT);
+  const isolatedConfirmed =
+    !tentative &&
+    supportCount <= ISOLATED_EPISODE_COUNT &&
+    config.isolatedConfirmedExtraRecall !== 0;
+  const minRecallCount =
+    (tentative ? config.tentativeMinRecallCount : config.minRecallCount) +
+    (isolatedConfirmed
+      ? (config.isolatedConfirmedExtraRecall ?? DEFAULT_ISOLATED_CONFIRMED_EXTRA_RECALL)
+      : 0);
+  const minDayspanMs = tentative
+    ? wellSupportedTentative
+      ? (config.wellSupportedTentativeMinDayspanMs ?? config.minDayspanMs)
+      : config.tentativeMinDayspanMs
+    : config.minDayspanMs;
   // Behavioral-use credit: recorded prompt injections can substitute for at
   // most one distinct-chunk recall (see RETRIEVAL_USE_RECALL_CREDIT_CAP).
   const useCredit = Math.min(candidate.retrievalUseCount ?? 0, RETRIEVAL_USE_RECALL_CREDIT_CAP);
