@@ -63,6 +63,11 @@ function resolveMinimaxApiCost(modelId: string): ModelDefinitionConfig["cost"] {
     // This preview is Token Plan-only; MiniMax has not published per-token prices.
     return MINIMAX_HOSTED_COST;
   }
+  if (modelId === "MiniMax-M4" || modelId === "MiniMax-M4-highspeed") {
+    // QW-5 (2026-12-07): M4 is a probe candidate — pricing unpublished,
+    // same situation as the M3.1 Flash preview (Token Plan-only assumption).
+    return MINIMAX_HOSTED_COST;
+  }
   if (modelId === "MiniMax-M2.7") {
     return MINIMAX_M27_API_COST;
   }

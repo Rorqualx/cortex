@@ -151,6 +151,23 @@ export const OPENCLAW_PROVIDER_INDEX = {
       previewCatalog: {
         models: [
           {
+            // QW-5 (2026-12-07): M4 probe candidates (MSA2 sparse-attention
+            // generation) — conservative display shape; the served-model probe
+            // verifies availability after the /models reconcile.
+            id: "MiniMax-M4",
+            name: "MiniMax M4",
+            input: ["text"],
+            reasoning: true,
+            contextWindow: 1000000,
+          },
+          {
+            id: "MiniMax-M4-highspeed",
+            name: "MiniMax M4 Highspeed",
+            input: ["text"],
+            reasoning: true,
+            contextWindow: 1000000,
+          },
+          {
             id: "MiniMax-M3",
             name: "MiniMax M3",
             input: ["text"],
