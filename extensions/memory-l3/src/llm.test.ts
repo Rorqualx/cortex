@@ -366,9 +366,13 @@ describe("extractFacts", () => {
     expect(result.typedFacts[0]!.slot).toBe("user:phone");
     expect(caller).toHaveBeenCalledOnce();
     const call = caller.mock.calls[0]![0];
-    expect(call.systemPrompt).toContain("PROMPT_VERSION=20");
+    expect(call.systemPrompt).toContain("PROMPT_VERSION=21");
     // QW1 (2026-08-16): extraction prompts must demand verbatim temporal expressions.
     expect(call.systemPrompt).toContain("TEMPORAL");
+    // QW-3 (2026-12-07): Schema-Mem verbatim temporal-anchor rule — anchors verbatim
+    // or explicitly anchor-less, never invented/normalized; survives CONFLICT.
+    expect(call.systemPrompt).toContain("ANCHOR");
+    expect(call.systemPrompt).toContain("anchor-less");
     // QW-1 (2026-10-07): AgentMemGate speculation gate — fact|plan|correction modality.
     expect(call.systemPrompt).toContain("MODALITY");
     // QW2 (2026-10-05): LAPSE verb-aspect preservation guard.
