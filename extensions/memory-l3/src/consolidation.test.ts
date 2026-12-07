@@ -113,6 +113,47 @@ describe("aggregateCandidates", () => {
     expect(c.text).toBe("newer phrasing");
   });
 
+  it("records a supersedes chain when a newer occurrence replaces the canonical text (QW-2 2026-12-07)", async () => {
+    await writeChunk(
+      "chunk-000000-a",
+      [fact("f1", "user lives in Boulder", 0.7, NOW - 5 * MS_PER_DAY, "user:home_city")],
+      NOW - 5 * MS_PER_DAY,
+    );
+    await writeChunk(
+      "chunk-000001-b",
+      [fact("f2", "user lives in Denver", 0.7, NOW - Number(MS_PER_DAY), "user:home_city")],
+      NOW - Number(MS_PER_DAY),
+    );
+    const c = (await aggregateCandidates(storage))[0]!;
+    expect(c.text).toBe("user lives in Denver");
+    // The prior canonical text is recorded with the confirming chunk
+    // instead of being silently discarded.
+    expect(c.supersedes).toEqual([
+      {
+        text: "user lives in Boulder",
+        supersededAt: NOW - Number(MS_PER_DAY),
+        confirmingChunkIds: ["chunk-000001-b"],
+      },
+    ]);
+  });
+
+  it("leaves supersedes absent when the winning occurrence's text is unchanged (QW-2 2026-12-07)", async () => {
+    await writeChunk(
+      "chunk-000000-a",
+      [fact("f1", "user lives in Denver", 0.7, NOW - 5 * MS_PER_DAY, "user:home_city")],
+      NOW - 5 * MS_PER_DAY,
+    );
+    await writeChunk(
+      "chunk-000001-b",
+      [fact("f2", "user lives in Denver", 0.9, NOW - Number(MS_PER_DAY), "user:home_city")],
+      NOW - Number(MS_PER_DAY),
+    );
+    const c = (await aggregateCandidates(storage))[0]!;
+    expect(c.text).toBe("user lives in Denver");
+    expect(c.importance).toBe(0.9);
+    expect(c.supersedes).toBeUndefined();
+  });
+
   it("deduplicates sourceChunkIds when a chunk emits the same dedupKey twice", async () => {
     // Should not happen in practice (within-chunk dedup catches it) but verify
     // the aggregator is robust.

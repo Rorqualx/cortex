@@ -16,6 +16,7 @@ import type {
   LongTermTypedFrontmatter,
   SourceTrust,
   TypedFact,
+  TypedSupersessionEntry,
   VolatilityClass,
 } from "./types.js";
 
@@ -346,6 +347,18 @@ type TypedCandidate = {
   /** Distinct values seen with timestamps, oldest first, EXCLUDING `latest`. */
   prior: Array<{ value: string; createdAt: number }>;
   /**
+   * QW-2 (2026-12-07): replacement events observed during aggregation —
+   * prior value + when it lost canonicality + chunk provenance both ways.
+   * Threaded into LongTermTypedFact.supersedes at promotion so pre-promotion
+   * replacements are no longer silently discarded.
+   */
+  supersedes: TypedSupersessionEntry[];
+  /**
+   * QW-2 (2026-12-07): chunk ids that emitted each distinct value — used to
+   * attribute superseded values to their emitting chunks on the chain.
+   */
+  valueChunks: Map<string, string[]>;
+  /**
    * All L2 typed fact IDs observed for this slot across chunks.
    * Used for retrieval-signal lookup during J-space capacity scoring.
    */
@@ -524,6 +537,8 @@ async function aggregateTypedCandidates(storage: Storage): Promise<Map<string, T
           recallCount: 1,
           sourceChunkIds: [chunkId],
           prior: [],
+          supersedes: [],
+          valueChunks: new Map([[t.value, [chunkId]]]),
           factIds: [t.id],
         });
         continue;
@@ -536,9 +551,28 @@ async function aggregateTypedCandidates(storage: Storage): Promise<Map<string, T
         cur.sourceChunkIds.push(chunkId);
       }
       cur.firstSeenAt = Math.min(cur.firstSeenAt, t.createdAt);
+      // QW-2 (2026-12-07): attribute this chunk to the value it emits so
+      // supersession events can cite chunk provenance both ways.
+      const emitting = cur.valueChunks.get(t.value);
+      if (emitting) {
+        if (!emitting.includes(chunkId)) {
+          emitting.push(chunkId);
+        }
+      } else {
+        cur.valueChunks.set(t.value, [chunkId]);
+      }
       if (t.createdAt > cur.latest.createdAt) {
         if (t.value !== cur.latest.value) {
           cur.prior.push({ value: cur.latest.value, createdAt: cur.latest.createdAt });
+          // QW-2 (2026-12-07): record the replacement event — prior value,
+          // when it lost canonicality, its emitting chunks, and the chunk
+          // whose emission confirmed the replacement.
+          cur.supersedes.push({
+            value: cur.latest.value,
+            supersededAt: t.createdAt,
+            supersededFromChunks: [...(cur.valueChunks.get(cur.latest.value) ?? [])],
+            confirmedByChunks: [chunkId],
+          });
         }
         cur.latest = t;
         cur.latestChunkId = chunkId;
@@ -609,6 +643,12 @@ function promote(c: TypedCandidate, sessionId?: string, modelId?: string): LongT
   const absorbedFactIds = c.factIds.filter((id) => id !== c.latest.id);
   if (absorbedFactIds.length > 0) {
     fact.mergedWith = absorbedFactIds;
+  }
+  // QW-2 (2026-12-07): thread aggregation-window replacement events through
+  // promotion so pre-promotion supersessions are durable, not silently
+  // discarded when a fresh canonical fact is created.
+  if (c.supersedes.length > 0) {
+    fact.supersedes = c.supersedes;
   }
   return fact;
 }
@@ -729,6 +769,19 @@ function supersede(
   // QW-3: Flag conflict — the new value contradicts the prior active value.
   // This is surfaced in memory_insights so cross-agent conflicts are visible.
   result.conflictWith = prior.id;
+  // QW-2 (2026-12-07): append the L3-level replacement event — prior value,
+  // when superseded, best-effort chunks that emitted it (empty when not
+  // observed in the current aggregation window), and the chunks whose
+  // emissions carried the replacing value.
+  result.supersedes = [
+    ...(prior.supersedes ?? []),
+    {
+      value: prior.value,
+      supersededAt: now,
+      supersededFromChunks: [...(c.valueChunks.get(prior.value) ?? [])],
+      confirmedByChunks: [...(c.valueChunks.get(c.latest.value) ?? [c.latestChunkId])],
+    },
+  ];
   return result;
 }
 

@@ -123,6 +123,23 @@ export type ConsolidationCandidate = {
    * Optional so hand-built candidates may omit it; mergeFact always sets it.
    */
   modality?: FactModality;
+  /**
+   * Prose supersession chain (QW-2, 2026-12-07, LongMemOS-derived): one
+   * entry per canonical-text replacement during aggregation — the prior
+   * text plus the chunk ids whose occurrence won the importance/recency
+   * tie-break and confirmed the replacement. Closes the silent-overwrite
+   * hole where a newer occurrence discarded the prior text with no record
+   * (the prose analogue of LongTermTypedFact.supersedes). Absent when no
+   * replacement happened; append-only, merge semantics unchanged.
+   */
+  supersedes?: Array<{
+    /** The prior canonical text that was replaced. */
+    text: string;
+    /** ms timestamp of the replacing occurrence. */
+    supersededAt: number;
+    /** Chunk ids whose occurrence confirmed the replacement. */
+    confirmingChunkIds: string[];
+  }>;
 };
 
 /**
@@ -175,6 +192,15 @@ function mergeFact(
     fact.importance > existing.importance ||
     (fact.importance === existing.importance && fact.createdAt > prevLastConfirmedAt)
   ) {
+    // QW-2 (2026-12-07): record the replacement before overwriting — the
+    // prior canonical text plus the confirming chunk, so the aggregation
+    // level no longer silently discards superseded prose.
+    if (fact.text !== existing.text) {
+      existing.supersedes = [
+        ...(existing.supersedes ?? []),
+        { text: existing.text, supersededAt: fact.createdAt, confirmingChunkIds: [chunkId] },
+      ];
+    }
     existing.text = fact.text;
     existing.importance = fact.importance;
   }

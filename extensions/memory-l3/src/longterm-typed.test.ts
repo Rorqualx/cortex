@@ -476,6 +476,120 @@ describe("consolidateLongTermTyped", () => {
     expect(ltt.facts[0]!.history[0]!.value).toBe("500.00");
   });
 
+  it("threads a supersedes chain through promotion when values change across chunks (QW-2 2026-12-07)", async () => {
+    await writeChunkWithTyped(
+      "chunk-000000-old",
+      [
+        {
+          id: "tf-old-a",
+          slot: "user:account_balance",
+          value: "500.00",
+          sourceSpan: "balance 500.00",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW - 5 * DAY,
+        },
+      ],
+      NOW - 5 * DAY,
+    );
+    await writeChunkWithTyped(
+      "chunk-000000-old2",
+      [
+        {
+          id: "tf-old-b",
+          slot: "user:account_balance",
+          value: "500.00",
+          sourceSpan: "balance still 500.00",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW - 4 * DAY,
+        },
+      ],
+      NOW - 4 * DAY,
+    );
+    await writeChunkWithTyped(
+      "chunk-000002-new",
+      [
+        {
+          id: "tf-new",
+          slot: "user:account_balance",
+          value: "750.00",
+          sourceSpan: "balance now 750.00",
+          unit: null,
+          confidence: 0.95,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+
+    const out = await consolidateLongTermTyped({
+      storage,
+      agentId: "j-rorqual",
+      now: NOW,
+    });
+    expect(out.promotedCount).toBe(1);
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.value).toBe("750.00");
+    // Pre-promotion replacement events survive promotion with chunk
+    // provenance both ways — the walkable DUNE substrate (A-2).
+    expect(ltt.facts[0]!.supersedes).toEqual([
+      {
+        value: "500.00",
+        supersededAt: NOW,
+        supersededFromChunks: ["chunk-000000-old", "chunk-000000-old2"],
+        confirmedByChunks: ["chunk-000002-new"],
+      },
+    ]);
+  });
+
+  it("accumulates a walkable supersedes chain across successive passes (QW-2 2026-12-07)", async () => {
+    const emit = (chunkId: string, id: string, value: string, at: number) =>
+      writeChunkWithTyped(
+        chunkId,
+        [
+          {
+            id,
+            slot: "user:account_balance",
+            value,
+            sourceSpan: `balance ${value}`,
+            unit: null,
+            confidence: 0.9,
+            createdAt: at,
+          },
+        ],
+        at,
+      );
+
+    await emit("chunk-000000-first", "tf-1", "500.00", NOW - 5 * DAY);
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 5 * DAY });
+
+    await emit("chunk-000001-second", "tf-2", "750.00", NOW);
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+
+    await emit("chunk-000002-third", "tf-3", "900.00", NOW + DAY);
+    const out = await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW + DAY });
+    expect(out.supersededCount).toBe(1);
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.value).toBe("900.00");
+    expect(ltt.facts[0]!.supersedes).toEqual([
+      {
+        value: "500.00",
+        supersededAt: NOW,
+        supersededFromChunks: ["chunk-000000-first"],
+        confirmedByChunks: ["chunk-000001-second"],
+      },
+      {
+        value: "750.00",
+        supersededAt: NOW + DAY,
+        supersededFromChunks: ["chunk-000001-second"],
+        confirmedByChunks: ["chunk-000002-third"],
+      },
+    ]);
+  });
+
   it("archives entries that aren't seen for longer than maxAgeWithoutConfirmMs", async () => {
     await writeChunkWithTyped(
       "chunk-stale",

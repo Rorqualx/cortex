@@ -554,6 +554,19 @@ export type LongTermTypedFact = {
   perishability?: number;
 
   /**
+   * Typed-fact supersession chain (QW-2, 2026-12-07, LongMemOS-derived):
+   * one entry per value replacement, in order — the superseded value, when
+   * it was superseded, the chunk ids that emitted it, and the chunk ids
+   * whose emissions carried the replacing value. `history` records the
+   * WHAT/WHEN; `supersedes` adds the chunk-level provenance that makes the
+   * chain walkable by chunk overlap — the substrate DUNE-style derived-update
+   * propagation (A-2) needs, closing the silent-overwrite hole where a newer
+   * occurrence discarded the prior value with no record. Absent on facts
+   * consolidated before this feature or that never changed values.
+   */
+  supersedes?: TypedSupersessionEntry[];
+
+  /**
    * QW-3 (Semantica-inspired conflict detection): When this fact's value
    * replaced a contradictory prior value during supersession, this field
    * records the prior fact's ID. Absent on facts that were promoted fresh
@@ -571,6 +584,24 @@ export type LongTermTypedFact = {
    * ignored at retrieval until relation-aware retrieval (LB2) lands.
    */
   mergedWith?: string[];
+};
+
+/**
+ * Typed-fact supersession-chain entry (QW-2, 2026-12-07, LongMemOS-derived):
+ * a chunk-provenance-annotated record of one value replacement. Best-effort:
+ * `supersededFromChunks` is empty when the superseded value's emitting chunks
+ * were not observed in the current aggregation window (the value only exists
+ * in the stored canonical fact).
+ */
+export type TypedSupersessionEntry = {
+  /** The prior canonical value that was replaced. */
+  value: string;
+  /** ms timestamp when the replacement was recorded. */
+  supersededAt: number;
+  /** Chunk ids that emitted the superseded value. */
+  supersededFromChunks: string[];
+  /** Chunk ids whose emissions carried the replacing (winning) value. */
+  confirmedByChunks: string[];
 };
 
 /**
