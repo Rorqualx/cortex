@@ -23,8 +23,9 @@ describe("minimax model definitions", () => {
       expect(model.input).toEqual(["text"]);
       expect(model.reasoning).toBe(true);
       expect(model.contextWindow).toBe(1_000_000);
-      // Pricing unpublished — same Token-Plan-only assumption as the M3.1 preview.
-      expect(model.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+      // Pricing published 2026-12-08 (QW-1): $0.80/M in, $3.10/M out, $0.05/M
+      // cached input; cacheWrite unpublished → 0 (MINIMAX_API_COST precedent).
+      expect(model.cost).toEqual({ input: 0.8, output: 3.1, cacheRead: 0.05, cacheWrite: 0 });
     }
   });
 
