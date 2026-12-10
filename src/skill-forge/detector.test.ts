@@ -9,6 +9,7 @@ import {
   EMBEDDING_LANE_TODO,
   embeddingClusteringStub,
   extractFailureExcerpts,
+  extractMotifFailureExcerpts,
   extractToolSequence,
   hashToolSequence,
   REPETITION_THRESHOLD,
@@ -130,6 +131,21 @@ describe("detectErrorRecovery", () => {
     if (!motif) throw new Error("expected motif");
     expect(motif.recoveringTool).toBe("retry_with_backoff");
   });
+
+  it("populates failureIndex/recoveryIndex pointing at the arc endpoints", () => {
+    const events = [
+      toolCall("write_file"),
+      toolResult({ isError: true, text: "ENOENT: no such directory" }),
+      toolCall("mkdir"),
+      toolResult("ok"),
+    ];
+    const [motif] = detectErrorRecovery(events);
+    if (!motif) throw new Error("expected motif");
+    const failure = events[motif.failureIndex] as { data: { message?: { isError?: boolean } } };
+    const recovery = events[motif.recoveryIndex] as { data: { message?: { isError?: boolean } } };
+    expect(failure.data.message?.isError).toBe(true);
+    expect(recovery.data.message?.isError).toBeUndefined();
+  });
 });
 
 describe("detectExplicitInstructions", () => {
@@ -194,6 +210,89 @@ describe("extractFailureExcerpts", () => {
       toolResult({ isError: true, text: long }),
     ]);
     expect(excerpt?.length).toBeLessThanOrEqual(200);
+  });
+
+  it("identity after refactor", () => {
+    const events = [
+      userMessage("that's wrong"),
+      toolCall("write_file"),
+      toolResult({ isError: true, text: "ENOENT: no such directory" }),
+      toolCall("mkdir"),
+      toolResult("ok"),
+    ];
+    expect(extractFailureExcerpts(events)).toEqual([
+      "user frustration: that's wrong",
+      "write_file failed: ENOENT: no such directory",
+    ]);
+  });
+});
+
+describe("extractMotifFailureExcerpts", () => {
+  it("seeds the window with the failing tool name", () => {
+    const events = [
+      toolCall("write_file"),
+      toolResult({ isError: true, text: "ENOENT: no such directory" }),
+      toolCall("mkdir"),
+      toolResult("ok"),
+    ];
+    const [motif] = detectErrorRecovery(events);
+    if (!motif) throw new Error("expected motif");
+    const excerpts = extractMotifFailureExcerpts(events, motif);
+    expect(excerpts[0]).toMatch(/^write_file failed: ENOENT/u);
+    expect(excerpts.join("\n")).not.toMatch(/^tool failed/mu);
+  });
+
+  it("anchors to the motif window, not the session", () => {
+    const events = [
+      toolCall("git_status"),
+      toolResult({ isError: true, text: "not a git repository" }),
+      toolCall("shell"),
+      toolResult("ok"),
+      toolCall("write_file"),
+      toolResult({ isError: true, text: "ENOENT: no such directory" }),
+      toolCall("mkdir"),
+      toolResult("ok"),
+    ];
+    const motifs = detectErrorRecovery(events);
+    const writeMotif = motifs.find((m) => m.failingTool === "write_file");
+    if (!writeMotif) throw new Error("expected write_file motif");
+    const window = extractMotifFailureExcerpts(events, writeMotif);
+    expect(window.join("\n")).not.toMatch(/git_status/u);
+    const global = extractFailureExcerpts(events);
+    expect(global.join("\n")).toMatch(/git_status failed: not a git repository/u);
+  });
+
+  it("keeps failed attempts inside the arc, excludes post-recovery frustration", () => {
+    const events = [
+      toolCall("write_file"),
+      toolResult({ isError: true, text: "ENOENT: no such directory" }),
+      toolCall("mkdir"),
+      toolResult({ isError: true, text: "file exists" }),
+      toolCall("rm"),
+      toolResult("ok"),
+      userMessage("user frustration: this keeps failing"),
+    ];
+    const [motif] = detectErrorRecovery(events);
+    if (!motif) throw new Error("expected motif");
+    const window = extractMotifFailureExcerpts(events, motif);
+    expect(window.join("\n")).toMatch(/mkdir failed: file exists/u);
+    expect(window.join("\n")).not.toMatch(/user frustration:/u);
+  });
+
+  it("respects the limit", () => {
+    const events = [
+      toolCall("write_file"),
+      toolResult({ isError: true, text: "ENOENT one" }),
+      toolCall("mkdir"),
+      toolResult({ isError: true, text: "EEXIST two" }),
+      toolCall("rm"),
+      toolResult({ isError: true, text: "EPERM three" }),
+      toolCall("chmod"),
+      toolResult("ok"),
+    ];
+    const [motif] = detectErrorRecovery(events);
+    if (!motif) throw new Error("expected motif");
+    expect(extractMotifFailureExcerpts(events, motif).length).toBeLessThanOrEqual(2);
   });
 });
 
@@ -392,6 +491,53 @@ describe("runDetector", () => {
     for (const candidate of candidates) {
       expect(candidate.failureExcerpts?.[0]).toBe("write_file failed: ENOENT");
     }
+  });
+
+  it("recovery candidates carry motif-window excerpts while explicit candidates keep session-global ones", async () => {
+    const dir = path.join(tmpDir, "armed-motif-window");
+    await writeCapture(dir, [
+      userMessage("turn this into a skill"),
+      toolCall("git_status"),
+      toolResult({ isError: true, text: "not a git repository" }),
+      toolCall("shell"),
+      toolResult("ok"),
+      toolCall("write_file"),
+      toolResult({ isError: true, text: "ENOENT" }),
+      toolCall("mkdir"),
+      toolResult("ok"),
+    ]);
+    const candidates = await runDetector({ captureDirs: [dir] });
+    // The armed fixture yields TWO recovery motifs (git_status→shell first);
+    // the write_file candidate is the one whose motif window must exclude the
+    // unrelated failure — select it explicitly.
+    const recovery = candidates.find(
+      (c) => c.lane === "error-recovery" && c.failingTool === "write_file",
+    );
+    const explicit = candidates.find((c) => c.lane === "explicit");
+    if (!recovery || !explicit) throw new Error("expected both lanes");
+    expect(recovery.failureExcerpts?.join("\n")).not.toMatch(/git_status/u);
+    expect(recovery.failureExcerpts?.[0]).toBe("write_file failed: ENOENT");
+    expect(explicit.failureExcerpts?.join("\n")).toMatch(
+      /git_status failed: not a git repository/u,
+    );
+  });
+
+  it("duplicate motifs keep the first (earliest, lowest-shift) window", async () => {
+    const dir = path.join(tmpDir, "dup-motifs");
+    await writeCapture(dir, [
+      toolCall("write_file"),
+      toolResult({ isError: true, text: "ENOENT first arc" }),
+      toolCall("mkdir"),
+      toolResult("ok"),
+      toolCall("write_file"),
+      toolResult({ isError: true, text: "EACCES second arc" }),
+      toolCall("mkdir"),
+      toolResult("ok"),
+    ]);
+    const candidates = await runDetector({ captureDirs: [dir] });
+    const recovery = candidates.filter((c) => c.lane === "error-recovery");
+    expect(recovery).toHaveLength(1);
+    expect(recovery[0]?.failureExcerpts?.[0]).toBe("write_file failed: ENOENT first arc");
   });
 });
 

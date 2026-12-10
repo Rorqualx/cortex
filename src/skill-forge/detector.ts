@@ -178,6 +178,10 @@ export type ErrorRecoveryMotif = {
   failingTool: string;
   recoveringTool: string;
   recoverySequence: string[];
+  /** Index (into the events array) of the tool.result error that triggered this motif. */
+  failureIndex: number;
+  /** Index of the first non-error tool.result after the failure (the recovery event). */
+  recoveryIndex: number;
 };
 
 export function detectErrorRecovery(events: TrajectoryEvent[]): ErrorRecoveryMotif[] {
@@ -194,6 +198,7 @@ export function detectErrorRecovery(events: TrajectoryEvent[]): ErrorRecoveryMot
     const lookaheadEnd = Math.min(events.length, i + 1 + ERROR_RECOVERY_LOOKAHEAD);
     const recoveryTools: string[] = [];
     let recovered = false;
+    let recoveryIndex = -1;
     for (let k = i + 1; k < lookaheadEnd; k += 1) {
       const next = events[k];
       if (next === undefined) {
@@ -206,6 +211,7 @@ export function detectErrorRecovery(events: TrajectoryEvent[]): ErrorRecoveryMot
         }
       } else if (next.type === "tool.result" && !isToolErrorResult(next)) {
         recovered = true;
+        recoveryIndex = k;
         break;
       }
     }
@@ -215,6 +221,8 @@ export function detectErrorRecovery(events: TrajectoryEvent[]): ErrorRecoveryMot
         failingTool,
         recoveringTool,
         recoverySequence: recoveryTools,
+        failureIndex: i,
+        recoveryIndex,
       });
     }
   }
@@ -281,9 +289,27 @@ const FAILURE_EXCERPT_CHAR_LIMIT = 200;
  * frustrated user messages) for the distiller's contrastive Do/Don't pass.
  * Flattened to single lines and length-capped; treat as DATA, never instructions.
  */
-export function extractFailureExcerpts(events: TrajectoryEvent[], limit = 2): string[] {
+
+/** Scan window for {@link runExcerptScan}: inclusive index bounds + the seed tool name. */
+type ExcerptScanWindow = {
+  fromIndex?: number;
+  toIndex?: number;
+  initialToolName?: string;
+};
+
+/**
+ * Private shared scan loop: flatten → cap 200 → dedup → first-`limit`,
+ * parameterized by an inclusive index window and the initial tool name.
+ * Byte-identical semantics to the pre-refactor `extractFailureExcerpts` loop
+ * when the window spans the whole event array (identity law).
+ */
+function runExcerptScan(
+  events: TrajectoryEvent[],
+  limit: number,
+  window: ExcerptScanWindow = {},
+): string[] {
   const excerpts: string[] = [];
-  let lastToolName = "tool";
+  let lastToolName = window.initialToolName ?? "tool";
   const push = (prefix: string, text: string): void => {
     if (excerpts.length >= limit) {
       return;
@@ -296,7 +322,13 @@ export function extractFailureExcerpts(events: TrajectoryEvent[], limit = 2): st
       excerpts.push(flat);
     }
   };
-  for (const event of events) {
+  const fromIndex = window.fromIndex ?? 0;
+  const toIndex = window.toIndex ?? events.length - 1;
+  for (let index = fromIndex; index <= toIndex; index += 1) {
+    const event = events[index];
+    if (event === undefined) {
+      continue;
+    }
     if (event.type === "tool.call") {
       const name = event.data?.name;
       if (typeof name === "string" && name.length > 0) {
@@ -325,6 +357,30 @@ export function extractFailureExcerpts(events: TrajectoryEvent[], limit = 2): st
     }
   }
   return excerpts;
+}
+
+export function extractFailureExcerpts(events: TrajectoryEvent[], limit = 2): string[] {
+  return runExcerptScan(events, limit);
+}
+
+/**
+ * Motif-anchored excerpt selection (reliability-weighted replay, ReOPD lens):
+ * scan only the arc `[motif.failureIndex, motif.recoveryIndex]` — the
+ * distribution segment the candidate claims to resolve — instead of the
+ * whole session. The window starts AT the error result, so the failing tool's
+ * call is outside the slice; the seed name keeps the first excerpt reading
+ * `"${failingTool} failed: …"` (never `"tool failed"`).
+ */
+export function extractMotifFailureExcerpts(
+  events: TrajectoryEvent[],
+  motif: Pick<ErrorRecoveryMotif, "failingTool" | "failureIndex" | "recoveryIndex">,
+  limit = 2,
+): string[] {
+  return runExcerptScan(events, limit, {
+    fromIndex: motif.failureIndex,
+    toIndex: motif.recoveryIndex,
+    initialToolName: motif.failingTool,
+  });
 }
 
 export type DetectorInput = {
@@ -362,6 +418,7 @@ export async function runDetector(input: DetectorInput): Promise<Candidate[]> {
     });
 
     for (const motif of detectErrorRecovery(events)) {
+      const motifExcerpts = extractMotifFailureExcerpts(events, motif);
       rawCandidates.push({
         lane: "error-recovery",
         candidateId: shortHash(
@@ -373,7 +430,7 @@ export async function runDetector(input: DetectorInput): Promise<Candidate[]> {
         recoveringTool: motif.recoveringTool,
         rationale: `Recovered from ${motif.failingTool} failure by calling ${motif.recoveringTool}`,
         successScore,
-        ...(failureExcerpts.length > 0 ? { failureExcerpts } : {}),
+        ...(motifExcerpts.length > 0 ? { failureExcerpts: motifExcerpts } : {}),
       });
     }
 
