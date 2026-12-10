@@ -6,6 +6,7 @@ import {
   actionCaptureSingle,
   actionDaemonScan,
   actionDecay,
+  actionInductionSweep,
   actionInstallAutostart,
   actionListForge,
   actionPipeline,
@@ -191,6 +192,24 @@ function registerDecayCommand(parent: Command): void {
       console.log(`demoted: ${demoted.length}`);
       for (const entry of demoted) {
         console.log(`  ${entry.name} (${entry.reason})`);
+      }
+    });
+}
+
+function registerInductionCommand(parent: Command): void {
+  parent
+    .command("induction")
+    .description(
+      "Run the induction sweep: emit refinement proposals for skills with failing invocation streaks.",
+    )
+    .action(async () => {
+      const report = await actionInductionSweep();
+      console.log(`scanned: ${report.scanned}`);
+      console.log(`proposals: ${report.proposalsEmitted}`);
+      for (const proposal of report.proposals) {
+        console.log(
+          `  ${proposal.skillName} (${proposal.triggers.join(", ")}) -> ${proposal.file}`,
+        );
       }
     });
 }
@@ -526,6 +545,7 @@ export function registerSkillForgeCli(program: Command): void {
   registerPipelineCommand(root);
   registerLsCommand(root);
   registerDecayCommand(root);
+  registerInductionCommand(root);
   registerAuditJudgeCommand(root);
   registerResetCommand(root);
   registerVerifyDiscoveryCommand(root);
