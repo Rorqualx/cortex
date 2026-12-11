@@ -597,13 +597,16 @@ export class HierarchicalL3Engine implements ContextEngine {
             agentId: this.state.agentId,
             now,
             sessionId: params.sessionId,
+            // QW-2 (OPSDM, 2026-12-11): thread the resolved provider for the
+            // create-vs-supersede overlap gate; undefined degrades to gate-off.
+            embeddingProvider: await this.resolveEmbeddingProvider(),
           });
           typedActivity = ltt.promotedCount + ltt.supersededCount > 0;
           metricPasses += 1;
           metricPromotions += ltt.promotedCount;
           metricDemotions += ltt.supersededCount;
           l3debug(
-            `afterTurn(): typed consolidation promoted=${ltt.promotedCount} superseded=${ltt.supersededCount} reaffirmed=${ltt.reaffirmedCount} archived=${ltt.archivedCount} active=${ltt.activeCount}`,
+            `afterTurn(): typed consolidation promoted=${ltt.promotedCount} superseded=${ltt.supersededCount} reaffirmed=${ltt.reaffirmedCount} archived=${ltt.archivedCount} active=${ltt.activeCount} overlapRouted=${ltt.overlapRoutedCount}`,
           );
         } catch (typedErr) {
           console.error(`[memory-l3] typed consolidation failed: ${(typedErr as Error).message}`);
