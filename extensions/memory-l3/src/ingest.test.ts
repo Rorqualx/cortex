@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IngestBuffer, detectIntentShift } from "./ingest.js";
+import { IngestBuffer, detectIntentShift, isIncognitoSessionId } from "./ingest.js";
 
 const userMsg = (content: string) => ({ role: "user", content }) as never;
 
@@ -130,5 +130,49 @@ describe("IngestBuffer intent-shift tracking", () => {
     buffer.push("s2", userMsg("scratch that, redo it"));
     expect(buffer.hasIntentShift("s1")).toBe(false);
     expect(buffer.hasIntentShift("s2")).toBe(true);
+  });
+});
+
+// QW-1 (MemCtrl, 2026-12-11): incognito sessions never reach L3 — the buffer
+// gate fires before any L1 archive write or L2 chunk persistence.
+
+describe("isIncognitoSessionId", () => {
+  it("recognizes incognito agent session keys (case-insensitive)", () => {
+    expect(isIncognitoSessionId("agent:main:dashboard:incognito-abc123")).toBe(true);
+    expect(isIncognitoSessionId("agent:main:subagent:incognito-xyz")).toBe(true);
+    expect(isIncognitoSessionId("agent:main:internal-session-effects:incognito-1")).toBe(true);
+    expect(isIncognitoSessionId("AGENT:MAIN:DASHBOARD:INCOGNITO-ABC")).toBe(true);
+    expect(isIncognitoSessionId("  agent:main:dashboard:incognito-abc  ")).toBe(true);
+  });
+
+  it("rejects normal session ids", () => {
+    expect(isIncognitoSessionId("agent:main:main")).toBe(false);
+    expect(isIncognitoSessionId("agent:main:telegram-12345")).toBe(false);
+    expect(isIncognitoSessionId("session-1")).toBe(false);
+    expect(isIncognitoSessionId("")).toBe(false);
+    // Near-miss: incognito marker outside the allowed scope segments.
+    expect(isIncognitoSessionId("agent:main:telegram-12345:incognito-abc")).toBe(false);
+  });
+});
+
+describe("IngestBuffer incognito gate (QW-1)", () => {
+  it("never buffers incognito session messages via push or pushBatch", () => {
+    const buffer = new IngestBuffer();
+    buffer.push("agent:main:dashboard:incognito-abc123", userMsg("secret"));
+    expect(buffer.size("agent:main:dashboard:incognito-abc123")).toBe(0);
+    expect(buffer.tokens("agent:main:dashboard:incognito-abc123")).toBe(0);
+
+    buffer.pushBatch("agent:main:subagent:incognito-xyz", [userMsg("a"), userMsg("b")]);
+    expect(buffer.sessionIds()).toEqual([]);
+    expect(buffer.totalTokens()).toBe(0);
+  });
+
+  it("drain of an incognito session returns nothing and normal sessions are unaffected", () => {
+    const buffer = new IngestBuffer();
+    buffer.push("agent:main:main", userMsg("keep me"));
+    buffer.push("agent:main:dashboard:incognito-abc123", userMsg("secret"));
+    expect(buffer.drain("agent:main:dashboard:incognito-abc123")).toEqual([]);
+    expect(buffer.size("agent:main:main")).toBe(1);
+    expect(buffer.sessionIds()).toEqual(["agent:main:main"]);
   });
 });

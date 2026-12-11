@@ -59,6 +59,22 @@ function extractMessageText(message: AgentMessage): string {
  * L1 archive write (stage 5) ensures the raw transcript can be replayed if
  * the structured L2 chunk needs to be rebuilt.
  */
+/**
+ * QW-1 (MemCtrl, 2026-12-11): episode-scoped incognito predicate. Mirrors the
+ * canonical `isIncognitoSessionKey` regex from
+ * packages/session-url-contract/src/session-key.ts locally — memory-l3 cannot
+ * import src/** (package boundary), so keep this in sync with that contract.
+ * Incognito sessions never reach L3: not buffered, never compacted into L2
+ * chunks or the L1 archive, never consolidated.
+ */
+const INCOGNITO_SESSION_ID_RE =
+  /^agent:[^:]+:(?:dashboard|subagent|internal-session-effects):incognito-[^:]+$/u;
+
+export function isIncognitoSessionId(sessionId: string): boolean {
+  const raw = sessionId.trim().toLowerCase();
+  return INCOGNITO_SESSION_ID_RE.test(raw);
+}
+
 export class IngestBuffer {
   private readonly bySession = new Map<string, AgentMessage[]>();
   private readonly tokensBySession = new Map<string, number>();
@@ -66,6 +82,11 @@ export class IngestBuffer {
   private readonly intentShiftsBySession = new Map<string, Set<number>>();
 
   push(sessionId: string, message: AgentMessage): void {
+    // QW-1 (MemCtrl): incognito sessions are never buffered — the gate fires
+    // here, BEFORE any downstream L1 archive write or L2 chunk persistence.
+    if (isIncognitoSessionId(sessionId)) {
+      return;
+    }
     const list = this.bySession.get(sessionId);
     if (list) {
       list.push(message);

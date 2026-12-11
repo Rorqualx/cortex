@@ -790,6 +790,13 @@ export async function retrieveTopK(params: {
     if (ltt.archived) {
       continue;
     }
+    // QW-1 (MemCtrl, 2026-12-11): fact-level withhold — suppressed from
+    // retrieval until the withholdUntil timestamp passes. Withheld facts
+    // still count toward canonicalSlots above, so their per-chunk typed
+    // duplicates stay suppressed too (the value must not leak via L2).
+    if (typeof ltt.withholdUntil === "number" && ltt.withholdUntil > now) {
+      continue;
+    }
     items.push({
       fact: longTermTypedAsL2Fact(ltt, now),
       chunkId: "longterm-typed",

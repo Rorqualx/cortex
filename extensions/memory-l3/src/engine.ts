@@ -17,7 +17,7 @@ import type { OpenClawConfig } from "openclaw/plugin-sdk/memory-core-engine-runt
 import { getMemorySearchManager } from "openclaw/plugin-sdk/memory-core-engine-runtime";
 import { compactSession } from "./compaction.js";
 import { publishToFacts } from "./cross-context.js";
-import { IngestBuffer } from "./ingest.js";
+import { IngestBuffer, isIncognitoSessionId } from "./ingest.js";
 import { createGlmCaller, type LlmCaller } from "./llm.js";
 import { consolidateLongTermTyped } from "./longterm-typed.js";
 import { consolidateLongTerm } from "./longterm.js";
@@ -270,6 +270,12 @@ export class HierarchicalL3Engine implements ContextEngine {
     if (params.isHeartbeat) {
       return { ingested: false };
     }
+    // QW-1 (MemCtrl, 2026-12-11): incognito sessions never reach L3 — not
+    // ingested, never compacted, never archived. Gate before any persistence.
+    if (isIncognitoSessionId(params.sessionKey ?? params.sessionId)) {
+      l3debug(`ingest(): incognito session — skipping`);
+      return { ingested: false };
+    }
     this.buffer.push(params.sessionId, params.message);
     this.refreshBufferTokenCount();
     return { ingested: true };
@@ -285,6 +291,11 @@ export class HierarchicalL3Engine implements ContextEngine {
       `ingestBatch(): sessionId=${params.sessionId} count=${params.messages.length} heartbeat=${params.isHeartbeat ?? false}`,
     );
     if (params.isHeartbeat) {
+      return { ingestedCount: 0 };
+    }
+    // QW-1 (MemCtrl, 2026-12-11): incognito sessions are never ingested.
+    if (isIncognitoSessionId(params.sessionKey ?? params.sessionId)) {
+      l3debug(`ingestBatch(): incognito session — skipping`);
       return { ingestedCount: 0 };
     }
     const ingestedCount = this.buffer.pushBatch(params.sessionId, params.messages);
@@ -481,6 +492,15 @@ export class HierarchicalL3Engine implements ContextEngine {
       }
     }
     if (params.isHeartbeat || !this.state) {
+      return;
+    }
+
+    // QW-1 (MemCtrl, 2026-12-11): incognito sessions never reach L3 — no
+    // buffering, no compaction (L1 archive + L2 chunks), no consolidation.
+    // The gate fires before any persistence path; the buffer-level gate in
+    // IngestBuffer.push is the storage-level backstop.
+    if (isIncognitoSessionId(params.sessionKey ?? params.sessionId)) {
+      l3debug(`afterTurn(): incognito session — skipping memory persistence`);
       return;
     }
 

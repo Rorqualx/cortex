@@ -1231,6 +1231,73 @@ describe("retrieveTopK longterm-typed tier", () => {
     expect(perChunk).toBeUndefined();
   });
 
+  it("withholds typed facts whose withholdUntil is in the future (QW-1 MemCtrl)", async () => {
+    // Need at least one L2 chunk or retrieveTopK returns empty
+    await writeChunk("chunk-000000-wh", [
+      { id: "f1", text: "placeholder", importance: 0.1, createdAt: NOW, dedupKey: "k:placeholder" },
+    ]);
+    await storage.writeLongTermTyped(
+      {
+        version: 1,
+        agentId: "j-rorqual",
+        lastConsolidatedAt: NOW,
+        facts: [
+          {
+            id: "ltt-withheld",
+            slot: "user:secret_balance",
+            value: "999.00",
+            unit: null,
+            confidence: 0.95,
+            firstSeenAt: NOW - 5 * 86400000,
+            lastConfirmedAt: NOW,
+            recallCount: 2,
+            sourceChunkIds: ["chunk-a"],
+            history: [],
+            validFrom: NOW,
+            validUntil: null,
+            supersededBy: null,
+            archived: false,
+            archivedAt: null,
+            lastAccessedAt: NOW,
+            // QW-1: withheld for a day — must be suppressed this query.
+            withholdUntil: NOW + 86400000,
+          },
+          {
+            id: "ltt-available",
+            slot: "user:public_balance",
+            value: "500.00",
+            unit: null,
+            confidence: 0.95,
+            firstSeenAt: NOW - 5 * 86400000,
+            lastConfirmedAt: NOW,
+            recallCount: 2,
+            sourceChunkIds: ["chunk-a"],
+            history: [],
+            validFrom: NOW,
+            validUntil: null,
+            supersededBy: null,
+            archived: false,
+            archivedAt: null,
+            lastAccessedAt: NOW,
+            // Expired withhold — immediately available again.
+            withholdUntil: NOW - 86400000,
+          },
+        ],
+      },
+      "",
+    );
+
+    const { facts: result } = await retrieveTopK({
+      query: "balance",
+      storage,
+      topK: 10,
+      now: NOW,
+    });
+    const texts = result.map((r) => r.fact.text);
+    expect(texts).toContain("user:public_balance = 500.00");
+    expect(texts).not.toContain("user:secret_balance = 999.00");
+  });
+
   it("applies access-time decay to typed-fact confidence", async () => {
     // Need at least one L2 chunk or retrieveTopK returns empty
     await writeChunk("chunk-000000-x", [
