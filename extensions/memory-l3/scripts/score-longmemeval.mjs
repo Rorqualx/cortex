@@ -7,7 +7,7 @@
 // paper-comparable numbers.
 //
 // Usage:
-//   node extensions/memory-l3/scripts/score-longmemeval.mjs [hypothesis.jsonl] [--concurrency=N] [--stability-check=N] [--stability-sample=M] [--no-supersession]
+//   node extensions/memory-l3/scripts/score-longmemeval.mjs [hypothesis.jsonl] [--concurrency=N] [--stability-check=N] [--stability-sample=M] [--no-supersession] [--variance[=N]] [--variance-sample=M]
 
 import { readFile, writeFile } from "node:fs/promises";
 import * as os from "node:os";
@@ -59,6 +59,26 @@ const ROBUSTNESS_SAMPLE_N = robArg
 // Fixed seed (same algorithm as STABILITY_SEED) so robustness samples stay
 // comparable across invocations.
 const ROBUSTNESS_SEED = 20261008;
+// Seed-variance reporting (QW-3, 2026-12-11, DejaVuBench): the single headline
+// accuracy number hides cross-run sampling variance. --variance[=N] resamples
+// the matched task set N times with distinct deterministic seeds and reports
+// mean ± std of subset accuracy. Judge verdicts are held fixed (reused from
+// the temperature-0 main pass) so the spread isolates question-sampling
+// variance — judge noise is measured separately by --stability-check. Pure
+// recomputation over recorded verdicts: no extra judge calls, N stays cheap.
+const varArg = args.find((a) => a === "--variance" || a.startsWith("--variance="));
+const VARIANCE_RUNS = varArg
+  ? varArg.includes("=")
+    ? Math.max(1, Number.parseInt(varArg.split("=")[1], 10) || 5)
+    : 5
+  : 0;
+const varSampleArg = args.find((a) => a.startsWith("--variance-sample="));
+const VARIANCE_SAMPLE = varSampleArg
+  ? Math.max(1, Number.parseInt(varSampleArg.split("=")[1], 10) || 1)
+  : 0; // 0 → default: half the matched set (must stay below the total for spread)
+// Fixed base seed (same algorithm as STABILITY_SEED) so variance runs stay
+// comparable across invocations and CI reruns.
+const VARIANCE_BASE_SEED = 20261211;
 
 // Dimension weights for composite scoring (from PubHealthBench hybrid-retrieval
 // study: judge-human agreement is strongest for faithfulness and completeness).
@@ -394,6 +414,58 @@ export function summarizeStabilityRuns(verdicts) {
 
 // ── End judge stability helpers ───────────────────────────────────────────
 
+// ── Seed-variance helpers (QW-3, 2026-12-11, DejaVuBench) ─────────────────
+// The DejaVuBench measurement lesson: a single recall number hides cross-run
+// variance. These helpers resample the matched task set with distinct
+// deterministic seeds and score each subset from the FIXED main-pass verdicts,
+// so the mean ± std isolates question-sampling variance. Judge noise is the
+// stability check's estimate — the two are deliberately kept separate.
+
+/** Deterministic distinct run seeds: base, base+1, … base+n-1. */
+export function varianceRunSeeds(n, base = VARIANCE_BASE_SEED) {
+  return Array.from({ length: Math.max(0, n) }, (_, i) => base + i);
+}
+
+/** Mean ± sample std (ddof=1) over run accuracies; nulls when there are no runs. */
+export function summarizeVarianceRuns(accuracies) {
+  const runs = accuracies.length;
+  if (runs === 0) {
+    return { runs: 0, mean: null, std: null, min: null, max: null };
+  }
+  const mean = accuracies.reduce((s, a) => s + a, 0) / runs;
+  const variance = runs > 1 ? accuracies.reduce((s, a) => s + (a - mean) ** 2, 0) / (runs - 1) : 0;
+  return {
+    runs,
+    mean,
+    std: Math.sqrt(variance),
+    min: Math.min(...accuracies),
+    max: Math.max(...accuracies),
+  };
+}
+
+/**
+ * Pure seed-variance computation over fixed verdicts: N seeded resamples of
+ * `tasks` (size `sampleSize`, via pickStabilitySample), each scored from
+ * `verdictByQuestionId`. Per-run rows carry their sampled question ids for
+ * provenance. No judge calls — deterministic and unit-testable.
+ */
+export function computeVarianceRuns(tasks, verdictByQuestionId, { runs, sampleSize, baseSeed }) {
+  const rows = varianceRunSeeds(runs, baseSeed).map((seed) => {
+    const sample = pickStabilitySample(tasks, sampleSize, seed);
+    const hits = sample.filter((t) => verdictByQuestionId.get(t.hyp.question_id) === true).length;
+    return {
+      seed,
+      sampled: sample.length,
+      hits,
+      accuracy: sample.length > 0 ? hits / sample.length : 0,
+      question_ids: sample.map((t) => t.hyp.question_id),
+    };
+  });
+  return { rows, summary: summarizeVarianceRuns(rows.map((r) => r.accuracy)) };
+}
+
+// ── End seed-variance helpers ──────────────────────────────────────────────
+
 async function resolveZaiKey() {
   const fromEnv = process.env.ZAI_API_KEY ?? process.env.Z_AI_API_KEY;
   if (fromEnv) {
@@ -528,6 +600,13 @@ async function main() {
   if (STABILITY_CHECK > 0) {
     console.log(
       `Stability check: ${STABILITY_CHECK} repeats over a deterministic sample of up to ${STABILITY_SAMPLE} byte-identical answers`,
+    );
+  }
+  if (VARIANCE_RUNS > 0) {
+    console.log(
+      `Seed-variance: ${VARIANCE_RUNS} seeded resamples${
+        VARIANCE_SAMPLE > 0 ? ` of ${VARIANCE_SAMPLE} answers` : " of half the matched set"
+      } — mean ± std, judge verdicts fixed (QW-3)`,
     );
   }
   if (!SUPERSESSION_SPLIT) {
@@ -826,6 +905,55 @@ async function main() {
           `weighted=${avgComposite.toFixed(2)}`,
       );
     }
+  }
+
+  // Seed-variance reporting (QW-3, 2026-12-11, DejaVuBench): mean ± std of the
+  // headline accuracy under N seeded resamples of the matched set. Judge
+  // verdicts are held fixed from the main pass, so the spread isolates
+  // question-sampling variance — judge noise is measured separately by the
+  // stability check. Pure recomputation over recorded verdicts: no judge calls.
+  if (VARIANCE_RUNS > 0 && tasks.length > 0) {
+    const sampleSize =
+      VARIANCE_SAMPLE > 0
+        ? Math.min(VARIANCE_SAMPLE, tasks.length)
+        : Math.max(1, Math.floor(tasks.length / 2));
+    const verdictByQuestionId = new Map(verdicts.map((v) => [v.question_id, v.verdict]));
+    const { rows, summary } = computeVarianceRuns(tasks, verdictByQuestionId, {
+      runs: VARIANCE_RUNS,
+      sampleSize,
+      baseSeed: VARIANCE_BASE_SEED,
+    });
+    console.log(
+      `\n=== Seed-variance check (${VARIANCE_RUNS} seeded resamples × ${sampleSize} of ${tasks.length} answers, judge=${JUDGE_MODEL} verdicts fixed) ===`,
+    );
+    if (sampleSize >= tasks.length) {
+      console.log(
+        `  note: resample size covers the full matched set — every run samples identically (std 0). Use --variance-sample=M with M < ${tasks.length} for spread.`,
+      );
+    }
+    const meanPct = (summary.mean * 100).toFixed(1);
+    const stdPp = (summary.std * 100).toFixed(1);
+    const minPct = (summary.min * 100).toFixed(1);
+    const maxPct = (summary.max * 100).toFixed(1);
+    // Deliberately not `type hits/total (pct%)` shaped — optimize-weights.ts
+    // parses that pattern from this output.
+    console.log(
+      `  resampled accuracy: mean ${meanPct}% ± ${stdPp}pp (min ${minPct}%, max ${maxPct}%, ${summary.runs} runs)`,
+    );
+    const variancePath = `${hypArg}.variance-${JUDGE_MODEL}.jsonl`;
+    const varianceLines = [
+      ...rows.map((r) => JSON.stringify({ recordType: "varianceRun", ...r })),
+      JSON.stringify({
+        recordType: "varianceSummary",
+        sampleSize,
+        totalTasks: tasks.length,
+        judgeModel: JUDGE_MODEL,
+        verdictsFixed: true,
+        ...summary,
+      }),
+    ];
+    await writeFile(variancePath, varianceLines.join("\n") + "\n");
+    console.log(`Wrote ${variancePath}`);
   }
 
   if (STABILITY_CHECK > 0) {

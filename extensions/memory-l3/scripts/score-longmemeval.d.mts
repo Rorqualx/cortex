@@ -24,6 +24,28 @@ export declare function summarizeStabilityRuns(verdicts: Array<boolean | null>):
   flipped: boolean;
   unparseable: number;
 };
+export declare function varianceRunSeeds(n: number, base?: number): number[];
+export declare function summarizeVarianceRuns(accuracies: number[]): {
+  runs: number;
+  mean: number | null;
+  std: number | null;
+  min: number | null;
+  max: number | null;
+};
+export declare function computeVarianceRuns(
+  tasks: Array<{ hyp: { question_id: string } }>,
+  verdictByQuestionId: Map<string, boolean | null | undefined>,
+  params: { runs: number; sampleSize: number; baseSeed: number },
+): {
+  rows: Array<{
+    seed: number;
+    sampled: number;
+    hits: number;
+    accuracy: number;
+    question_ids: string[];
+  }>;
+  summary: ReturnType<typeof summarizeVarianceRuns>;
+};
 export declare function buildAttributionPrompt(
   question: string,
   answer: string,

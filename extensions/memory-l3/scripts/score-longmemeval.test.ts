@@ -4,6 +4,7 @@ import {
   buildEvalOutputLines,
   buildJudgeSpec,
   buildSupersessionPrompt,
+  computeVarianceRuns,
   countTemporalPreserved,
   extractTemporalExpressions,
   parseAttribution,
@@ -11,6 +12,8 @@ import {
   pickStabilitySample,
   summarizeStabilityRuns,
   summarizeSupersession,
+  summarizeVarianceRuns,
+  varianceRunSeeds,
 } from "./score-longmemeval.mjs";
 
 // Temporal-expression preservation metric (QW2, 2026-08-25): deterministic
@@ -349,5 +352,102 @@ describe("buildEvalOutputLines (H2 additive-only)", () => {
     expect(header.evaluator).toEqual(spec.evaluator);
     expect(lines[1]).toBe(JSON.stringify(verdicts[0]));
     expect(lines[2]).toBe(JSON.stringify(verdicts[1]));
+  });
+});
+
+// Seed-variance reporting (QW-3, 2026-12-11, DejaVuBench): the headline
+// accuracy number gets a mean ± std under seeded resampling. Judge verdicts
+// are held fixed from the main pass, so the spread isolates question-sampling
+// variance — judge noise stays the stability check's separate estimate.
+
+describe("varianceRunSeeds", () => {
+  it("emits n distinct deterministic seeds from the base", () => {
+    expect(varianceRunSeeds(3, 100)).toEqual([100, 101, 102]);
+    expect(varianceRunSeeds(0, 100)).toEqual([]);
+  });
+});
+
+describe("summarizeVarianceRuns", () => {
+  it("computes mean and sample std (ddof=1) over run accuracies", () => {
+    const s = summarizeVarianceRuns([0.6, 0.8]);
+    expect(s.runs).toBe(2);
+    expect(s.mean).toBeCloseTo(0.7);
+    expect(s.std).toBeCloseTo(Math.SQRT2 * 0.1);
+  });
+
+  it("degrades to zero std for a single run and nulls for none", () => {
+    expect(summarizeVarianceRuns([0.5])).toMatchObject({
+      runs: 1,
+      mean: 0.5,
+      std: 0,
+      min: 0.5,
+      max: 0.5,
+    });
+    expect(summarizeVarianceRuns([])).toEqual({
+      runs: 0,
+      mean: null,
+      std: null,
+      min: null,
+      max: null,
+    });
+  });
+});
+
+describe("computeVarianceRuns", () => {
+  const tasks = Array.from({ length: 10 }, (_, i) => ({
+    hyp: { question_id: `q${i}` },
+    oracle: { question_type: "single-session-user" },
+  }));
+  const verdicts = new Map(tasks.map((t, i) => [t.hyp.question_id, i < 7] as const)); // 70% base rate
+
+  it("is deterministic for the same seeds and records per-run provenance", () => {
+    const a = computeVarianceRuns(tasks, verdicts, {
+      runs: 4,
+      sampleSize: 5,
+      baseSeed: 20261211,
+    });
+    const b = computeVarianceRuns(tasks, verdicts, {
+      runs: 4,
+      sampleSize: 5,
+      baseSeed: 20261211,
+    });
+    expect(a).toEqual(b);
+    for (const r of a.rows) {
+      expect(r.sampled).toBe(5);
+      expect(r.question_ids).toHaveLength(5);
+      expect(r.hits).toBe(r.question_ids.filter((id) => verdicts.get(id) === true).length);
+      expect(r.accuracy).toBeCloseTo(r.hits / 5);
+    }
+  });
+
+  it("varies the sampled subset across run seeds (spread exists)", () => {
+    const { rows } = computeVarianceRuns(tasks, verdicts, { runs: 4, sampleSize: 5, baseSeed: 1 });
+    const sets = rows.map((r) => r.question_ids.join(","));
+    expect(new Set(sets).size).toBeGreaterThan(1);
+  });
+
+  it("full-set resamples are identical (std 0) and hit counts match the verdict map", () => {
+    const { rows, summary } = computeVarianceRuns(tasks, verdicts, {
+      runs: 3,
+      sampleSize: 10,
+      baseSeed: 20261211,
+    });
+    for (const r of rows) {
+      expect(r.hits).toBe(7);
+      expect(r.accuracy).toBeCloseTo(0.7);
+    }
+    // Full-set samples are identical; std is zero up to float summation noise.
+    expect(summary.std).toBeCloseTo(0);
+    expect(summary.mean).toBeCloseTo(0.7);
+  });
+
+  it("treats unparseable and missing verdicts as misses, like the headline accuracy", () => {
+    const mixed = new Map(verdicts);
+    mixed.set("q0", null); // unparseable verdict → miss
+    mixed.set("q1", undefined); // error row (no verdict) → miss
+    const { rows } = computeVarianceRuns(tasks, mixed, { runs: 2, sampleSize: 10, baseSeed: 1 });
+    for (const r of rows) {
+      expect(r.hits).toBe(5); // q2..q6 remain true
+    }
   });
 });
