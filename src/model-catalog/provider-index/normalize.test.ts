@@ -229,6 +229,37 @@ describe("OpenClaw provider index", () => {
       thinkingFormat: "deepseek",
       supportsReasoningEffort: true,
     });
+    // QW-5 (2026-12-11): zai preview catalog — GLM-5.3 probe-candidate entry
+    // mirrors the installed plugin manifest (newest generation first).
+    expect(
+      index.providers.zai?.previewCatalog?.models.map(({ id, reasoning, contextWindow }) => ({
+        id,
+        reasoning,
+        contextWindow,
+      })),
+    ).toEqual([
+      { id: "glm-5.3", reasoning: true, contextWindow: 1048576 },
+      { id: "glm-5.3-flash", reasoning: true, contextWindow: 1048576 },
+      { id: "glm-5.2", reasoning: true, contextWindow: 1000000 },
+      { id: "glm-5.1", reasoning: true, contextWindow: 200000 },
+      { id: "glm-5-turbo", reasoning: true, contextWindow: 200000 },
+      { id: "glm-5v-turbo", reasoning: true, contextWindow: 200000 },
+    ]);
+    const glm53 = index.providers.zai?.previewCatalog?.models.find(
+      (model) => model.id === "glm-5.3",
+    );
+    expect(glm53).toMatchObject({
+      name: "GLM-5.3",
+      input: ["text"],
+      status: "preview",
+    });
+    // Manifest-synced compat tier: code-mode preferred for the current GLM
+    // generations (legacy turbo tiers stay unflagged, matching the manifest).
+    expect(glm53?.compat).toMatchObject({ codeMode: "preferred" });
+    const glm53Flash = index.providers.zai?.previewCatalog?.models.find(
+      (model) => model.id === "glm-5.3-flash",
+    );
+    expect(glm53Flash?.input).toEqual(["text", "image"]);
     // Older deprecations forward-map straight to the consolidation survivor,
     // never onto another deprecated model.
     const chat = index.providers.deepseek?.previewCatalog?.models.find(

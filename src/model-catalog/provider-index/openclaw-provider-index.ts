@@ -177,5 +177,77 @@ export const OPENCLAW_PROVIDER_INDEX = {
         ],
       },
     },
+    zai: {
+      id: "zai",
+      name: "Z.AI",
+      plugin: {
+        id: "zai",
+      },
+      docs: "/providers/zai",
+      categories: ["cloud", "llm"],
+      previewCatalog: {
+        models: [
+          {
+            // QW-5 (2026-12-11): GLM-5.3 probe candidate — appears in production
+            // serving traces (GC-ECO, arXiv:2612.16465) and the Coding Plan
+            // default (plugin manifest / detect.ts). Shape mirrors the manifest:
+            // newest generation first, 1M context, text-only until the
+            // served-model probe verifies the modality matrix.
+            id: "glm-5.3",
+            name: "GLM-5.3",
+            input: ["text"],
+            reasoning: true,
+            contextWindow: 1048576,
+            compat: {
+              codeMode: "preferred",
+            },
+          },
+          {
+            id: "glm-5.3-flash",
+            name: "GLM-5.3-Flash",
+            input: ["text", "image"],
+            reasoning: true,
+            contextWindow: 1048576,
+            compat: {
+              codeMode: "preferred",
+            },
+          },
+          {
+            id: "glm-5.2",
+            name: "GLM-5.2",
+            input: ["text"],
+            reasoning: true,
+            contextWindow: 1000000,
+            compat: {
+              codeMode: "preferred",
+            },
+          },
+          {
+            id: "glm-5.1",
+            name: "GLM-5.1",
+            input: ["text"],
+            reasoning: true,
+            contextWindow: 200000,
+            compat: {
+              codeMode: "preferred",
+            },
+          },
+          {
+            id: "glm-5-turbo",
+            name: "GLM-5-Turbo",
+            input: ["text"],
+            reasoning: true,
+            contextWindow: 200000,
+          },
+          {
+            id: "glm-5v-turbo",
+            name: "GLM-5V-Turbo",
+            input: ["text", "image"],
+            reasoning: true,
+            contextWindow: 200000,
+          },
+        ],
+      },
+    },
   },
 } satisfies OpenClawProviderIndex;
