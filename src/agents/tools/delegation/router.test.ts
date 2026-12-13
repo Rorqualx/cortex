@@ -404,3 +404,83 @@ describe("resolveRoute reasoning-effort lane defaults (QW4)", () => {
     expect(withLane.fallbacks).toEqual(withoutLane.fallbacks);
   });
 });
+
+describe("resolveRoute complex-run effort defaults (QW-2 2026-12-13)", () => {
+  // DeepSeek-only config with a per-model compat map — mirrors a real
+  // transitioning catalog and lets the policy's compat plumbing be asserted
+  // on the provider that actually consumes the hint.
+  const DEEPSEEK_CFG = {
+    models: {
+      providers: {
+        deepseek: {
+          baseUrl: "https://example/deepseek",
+          api: "openai-completions",
+          models: [
+            { id: "deepseek-v4-pro", compat: { reasoningEffortMap: { high: "medium" } } },
+            { id: "deepseek-flash" },
+          ],
+        },
+      },
+    },
+  } as unknown as OpenClawConfig;
+  const DEEPSEEK_OPTOUT_CFG = {
+    models: {
+      providers: {
+        deepseek: {
+          baseUrl: "https://example/deepseek",
+          api: "openai-completions",
+          models: [{ id: "deepseek-v4-pro", compat: { supportsReasoningEffort: false } }],
+        },
+      },
+    },
+  } as unknown as OpenClawConfig;
+
+  it("backbone kinds default to high effort with no lane or override", () => {
+    expect(resolveRoute({ kind: "research", cfg: FULL }).reasoningEffort).toBe("high");
+    expect(resolveRoute({ kind: "plan", cfg: FULL }).reasoningEffort).toBe("high");
+    expect(resolveRoute({ kind: "review", cfg: FULL }).reasoningEffort).toBe("high");
+  });
+
+  it("execution kinds and read/write opClasses stay unset", () => {
+    expect(resolveRoute({ kind: "code", cfg: FULL }).reasoningEffort).toBeUndefined();
+    expect(resolveRoute({ kind: "explore", cfg: FULL }).reasoningEffort).toBeUndefined();
+    expect(
+      resolveRoute({ kind: "code", cfg: FULL, opClass: "read" }).reasoningEffort,
+    ).toBeUndefined();
+    expect(
+      resolveRoute({ kind: "code", cfg: FULL, opClass: "write" }).reasoningEffort,
+    ).toBeUndefined();
+  });
+
+  it("opClass synthesize is complex even on an execution kind", () => {
+    expect(resolveRoute({ kind: "code", cfg: FULL, opClass: "synthesize" }).reasoningEffort).toBe(
+      "high",
+    );
+  });
+
+  it("explicit reasoningEffort and lane both win over the complex-run default", () => {
+    expect(
+      resolveRoute({ kind: "research", cfg: FULL, reasoningEffort: "low" }).reasoningEffort,
+    ).toBe("low");
+    expect(resolveRoute({ kind: "research", cfg: FULL, lane: "cron" }).reasoningEffort).toBe("low");
+  });
+
+  it("compat reasoningEffortMap remaps the deepseek-routed complex default", () => {
+    const route = resolveRoute({ kind: "research", cfg: DEEPSEEK_CFG });
+    expect(route.primary).toEqual({ provider: "deepseek", model: "deepseek-v4-pro" });
+    expect(route.reasoningEffort).toBe("medium");
+  });
+
+  it("compat supportsReasoningEffort=false opts the model out entirely", () => {
+    const route = resolveRoute({ kind: "research", cfg: DEEPSEEK_OPTOUT_CFG });
+    expect(route.primary).toEqual({ provider: "deepseek", model: "deepseek-v4-pro" });
+    expect(route.reasoningEffort).toBeUndefined();
+  });
+
+  it("the policy does not disturb the provider/model chain", () => {
+    const withPolicy = resolveRoute({ kind: "research", cfg: FULL });
+    const withOverride = resolveRoute({ kind: "research", cfg: FULL, reasoningEffort: "low" });
+    expect(withPolicy.primary).toEqual(withOverride.primary);
+    expect(withPolicy.fallbacks).toEqual(withOverride.fallbacks);
+  });
+});

@@ -19,6 +19,7 @@
 // served by a dedicated Anthropic client (providers/kimi-coding.ts); see
 // host-config.resolveDelegationClient for the per-provider client mapping.
 
+import type { ModelCompatConfig } from "../../../config/types.models.js";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 
 // ---------------------------------------------------------------------------
@@ -485,16 +486,64 @@ export function resolveRoute(req: RouteRequest): Route {
     }
   }
 
-  return { primary, fallbacks, reasoningEffort: resolveReasoningEffort(req) };
+  return {
+    primary,
+    fallbacks,
+    reasoningEffort:
+      resolveReasoningEffort(req) ??
+      complexRunReasoningEffort({ kind: req.kind, opClass: req.opClass }, req.cfg, primary),
+  };
 }
 
 /**
- * QW4: explicit `reasoningEffort` wins; else the lane default; else undefined
- * (provider docs default). Kept provider-agnostic — non-supporting providers
- * simply ignore the hint.
+ * QW4: explicit `reasoningEffort` wins; else the lane default; else the
+ * complex-run policy below; else undefined (provider docs default). Kept
+ * provider-agnostic — non-supporting providers simply ignore the hint.
  */
 function resolveReasoningEffort(
   req: Pick<RouteRequest, "reasoningEffort" | "lane">,
 ): "low" | "medium" | "high" | undefined {
   return req.reasoningEffort ?? (req.lane ? LANE_DEFAULT_REASONING_EFFORT[req.lane] : undefined);
+}
+
+/**
+ * Complex-run effort default (QW-2, 2026-12-13, finding #8): DeepSeek's own
+ * harness guidance is `reasoning_effort` high on complex agent runs, but a
+ * max-effort policy inflates cost/latency on trivial delegations — so only
+ * runs the router already classifies complex get a default: backbone-tier
+ * kinds (plan/research/academic/review) and `opClass: "synthesize"`.
+ * Execution-tier, read-shaped, and write-shaped runs stay unset (provider
+ * docs default).
+ *
+ * Expressed through the primary model's compat `reasoningEffortMap` rather
+ * than a hardcoded provider value: a configured per-level override (e.g.
+ * capping "high" → "medium" for a metered model) wins when it maps to a
+ * delegation effort label; models declaring `supportsReasoningEffort: false`
+ * opt out entirely. Absent compat = the "high" default — providers that
+ * never read the hint ignore it (currently only DeepSeek emits
+ * `reasoning_effort`).
+ */
+function complexRunReasoningEffort(
+  req: Pick<RouteRequest, "kind" | "opClass">,
+  cfg: OpenClawConfig | undefined,
+  primary: Candidate,
+): "low" | "medium" | "high" | undefined {
+  const complex = tierForKind(req.kind) === "backbone" || req.opClass === "synthesize";
+  if (!complex) return undefined;
+  const compat = modelCompatFromCfg(cfg, primary.provider, primary.model);
+  if (compat?.supportsReasoningEffort === false) return undefined;
+  const mapped = compat?.reasoningEffortMap?.["high"];
+  if (mapped === "low" || mapped === "medium" || mapped === "high") return mapped;
+  return "high";
+}
+
+/** The primary candidate's model-level compat flags from the host config. */
+function modelCompatFromCfg(
+  cfg: OpenClawConfig | undefined,
+  providerId: string,
+  modelId: string,
+): ModelCompatConfig | undefined {
+  const models = cfg?.models?.providers?.[providerId]?.models;
+  const entry = models?.find((m) => m.id === modelId);
+  return entry?.compat;
 }
