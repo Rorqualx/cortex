@@ -1,3 +1,4 @@
+import type { FollowupQueueDisposition, QueuedFollowupReplyDelivery } from "./queue/types.js";
 import type { QueueMode } from "../../../packages/gateway-protocol/src/schema/logs-chat.js";
 import {
   assertAdmittedRunOperatorAuthority,
@@ -136,7 +137,11 @@ type InternalReplySessionOptions = {
   requestedSessionId?: string;
   resumeRequestedSession?: boolean;
   sessionPromptSourceReplyDeliveryMode?: GetReplyOptions["sourceReplyDeliveryMode"];
-  /** Overrides persisted queue mode for this reply only. */
+    /** Receives terminal queue-cap outcomes without widening the public reply API. */
+  onFollowupQueueDisposition?: (disposition: FollowupQueueDisposition) => void;
+  /** Delivers queued replies only through their originating Gateway admission. */
+  onQueuedFollowupReplyBatch?: QueuedFollowupReplyDelivery;
+/** Overrides persisted queue mode for this reply only. */
   queueModeOverride?: QueueMode;
   /** Dispatch-owned operation used to defer hooks until durable run admission. */
   replyOperation?: ReplyOperation;
