@@ -8,7 +8,7 @@
   "description": "Layered memory context engine: sliding-window L1, chunk fact-list L2, epoch digest L3.",
   "contracts": {
     "contextEngines": ["memory-l3"],
-    "tools": ["memory_insights"]
+    "tools": ["memory_insights", "memory_forgetting", "memory_grep"]
   },
   "configSchema": {
     "type": "object",
