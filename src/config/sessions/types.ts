@@ -664,6 +664,103 @@ type SessionEntryCore = SessionRestartRecoveryState &
      */
     pluginDebugEntries?: SessionPluginDebugEntry[];
     acp?: SessionAcpMeta;
+    /** Host-recorded explicit Full access consent; bound to one session incarnation. */
+    fullAccessConsentSessionId?: string;
+    /** Ordinary Template admission owns this exact pending incarnation until verified setup. */
+    templateInitialization?: {
+      source: { packageName: string; version?: string };
+      /** The original Add's zone follows this admission through reviewed or chat setup. */
+      deviceTimeZone?: string;
+      agentConfig: import("../types.agents.js").AgentEntryConfig;
+      workspaceIdentity: string;
+      /** Verified intent recorded before instructions or config can change. */
+      preparing?: {
+        agentConfig: import("../types.agents.js").AgentEntryConfig;
+        planDigest: string;
+        sourceIntegrity: string;
+        /** Only previously absent files (digest) and directories (null). */
+        workspaceAdditions: Record<string, string | null>;
+      };
+      configured?: { planDigest: string; sourceIntegrity: string };
+    };
+      source: { packageName: string; version?: string };
+      /** The original Add's zone follows this admission through reviewed or chat setup. */
+      deviceTimeZone?: string;
+      agentConfig: import("../types.agents.js").AgentEntryConfig;
+      workspaceIdentity: string;
+      /** Verified intent recorded before instructions or config can change. */
+      preparing?: {
+        agentConfig: import("../types.agents.js").AgentEntryConfig;
+        planDigest: string;
+        sourceIntegrity: string;
+        /** Only previously absent files (digest) and directories (null). */
+        workspaceAdditions: Record<string, string | null>;
+      };
+        planDigest: string;
+        sourceIntegrity: string;
+        /** Only previously absent files (digest) and directories (null). */
+        workspaceAdditions: Record<string, string | null>;
+      configured?: { planDigest: string; sourceIntegrity: string };
+    /** Creation is finished; Retry continues only this hidden Template setup turn. */
+    templateSetup?: import("../../templates/conversation.js").TemplateSetupOpening & {
+      source: { packageName: string; version?: string };
+      /** From the verified manifest, never inferred from the agent's editable workspace. */
+      requiredAutomationIds?: string[];
+      /** Avoid replaying the greeting when Retry only needs to report dependency results. */
+      openingComplete?: true;
+    };
+      /** From the verified manifest, never inferred from the agent's editable workspace. */
+      requiredAutomationIds?: string[];
+      /** Avoid replaying the greeting when Retry only needs to report dependency results. */
+      openingComplete?: true;
+    /** Latest operator client declaration; retained across internal turns and restart. */
+    clientCapabilities?: string[];
+    /** Canonical existing directory owned by the user on a paired session host. */
+    deviceFolder?: { deviceId: string; path: string };
+      githubPullRequest?: SessionGitHubPullRequestBinding;
+    /** Write-once sessions_create intent; spawn lineage still bounds admission depth. */
+    createdIndependently?: true;
+    /** Spawn-time blind child: its rendered prompt omits its model, identity and workspace path. */
+    blindPrompt?: true;
+    /** Immutable original execution source required by a constrained delegated session. */
+    delegatedOperatorSource?: QueuedOperatorRecoverySource;
+    /** Telegram account and conversation limits captured when this session was spawned. */
+    inheritedTelegramPostingRestrictions?: readonly TelegramPostingRestriction[];
+      allow?: string[][];
+      requesterAllow?: string[];
+    /** The latest failed run is diagnostic-only, not a request for the user to retry. */
+    suppressErrorNotice?: boolean;
+    /** Explicit requested access program; omission follows the model/project default. */
+    cyberAccessProgram?: SessionRow["cyberAccessProgram"];
+    /** Last submitted selection, retained when picker edits clear runtime fields. */
+    lastSubmittedModel?: { provider: string; model: string };
+    /** Present only when a runtime was explicitly selected, not inferred. */
+    agentRuntimeOverrideSource?: "user";
+    /**
+     * Last read-only prompt-cache prewarm (`agents.defaults.promptCacheKeepWarm`). It keeps a
+     * keep-warm series and the cache-TTL pruning clock across Gateway restarts. Readers ignore it
+     * unless its reply is still in the transcript they read and the route matches.
+     */
+    promptCacheKeepWarm?: {
+      /** Transcript entry of the provider reply whose cached prefix the pings keep warm. */
+      anchorEntryId: string;
+      provider: string;
+      model: string;
+      /** Request start of the last successful prewarm. */
+      lastPingAt: number;
+      /** Successful prewarms since the last human turn. */
+      pings: number;
+    };
+      /** Transcript entry of the provider reply whose cached prefix the pings keep warm. */
+      anchorEntryId: string;
+      provider: string;
+      /** Request start of the last successful prewarm. */
+      lastPingAt: number;
+      /** Successful prewarms since the last human turn. */
+      pings: number;
+    promptCacheExpiresAt?: number;
+    /** Parent prompt preference persisted by spawn before the child can launch. */
+    toolUsageRankingSeed?: import("../../agents/tool-usage-ranking.js").ToolUsageRankingSnapshot;
   };
 
 export interface SessionEntry extends SessionEntryCore {}
@@ -704,6 +801,74 @@ export type InternalSessionEntryCore = SessionEntryCore & {
   /** Original host-admitted operator basis, owned by the exact restart source claim. */
   restartRecoveryOperatorSource?: import("../../gateway/operator-run-recovery-source.js").RestartRecoveryOperatorSource;
   mainRestartRecovery?: MainRestartRecoveryState;
+  /** A failed naming attempt released the transcript fallback; retries must not hide it. */
+  titleFallbackReady?: true;
+  /** Last human tool definition, bound to this incarnation and carrying no authoring grant. */
+  skillLibraryAuthoringPresentation?: SavedSkillPresentation;
+  /**
+   * Written only by cron run preparation on a child-placement `:run:` row, so a
+   * session the run spawns can resolve its memory audience through that parent.
+   */
+  scheduledMemoryParent?: SessionScheduledMemoryParent;
+  /** Atomic history-cut receipt for the exact settled local projection, cleared after adoption. */
+  localWorkspaceHandoff?: {
+    worktreeId: string;
+    fromSessionId: string;
+    toSessionId: string;
+    lifecycleRevision: string | null;
+    projectionRevision: number;
+  };
+    worktreeId: string;
+    fromSessionId: string;
+    toSessionId: string;
+    lifecycleRevision: string | null;
+    projectionRevision: number;
+  /** Original unbound files, private to this conversation's adopted workspace. */
+  priorWorkspace?: {
+    worktreeId: string;
+    sessionId: string;
+    workspaceDir: string;
+    fileRoot: string;
+    through: { generation: string | null; maxSeq: number | null };
+  };
+    workspaceDir: string;
+    fileRoot: string;
+    through: { generation: string | null; maxSeq: number | null };
+  /** Restart resume scope the latest run started under; see session-restart-resume-scope. */
+  lifecycleRestartScope?: string;
+  /** Admitted native shell calls whose terminal transcript write has not been acknowledged. */
+  pendingShellCalls?: import("./session-restart-resume-scope.js").PendingSessionShellCalls;
+  /** Running root-session resume only; accepted queued input owns its own durable row. */
+  resumeAfterRestart?: {
+    /** Backend execution whose tool results belong to the interrupted turn. */
+    sourceRunId?: string;
+    /** A direct chat turn in a visible spawned session, not its original delegated run. */
+    directChat?: true;
+    admittedSource?: QueuedOperatorRecoverySource;
+    memoryImport?: import("../../agents/knowledge-scribe-scope.js").MemoryScribeSelection;
+    /** Interrupted turn requester; revalidated before the replacement turn is admitted. */
+    operatorSource?: QueuedOperatorRecoverySource;
+    /** Restart resume scope of the Gateway that wrote the marker; see session-restart-resume-scope. */
+    scope?: string;
+  };
+    /** Backend execution whose tool results belong to the interrupted turn. */
+    sourceRunId?: string;
+    /** A direct chat turn in a visible spawned session, not its original delegated run. */
+    directChat?: true;
+    admittedSource?: QueuedOperatorRecoverySource;
+    memoryImport?: import("../../agents/knowledge-scribe-scope.js").MemoryScribeSelection;
+    /** Interrupted turn requester; revalidated before the replacement turn is admitted. */
+    operatorSource?: QueuedOperatorRecoverySource;
+    /** Restart resume scope of the Gateway that wrote the marker; see session-restart-resume-scope. */
+    scope?: string;
+  /**
+   * Latest authenticated source per person who sent input here, keyed by profile ID. Restored only
+   * through current device, auth, profile and role revalidation; never an executable grant.
+   */
+  operatorSources?: Record<
+    string,
+    import("../../gateway/operator-run-recovery-source.codec.js").OperatorRunRecoverySnapshot
+  >;
 };
 
 export interface InternalSessionEntry extends InternalSessionEntryCore {}

@@ -32,6 +32,8 @@ export type AgentDefaultsConfig = Omit<SchemaAgentDefaultsConfig, "sandbox"> & {
    */
   runRetries?: AgentRunRetriesConfig;
   sandbox?: AgentSandboxConfig;
+  /** @deprecated Doctor input only; proactive checks are ordinary automation jobs. */
+  heartbeat?: LegacyHeartbeatConfig;
 };
 export type AgentCompactionMode = NonNullable<AgentCompactionConfig["mode"]>;
 export type AgentCompactionIdentifierPolicy = NonNullable<

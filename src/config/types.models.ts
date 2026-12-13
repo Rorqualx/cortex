@@ -53,6 +53,10 @@ export type ModelDefinitionConfig = Omit<
   compat?: ModelCompatConfig;
   /** Media input limits used by routing and preflight compression. */
   mediaInput?: ModelMediaInputConfig;
+  /** Internal discovery metadata; not a user config option. */
+  parameterCount?: number;
+  /** Route-bound discovery capabilities; not a user config option. */
+  inference?: ModelInferenceCapabilities;
 };
 
 export type ModelProviderConfig = Omit<
