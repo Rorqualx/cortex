@@ -230,6 +230,14 @@ describe("OpenClaw provider index", () => {
       thinkingFormat: "deepseek",
       supportsReasoningEffort: true,
     });
+    // 2026-12-13 (QW-1): v4-pro joins the 2026-09 consolidation — retired with
+    // a forward map to deepseek-flash (the id silently serves the V4.1 Flash
+    // 1017 snapshot at Flash pricing). Compat tier kept so the reassignment
+    // inherits the reasoning_effort dialect.
+    expect(deepSeekV4Pro).toMatchObject({
+      status: "deprecated",
+      replacedBy: "deepseek-flash",
+    });
     // QW-5 (2026-12-11): zai preview catalog — GLM-5.3 probe-candidate entry
     // mirrors the installed plugin manifest (newest generation first).
     expect(

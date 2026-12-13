@@ -112,6 +112,14 @@ export const OPENCLAW_PROVIDER_INDEX = {
             replacedBy: "deepseek-flash",
           },
           {
+            // 2026-12-13 (QW-1): v4-pro is retired — since the 2026-09-14
+            // consolidation the id silently serves DeepSeek V4.1 Flash (1017
+            // snapshot) at Flash pricing. Declaring the retirement here arms
+            // the pre-announced replacement path (reassign-runtime provider-
+            // index scan) so pinned v4-pro pins repoint to deepseek-flash
+            // before the billing semantics surprise anyone. Compat tier kept:
+            // Flash inherits the same deepseek thinkingFormat dialect and
+            // reasoning_effort support.
             id: "deepseek-v4-pro",
             name: "DeepSeek V4 Pro",
             input: ["text"],
@@ -121,6 +129,10 @@ export const OPENCLAW_PROVIDER_INDEX = {
               thinkingFormat: "deepseek",
               supportsReasoningEffort: true,
             },
+            status: "deprecated",
+            statusReason:
+              "Retired 2026-09-14; the id silently serves DeepSeek V4.1 Flash (1017 snapshot) at Flash pricing.",
+            replacedBy: "deepseek-flash",
           },
           {
             id: "deepseek-chat",
