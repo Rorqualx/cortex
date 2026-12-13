@@ -228,7 +228,7 @@ export function immediateToolPreparationError(error: unknown): ImmediateToolCall
     : immediateToolCallError(coerceErrorMessage(error));
 }
 
-function resolveToolResultContentSource(
+export function resolveToolResultContentSource(
   tool: Pick<AgentTool, "resultContentSource">,
   result: object,
 ): Pick<FinalizedToolCallOutcome, "resultContentSource"> {
@@ -300,6 +300,3 @@ export async function completeUnstartedToolCall(
   await emitToolExecutionEnd(finalized, batch);
   return finalized;
 }
-
-// --- base-era export restored (sandbox experiment) ---
-export { resolveToolResultContentSource };

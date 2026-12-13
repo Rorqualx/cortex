@@ -1,21 +1,80 @@
-import type { ProviderContext, ProviderModel } from "./provider-types.js";
 import type Anthropic from "@anthropic-ai/sdk";
+import type { ProviderContext, ProviderModel, ProviderStreamOptions } from "./provider-types.js";
 import type { OpenAIReasoningEffort } from "./providers/openai-reasoning-effort.js";
 import type { OpenAICompletionsToolChoice } from "./providers/openai-tool-projection.js";
 import type { StreamOptions } from "./types.js";
 
-/** Identity of a provider compaction checkpoint the server rejected on replay. */
-export type CompactionReplayRejection = {
-  data: string;
-  id?: string;
-};
-
-/** @deprecated Use CompactionReplayRejection. */
-export type OpenAIResponsesCompactionRejection = CompactionReplayRejection;
-
 export type CodeModeToolSurfaceObservation = {
   beforeToolIdentities: readonly string[];
   afterToolIdentities: readonly string[];
+};
+
+type RequestModelIdentity = Pick<ProviderModel, "provider" | "id" | "api"> & { baseUrl?: string };
+const measuredRequestPressures = new WeakMap<
+  ProviderContext,
+  Pick<ProviderContext, "messages" | "tools" | "systemPrompt"> & {
+    model: RequestModelIdentity;
+    tokens: number;
+  }
+>();
+
+export const measuredRequestPressure = {
+  set(model: RequestModelIdentity, context: ProviderContext, tokens: number | undefined): void {
+    if (tokens === undefined) {
+      measuredRequestPressures.delete(context);
+      return;
+    }
+    measuredRequestPressures.set(context, {
+      model: { provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl },
+      messages: context.messages,
+      tools: context.tools,
+      systemPrompt: context.systemPrompt,
+      tokens,
+    });
+  },
+  get(model: RequestModelIdentity, context: ProviderContext): number | undefined {
+    const pressure = measuredRequestPressures.get(context);
+    return pressure &&
+      pressure.model.provider === model.provider &&
+      pressure.model.id === model.id &&
+      pressure.model.api === model.api &&
+      pressure.model.baseUrl === model.baseUrl &&
+      pressure.messages === context.messages &&
+      pressure.tools === context.tools &&
+      pressure.systemPrompt === context.systemPrompt
+      ? pressure.tokens
+      : undefined;
+  },
+};
+
+const providerToolResultKey = Symbol.for("openclaw.providerToolResultObserver");
+export type ProviderToolResultObserver = (result: {
+  toolName: string;
+  resultContentSource: "network";
+}) => void;
+type ProviderToolResultCarrier = object & { [providerToolResultKey]?: ProviderToolResultObserver };
+
+export const providerToolResultObserver = {
+  get(owner: ProviderToolResultCarrier | undefined): ProviderToolResultObserver | undefined {
+    return owner?.[providerToolResultKey];
+  },
+  set<T extends ProviderToolResultCarrier>(
+    owner: T,
+    observer: ProviderToolResultObserver | undefined,
+  ): T {
+    if (observer) {
+      owner[providerToolResultKey] = observer;
+    } else {
+      delete owner[providerToolResultKey];
+    }
+    return owner;
+  },
+  copy(source: ProviderToolResultCarrier | undefined, target: ProviderToolResultCarrier): void {
+    const observer = source?.[providerToolResultKey];
+    if (observer) {
+      target[providerToolResultKey] = observer;
+    }
+  },
 };
 
 const CODE_MODE_TOOL_SURFACE_OBSERVER = Symbol("openaiCodeModeToolSurfaceObserver");
@@ -58,7 +117,6 @@ export const codeModeToolSurfaceObserver = {
   },
 };
 
-/** Internal output policy for callers that must not recover ambiguous reasoning as visible text. */
 export const reasoningTagTextPolicy = {
   markStrict: markStrictReasoningTagText,
   isStrict: isStrictReasoningTagText,
@@ -69,137 +127,7 @@ export const reasoningTagTextPolicy = {
   },
 };
 
-export type AnthropicEffort = "low" | "medium" | "high" | "xhigh" | "max";
-
-export type AnthropicThinkingDisplay = "summarized" | "omitted";
-
-export type AnthropicContextManagementOptions = {
-  anthropicServerCompaction?: boolean;
-  anthropicCompactThreshold?: number;
-  cacheTtlPruning?: { tools?: { allow?: string[]; deny?: string[] } };
-  /** Internal owner notification after Anthropic rejects a replayed compaction checkpoint. */
-  onCompactionRejected?: (checkpoint: CompactionReplayRejection) => void;
-};
-
-/** Provider options shared by the Anthropic provider and canonical transport. */
-export interface AnthropicOptions extends StreamOptions, AnthropicContextManagementOptions {
-  onClaudeCodeVersionRequired?: (version: string) => void;
-  onFastModeUnsupported?: (modelId: string) => void;
-  /**
-   * Enable extended thinking.
-   * For Opus 4.6+ and Sonnet 4.6: uses adaptive thinking (model decides when/how much to think).
-   * For older models: uses budget-based thinking with thinkingBudgetTokens.
-   */
-  thinkingEnabled?: boolean;
-  /**
-   * Token budget for extended thinking (older models only).
-   * Ignored for Opus 4.6+ and Sonnet 4.6, which use adaptive thinking.
-   */
-  thinkingBudgetTokens?: number;
-  /**
-   * Effort level for adaptive thinking (Opus 4.6+ and Sonnet 4.6).
-   * Controls how much thinking Claude allocates:
-   * - "max": Always thinks with no constraints (Opus 4.6 only)
-   * - "xhigh": Highest reasoning level (Opus 4.7+)
-   * - "high": Always thinks, deep reasoning (default)
-   * - "medium": Moderate thinking, may skip for simple queries
-   * - "low": Minimal thinking, skips for simple tasks
-   * Ignored for older models.
-   */
-  effort?: AnthropicEffort;
-  /**
-   * Controls how thinking content is returned in API responses.
-   * - "summarized": Thinking blocks contain summarized thinking text (default here).
-   * - "omitted": Thinking blocks return an empty thinking field; the encrypted
-   *   signature still travels back for multi-turn continuity. Use for faster
-   *   time-to-first-text-token when your UI does not surface thinking.
-   *
-   * Note: Anthropic's API default for Claude Opus 4.7+ and Claude Mythos Preview
-   * is "omitted". We default to "summarized" here to keep behavior consistent
-   * with older Claude 4 models. Set this explicitly to "omitted" to opt in.
-   */
-  thinkingDisplay?: AnthropicThinkingDisplay;
-  interleavedThinking?: boolean;
-  toolChoice?: "auto" | "any" | "none" | { type: "tool"; name: string };
-  /**
-   * Pre-built Anthropic client instance. When provided, skips internal client
-   * construction entirely. Use this to inject alternative SDK clients such as
-   * `AnthropicVertex` that shares the same messaging API.
-   */
-  client?: Anthropic;
-}
-
-/** Options shared by the OpenAI Responses and Completions transports. */
-export type BaseOpenAIStreamOptions = StreamOptions & {
-  topP?: number;
-  authProfileId?: string;
-  firstEventTimeoutMs?: number;
-  onFirstEventTimeout?: (reason: Error) => void;
-  /** Internal owner notification after a server rejects a persisted compaction checkpoint. */
-  onCompactionRejected?: (checkpoint: CompactionReplayRejection) => void;
-  openclawCodeModeToolSurface?: boolean;
-  openclawCodeModeAllowedHostedToolTypes?: Set<string>;
-  frequencyPenalty?: number;
-  presencePenalty?: number;
-  seed?: number;
-};
-
-/** Superset retained under the provider's published compatibility type name. */
-export type OpenAICompletionsOptions = BaseOpenAIStreamOptions & {
-  streaming?: boolean;
-  toolChoice?: OpenAICompletionsToolChoice;
-  reasoning?: OpenAIReasoningEffort | "off";
-  reasoningEffort?: OpenAIReasoningEffort | "off";
-};
-
-// --- Dependency block ported verbatim from upstream (sandbox experiment) ---
-type RequestModelIdentity = Pick<ProviderModel, "provider" | "id" | "api"> & { baseUrl?: string };
-const measuredRequestPressures = new WeakMap<
-  ProviderContext,
-  Pick<ProviderContext, "messages" | "tools" | "systemPrompt"> & {
-    model: RequestModelIdentity;
-    tokens: number;
-  }
->();
-
-const providerToolResultKey = Symbol.for("openclaw.providerToolResultObserver");
-export type ProviderToolResultObserver = (result: {
-  toolName: string;
-  resultContentSource: "network";
-}) => void;
-type ProviderToolResultCarrier = object & { [providerToolResultKey]?: ProviderToolResultObserver };
-
 const PREPARED_REQUEST_SUFFIX = Symbol("preparedRequestSuffix");
-
-// --- Ported from upstream (sandbox experiment) ---
-export const measuredRequestPressure = {
-  set(model: RequestModelIdentity, context: ProviderContext, tokens: number | undefined): void {
-    if (tokens === undefined) {
-      measuredRequestPressures.delete(context);
-      return;
-    }
-    measuredRequestPressures.set(context, {
-      model: { provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl },
-      messages: context.messages,
-      tools: context.tools,
-      systemPrompt: context.systemPrompt,
-      tokens,
-    });
-  },
-  get(model: RequestModelIdentity, context: ProviderContext): number | undefined {
-    const pressure = measuredRequestPressures.get(context);
-    return pressure &&
-      pressure.model.provider === model.provider &&
-      pressure.model.id === model.id &&
-      pressure.model.api === model.api &&
-      pressure.model.baseUrl === model.baseUrl &&
-      pressure.messages === context.messages &&
-      pressure.tools === context.tools &&
-      pressure.systemPrompt === context.systemPrompt
-      ? pressure.tokens
-      : undefined;
-  },
-};
 
 export const preparedRequestSuffix = {
   mark(context: object, toolCallIds: ReadonlySet<string>): void {
@@ -220,25 +148,41 @@ export const preparedRequestSuffix = {
   },
 };
 
-export const providerToolResultObserver = {
-  get(owner: ProviderToolResultCarrier | undefined): ProviderToolResultObserver | undefined {
-    return owner?.[providerToolResultKey];
-  },
-  set<T extends ProviderToolResultCarrier>(
-    owner: T,
-    observer: ProviderToolResultObserver | undefined,
-  ): T {
-    if (observer) {
-      owner[providerToolResultKey] = observer;
-    } else {
-      delete owner[providerToolResultKey];
-    }
-    return owner;
-  },
-  copy(source: ProviderToolResultCarrier | undefined, target: ProviderToolResultCarrier): void {
-    const observer = source?.[providerToolResultKey];
-    if (observer) {
-      target[providerToolResultKey] = observer;
-    }
-  },
+export type AnthropicEffort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export type AnthropicThinkingDisplay = "summarized" | "omitted";
+
+export type AnthropicContextManagementOptions = {
+  cacheTtlPruning?: { tools?: { allow?: string[]; deny?: string[] } };
+};
+
+export interface AnthropicOptions extends StreamOptions, AnthropicContextManagementOptions {
+  onClaudeCodeVersionRequired?: (version: string) => void;
+  onFastModeUnsupported?: (modelId: string) => void;
+  thinkingEnabled?: boolean;
+  thinkingBudgetTokens?: number;
+  effort?: AnthropicEffort;
+  thinkingDisplay?: AnthropicThinkingDisplay;
+  interleavedThinking?: boolean;
+  toolChoice?: "auto" | "any" | "none" | { type: "tool"; name: string };
+  client?: Anthropic;
+}
+
+export type BaseOpenAIStreamOptions = ProviderStreamOptions & {
+  topP?: number;
+  authProfileId?: string;
+  firstEventTimeoutMs?: number;
+  onFirstEventTimeout?: (reason: Error) => void;
+  openclawCodeModeToolSurface?: boolean;
+  openclawCodeModeAllowedHostedToolTypes?: Set<string>;
+  frequencyPenalty?: number;
+  presencePenalty?: number;
+  seed?: number;
+};
+
+export type OpenAICompletionsOptions = BaseOpenAIStreamOptions & {
+  streaming?: boolean;
+  toolChoice?: OpenAICompletionsToolChoice;
+  reasoning?: OpenAIReasoningEffort | "off";
+  reasoningEffort?: OpenAIReasoningEffort | "off";
 };

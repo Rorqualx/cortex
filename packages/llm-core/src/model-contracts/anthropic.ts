@@ -313,10 +313,3 @@ export function resolveClaudeNativeThinkingLevelMap(
     max: "max",
   };
 }
-
-// --- supportsClaudeServerCompaction restored from fork dist ground truth (sandbox experiment) ---
-export function supportsClaudeServerCompaction(
-  ref: Parameters<typeof supportsClaudeAdaptiveThinkingById>[0],
-): boolean {
-  return supportsClaudeAdaptiveThinkingById(ref);
-}

@@ -322,6 +322,3 @@ export function extractInboundSenderLabel(text: string): string | null {
       )
     : firstNonEmptyString(conversationSender);
 }
-
-// --- base-era exports restored (sandbox experiment) ---
-export { LEGACY_REQUESTER_PROFILE_HINT, readLeadingInboundMetadataEnd };

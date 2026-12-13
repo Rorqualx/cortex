@@ -387,6 +387,3 @@ export async function readSessionConversationBindingAsync(
     params: { target, conversationRef },
   });
 }
-
-// --- re-export for merge-mangled import path (sandbox experiment) ---
-export { attachOpenClawTranscriptMeta } from "./session-transcript-entry-message.js";

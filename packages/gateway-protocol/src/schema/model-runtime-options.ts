@@ -39,13 +39,13 @@ export const GatewayAgentRuntimeSchema = closedObject({
   ]),
 });
 
+export const GatewayThinkingLevelOptionSchema = closedObject({
+  id: NonEmptyString,
+  label: NonEmptyString,
+});
+
 export const GatewayContextWindowOptionSchema = closedObject({
   id: NonEmptyString,
   label: NonEmptyString,
   contextWindow: Type.Integer({ minimum: 1 }),
-});
-
-export const GatewayThinkingLevelOptionSchema = closedObject({
-  id: NonEmptyString,
-  label: NonEmptyString,
 });

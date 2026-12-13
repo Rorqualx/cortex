@@ -161,23 +161,15 @@ export function withToolResultContentSource<T extends ToolResultMessage>(
   };
 }
 
-function readTurnTaintMetadata(message: { role: string }): { resultContentSource?: string; turnTainted?: true } | undefined {
-  const metadata = Reflect.get(message, "__openclaw");
-  const record = typeof metadata === "object" && metadata !== null && !Array.isArray(metadata)
-    ? (metadata as Record<string, unknown>)
-    : undefined;
-  if (!record) {
-    return undefined;
-  }
-  return {
-    ...(record.resultContentSource === "network"
-      ? { resultContentSource: record.resultContentSource }
-      : {}),
-    ...(record.turnTainted === true ? { turnTainted: true } : {}),
-  };
-}
 
-// --- toolResultTaintsTurn ported from base (sandbox experiment) ---
+// --- base-era symbol restored (sandbox experiment) ---
 export function toolResultTaintsTurn(message: ToolResultMessage): boolean {
   return readTurnTaintMetadata(message)?.resultContentSource === "network";
+}
+
+
+// --- base-era symbols restored (sandbox experiment) ---
+type TurnTaintMetadata = {
+  resultContentSource?: ToolResultContentSource;
+  turnTainted?: true;
 }

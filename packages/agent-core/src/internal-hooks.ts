@@ -253,3 +253,9 @@ export function acknowledgeInternalToolResult(value: object): void {
   toolResultAcknowledgementByValue.delete(value);
   acknowledge();
 }
+
+
+// --- base-era symbol restored (sandbox experiment) ---
+export function getInternalBeforeToolBatch(agent: object): InternalBeforeToolBatchHook | undefined {
+  return beforeToolBatchByAgent.get(agent);
+}
