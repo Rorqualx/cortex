@@ -30,6 +30,26 @@ function cfgWith(providers: Record<string, string[]>): OpenClawConfig {
   } as unknown as OpenClawConfig;
 }
 
+// Single-provider cfg whose sole model carries a model-compat block —
+// the config surface `reasoningEffortMap` lives on (QW-2 2026-12-13).
+function cfgWithCompat(
+  providerId: string,
+  modelId: string,
+  compat: Record<string, unknown>,
+): OpenClawConfig {
+  return {
+    models: {
+      providers: {
+        [providerId]: {
+          baseUrl: `https://example/${providerId}`,
+          api: "openai-completions",
+          models: [{ id: modelId, compat }],
+        },
+      },
+    },
+  } as unknown as OpenClawConfig;
+}
+
 const FULL = cfgWith({
   zai: ["glm-5.1", "glm-4.7", "glm-4.6", "glm-4.6v"],
   kimi: ["kimi-for-coding"],
@@ -402,5 +422,58 @@ describe("resolveRoute reasoning-effort lane defaults (QW4)", () => {
     const withoutLane = resolveRoute({ kind: "code", cfg: FULL });
     expect(withLane.primary).toEqual(withoutLane.primary);
     expect(withLane.fallbacks).toEqual(withoutLane.fallbacks);
+  });
+});
+
+describe("resolveRoute reasoning-effort complex-run defaults (QW-2 2026-12-13)", () => {
+  it("backbone kinds with no lane default to high effort", () => {
+    for (const kind of ["plan", "research", "academic", "review"] as const) {
+      expect(resolveRoute({ kind, cfg: FULL }).reasoningEffort).toBe("high");
+    }
+  });
+
+  it("synthesize opClass defaults to high effort even for execution kinds", () => {
+    expect(resolveRoute({ kind: "code", cfg: FULL, opClass: "synthesize" }).reasoningEffort).toBe(
+      "high",
+    );
+  });
+
+  it("execution and read-shaped runs stay unset (no cost inflation on trivial delegations)", () => {
+    expect(resolveRoute({ kind: "code", cfg: FULL }).reasoningEffort).toBeUndefined();
+    expect(
+      resolveRoute({ kind: "explore", cfg: FULL, opClass: "read" }).reasoningEffort,
+    ).toBeUndefined();
+  });
+
+  it("explicit reasoningEffort wins over the complex-run default", () => {
+    expect(
+      resolveRoute({ kind: "research", cfg: FULL, reasoningEffort: "low" }).reasoningEffort,
+    ).toBe("low");
+  });
+
+  it("lane default wins over the complex-run default", () => {
+    expect(resolveRoute({ kind: "research", cfg: FULL, lane: "cron" }).reasoningEffort).toBe("low");
+  });
+
+  it("reasoningEffortMap on the primary model translates the resolved label", () => {
+    const cfg = cfgWithCompat("deepseek", "deepseek-v4-pro", {
+      reasoningEffortMap: { high: "medium" },
+    });
+    const route = resolveRoute({ kind: "research", cfg });
+    expect(route.primary).toEqual({ provider: "deepseek", model: "deepseek-v4-pro" });
+    expect(route.reasoningEffort).toBe("medium");
+  });
+
+  it("reasoningEffortMap values that are not effort labels pass through unchanged", () => {
+    const cfg = cfgWithCompat("deepseek", "deepseek-v4-pro", {
+      reasoningEffortMap: { high: "max" },
+    });
+    expect(resolveRoute({ kind: "research", cfg }).reasoningEffort).toBe("high");
+  });
+
+  it("models without compat are untouched (mapping stays config-driven)", () => {
+    const route = resolveRoute({ kind: "research", cfg: FULL });
+    expect(route.primary).toEqual({ provider: "zai", model: "glm-5.1" });
+    expect(route.reasoningEffort).toBe("high");
   });
 });

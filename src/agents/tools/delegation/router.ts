@@ -485,16 +485,63 @@ export function resolveRoute(req: RouteRequest): Route {
     }
   }
 
-  return { primary, fallbacks, reasoningEffort: resolveReasoningEffort(req) };
+  return { primary, fallbacks, reasoningEffort: resolveReasoningEffort(req, primary) };
 }
 
 /**
  * QW4: explicit `reasoningEffort` wins; else the lane default; else undefined
  * (provider docs default). Kept provider-agnostic — non-supporting providers
  * simply ignore the hint.
+ *
+ * QW-2 (2026-12-13): when neither an override nor a lane is set, runs the
+ * router already classifies complex (backbone tier or synthesize opClass)
+ * default to "high" — DeepSeek's own harness guidance for complex agent runs
+ * is high reasoning effort — while simple/execution runs stay unset so
+ * trivial delegations don't pay the cost/latency. The resolved label is
+ * then translated through the primary model's `compat.reasoningEffortMap`
+ * when configured, keeping the emitted value config-driven rather than
+ * hardcoded.
  */
 function resolveReasoningEffort(
-  req: Pick<RouteRequest, "reasoningEffort" | "lane">,
+  req: Pick<RouteRequest, "reasoningEffort" | "lane" | "kind" | "opClass" | "cfg">,
+  primary: Candidate,
 ): "low" | "medium" | "high" | undefined {
-  return req.reasoningEffort ?? (req.lane ? LANE_DEFAULT_REASONING_EFFORT[req.lane] : undefined);
+  const resolved =
+    req.reasoningEffort ??
+    (req.lane ? LANE_DEFAULT_REASONING_EFFORT[req.lane] : undefined) ??
+    complexRunDefaultEffort(req);
+  return mapReasoningEffortForModel(resolved, req.cfg, primary);
+}
+
+/**
+ * QW-2 (2026-12-13): high-effort default for complex runs only — backbone-
+ * tier kinds (plan/research/academic/review) and synthesize-class
+ * operations. Execution and read-shaped runs stay undefined (provider docs
+ * default) so cheap delegations don't inflate cost/latency.
+ */
+function complexRunDefaultEffort(
+  req: Pick<RouteRequest, "kind" | "opClass">,
+): "low" | "medium" | "high" | undefined {
+  if (req.opClass === "synthesize" || tierForKind(req.kind) === "backbone") return "high";
+  return undefined;
+}
+
+/**
+ * QW-2 (2026-12-13): translate the resolved effort through the primary
+ * model's `compat.reasoningEffortMap` (per-model config; e.g. address a
+ * model's high tier as "medium"). Unmapped labels and non-effort map
+ * targets pass through unchanged; models without compat stay untouched.
+ */
+function mapReasoningEffortForModel(
+  effort: "low" | "medium" | "high" | undefined,
+  cfg: OpenClawConfig | undefined,
+  primary: Candidate,
+): "low" | "medium" | "high" | undefined {
+  if (effort === undefined || !cfg) return effort;
+  const models = cfg.models?.providers?.[primary.provider]?.models;
+  if (!models) return effort;
+  const map = models.find((m) => m.id === primary.model)?.compat?.reasoningEffortMap;
+  if (!map) return effort;
+  const mapped = map[effort];
+  return mapped === "low" || mapped === "medium" || mapped === "high" ? mapped : effort;
 }
