@@ -377,7 +377,12 @@ export const streamOpenAICodexResponses: StreamFunction<
             baseUrl: model.baseUrl,
             headers: () =>
               buildCodexWebSocketHeaders(
-                buildBaseCodexHeaders(modelHeaders, optionHeaders, accountId, apiKey),
+                buildBaseCodexHeaders(
+                  modelHeaders as Record<string, string>,
+                  optionHeaders,
+                  accountId,
+                  apiKey,
+                ),
                 sessionId || createCodexRequestId(),
               ),
           });
@@ -514,7 +519,7 @@ export const streamOpenAICodexResponses: StreamFunction<
         const activeAttempt = semanticAttempt;
         response = undefined;
         const sseHeaders = buildSSEHeaders(
-          modelHeaders,
+          modelHeaders as Record<string, string>,
           optionHeaders,
           accountId,
           apiKey,
@@ -1417,14 +1422,16 @@ function createCodexRequestId(): string {
 }
 
 function buildBaseCodexHeaders(
-  initHeaders: Record<string, string> | undefined,
-  additionalHeaders: Record<string, string> | undefined,
+  initHeaders: Record<string, string | null> | undefined,
+  additionalHeaders: Record<string, string | null> | undefined,
   accountId: string,
   token: string,
 ): Headers {
-  const headers = new Headers(initHeaders);
+  const headers = new Headers(initHeaders as Record<string, string>);
   for (const [key, value] of Object.entries(additionalHeaders || {})) {
-    headers.set(key, value);
+    if (value != null) {
+      headers.set(key, value);
+    }
   }
   headers.set("Authorization", `Bearer ${token}`);
   headers.set("chatgpt-account-id", accountId);
@@ -1437,8 +1444,8 @@ function buildBaseCodexHeaders(
 }
 
 function buildSSEHeaders(
-  initHeaders: Record<string, string> | undefined,
-  additionalHeaders: Record<string, string> | undefined,
+  initHeaders: Record<string, string | null> | undefined,
+  additionalHeaders: Record<string, string | null> | undefined,
   accountId: string,
   token: string,
   sessionId?: string,

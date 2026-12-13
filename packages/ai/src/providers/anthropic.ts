@@ -323,7 +323,7 @@ function createClient(
     isCopilot ||
     usesFoundryBearerAuth({
       ...model,
-      headers: resolveAiTransportHeaderSentinels(model.headers),
+      headers: resolveAiTransportHeaderSentinels(model.headers) as Record<string, string>,
     })
   ) {
     configuredApiKey = null;

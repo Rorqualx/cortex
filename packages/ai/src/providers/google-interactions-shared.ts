@@ -135,7 +135,7 @@ export async function runGoogleInteractionsLifecycle<T extends GoogleApiType>(pa
     });
     const response = await guardedFetch(url, {
       method: "POST",
-      headers,
+      headers: headers as Record<string, string>,
       body: JSON.stringify(body),
       signal: options?.signal,
     });

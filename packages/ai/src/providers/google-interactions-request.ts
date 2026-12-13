@@ -63,12 +63,12 @@ export function resolveGoogleApiClientHeaders(params?: {
     model: params?.model,
   });
   if (hostHeaders?.["x-goog-api-client"]) {
-    return hostHeaders;
+    return hostHeaders as Record<string, string>;
   }
   return {
     ...hostHeaders,
     "x-goog-api-client": `openclaw/${resolvePackageVersion()}`,
-  };
+  } as Record<string, string>;
 }
 
 type GoogleInteractionsStep =

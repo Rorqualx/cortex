@@ -203,7 +203,7 @@ export function resolveNewestAnthropicCompaction(
       return undefined;
     }
     return {
-      owner: message,
+      owner: message as import("@openclaw/llm-core").AssistantMessage,
       replayIndex: replayState.replayIndex ?? 0,
       summary: replayState.data,
       ...(replayState.encryptedContent !== undefined

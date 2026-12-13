@@ -35,9 +35,9 @@ export function buildGoogleHttpOptions(
   if (model.headers || optionsHeaders) {
     httpOptions.headers = resolveAiTransportHeaderSentinels(
       profile === "vertex"
-        ? { ...model.headers, ...optionsHeaders }
-        : mergeTransportHeaders(model.headers, optionsHeaders),
-    );
+        ? ({ ...model.headers, ...optionsHeaders } as Record<string, string>)
+        : (mergeTransportHeaders(model.headers, optionsHeaders) as Record<string, string>),
+    ) as Record<string, string> | undefined;
   }
   return Object.keys(httpOptions).length > 0 ? httpOptions : undefined;
 }

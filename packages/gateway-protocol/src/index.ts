@@ -88,8 +88,6 @@ export type {
 } from "./schema/secrets.js";
 export * from "./schema/portals.js";
 export * from "./public-schema.js";
-// Resolve star-export ambiguity: presence validators exist via both schema/presence and validator-registry.
-export { validatePresenceQueryParams, validatePresenceActivityParams } from "./schema/presence.js";
 export {
   MIN_CLIENT_PROTOCOL_VERSION,
   MIN_NODE_PROTOCOL_VERSION,

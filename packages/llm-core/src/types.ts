@@ -387,6 +387,7 @@ export interface UserMessage {
   runtimeContextCarrierRetained?: boolean;
   /** Operator-authored text projected to system authority on capable routes. */
   operatorMessage?: { turnScoped: boolean };
+  cacheCheckpoint?: false;
 }
 
 export const RUNTIME_CONTEXT_CUSTOM_TYPE = "openclaw.runtime-context";
@@ -555,7 +556,7 @@ export interface ToolResultMessage<TDetails = unknown> {
   timestamp: number; // Unix timestamp in milliseconds
 }
 
-export type Message = UserMessage | AssistantMessage | ToolResultMessage;
+export type Message = UserMessage | AssistantMessage | AssistantHistoryMessage | ToolResultMessage;
 
 export type ImagesInputContent = TextContent | ImageContent;
 export type ImagesOutputContent = TextContent | ImageContent;
@@ -687,6 +688,10 @@ export interface OpenAICompletionsCompat {
   supportsPromptCacheKey?: boolean;
   /** Whether the provider supports long prompt cache retention (`prompt_cache_retention: "24h"` or Anthropic-style `cache_control.ttl: "1h"`, depending on format). Default: true. */
   supportsLongCacheRetention?: boolean;
+  cacheControlSystemOnly?: boolean;
+  cacheControlSharedSystem?: boolean;
+  seedField?: "seed" | "random_seed";
+  emitsDsmlToolCalls?: boolean;
 }
 
 /** Compatibility settings for OpenAI Responses APIs. */
@@ -920,3 +925,8 @@ export interface PreparedSystemPrompt {
   readonly instructions: string;
   readonly relocation?: Readonly<{ remainingPrompt: string; relocatable: string }> | null;
 }
+
+// --- AssistantHistoryMessage + HistoryUsage ported from upstream (sandbox experiment) ---
+export type HistoryUsage = Omit<Usage, "cost"> & { cost?: Usage["cost"] };
+
+export type AssistantHistoryMessage = Omit<AssistantMessage, "usage"> & { usage: HistoryUsage };

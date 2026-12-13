@@ -253,13 +253,3 @@ export function acknowledgeInternalToolResult(value: object): void {
   toolResultAcknowledgementByValue.delete(value);
   acknowledge();
 }
-
-// --- InternalBeforeToolBatchHook + registry ported from base (sandbox experiment) ---
-export type InternalBeforeToolBatchHook = import("./types.js").AgentLoopConfig["beforeToolBatch"];
-
-const beforeToolBatchByAgent = new WeakMap<object, import("./types.js").AgentLoopConfig["beforeToolBatch"]>();
-
-// --- getInternalBeforeToolBatch ported from base (sandbox experiment) ---
-export function getInternalBeforeToolBatch(agent: object): InternalBeforeToolBatchHook | undefined {
-  return beforeToolBatchByAgent.get(agent);
-}
