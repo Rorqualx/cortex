@@ -7,7 +7,10 @@ export const MINIMAX_DEFAULT_MODEL_REF = `minimax/${MINIMAX_DEFAULT_MODEL_ID}`;
 export const MINIMAX_TEXT_MODEL_ORDER = [
   // QW-5 (2026-12-07): M4 + serving-tier highspeed variant as discovery
   // probe candidates — newest generation first, availability verified by the
-  // 1-token served-model probe (never advertised as served until probed).
+  // 1-token served-model probe. QW-4 (2026-12-13): M4 is live and natively
+  // multimodal — modality matrix confirmed, metadata flipped below; the
+  // served-model probe (curated-config feed) flips availability on the next
+  // discovery cycle. Default model stays M3 per ledger policy.
   "MiniMax-M4",
   "MiniMax-M4-highspeed",
   "MiniMax-M3",
@@ -20,15 +23,16 @@ export const MINIMAX_TEXT_MODEL_CATALOG = {
   "MiniMax-M4": {
     name: "MiniMax M4",
     reasoning: true,
-    // MSA2 sparse-attention generation; modality matrix unpublished —
-    // text-only until the probe/API confirms image support.
-    input: ["text"],
+    // QW-4 (2026-12-13): M4 is live — natively multimodal MoE (2.74T total /
+    // 66B active), 1M context. Image input confirmed, so the modality matrix
+    // ships; the highspeed serving tier shares the same model matrix.
+    input: ["text", "image"],
     contextWindow: 1_000_000,
   },
   "MiniMax-M4-highspeed": {
     name: "MiniMax M4 Highspeed",
     reasoning: true,
-    input: ["text"],
+    input: ["text", "image"],
     contextWindow: 1_000_000,
   },
   [MINIMAX_M31_MODEL_ID]: {

@@ -15,12 +15,13 @@ describe("minimax model definitions", () => {
     expect(model.cost).toEqual({ input: 0.6, output: 2.4, cacheRead: 0.03, cacheWrite: 0.375 });
   });
 
-  it("M4 and M4-highspeed build as probe candidates (QW-5 2026-12-07)", () => {
+  it("M4 and M4-highspeed build with the confirmed M4 modality matrix (QW-4 2026-12-13)", () => {
     for (const id of ["MiniMax-M4", "MiniMax-M4-highspeed"]) {
       const model = buildMinimaxApiModelDefinition(id);
       expect(model.name).toBe(id === "MiniMax-M4" ? "MiniMax M4" : "MiniMax M4 Highspeed");
-      // Modality matrix unpublished — text-only until the probe/API confirms.
-      expect(model.input).toEqual(["text"]);
+      // QW-4 (2026-12-13): M4 is live and natively multimodal — image input
+      // confirmed; the highspeed serving tier shares the model's matrix.
+      expect(model.input).toEqual(["text", "image"]);
       expect(model.reasoning).toBe(true);
       expect(model.contextWindow).toBe(1_000_000);
       // Pricing published 2026-12-08 (QW-1): $0.80/M in, $3.10/M out, $0.05/M
