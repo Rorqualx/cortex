@@ -57,3 +57,48 @@ describe("applyVerbatimGuard", () => {
     expect(tail.length).toBeLessThan(400);
   });
 });
+
+// Tool-operation integrity (YAMATO, 2026-11-30): exit codes and tool names on
+// call-log lines are verbatim-critical operation facts.
+describe("tool-operation spans", () => {
+  it("collects log-style exit codes", () => {
+    const spans = extractVerbatimSpans(
+      "deploy step failed exit code: 1; second attempt exited with status 2",
+    );
+    expect(spans).toContain("exit code: 1");
+    expect(spans).toContain("exited with status 2");
+  });
+
+  it("collects tool names on call-log lines", () => {
+    const spans = extractVerbatimSpans(
+      "ran tool: bash then tool call: read_file and [tool] adb shell",
+    );
+    expect(spans).toContain("tool: bash");
+    expect(spans).toContain("tool call: read_file");
+    expect(spans).toContain("[tool] adb");
+  });
+
+  it("KEY=VALUE exit_code form stays unique (no double-count regression)", () => {
+    // exit_code=127 is captured by the KEY=VALUE pattern; a second overlapping
+    // pattern capturing the identical span would count it twice and wrongly
+    // demote it to bulk-duplicated.
+    const spans = extractVerbatimSpans("run failed exit_code=127");
+    expect(spans).toContain("exit_code=127");
+  });
+
+  it("re-attaches dropped exit codes and tool names", () => {
+    const before = "invoked tool: transmission-remote exit code: 1 timeout=30";
+    const after = "the torrent client call failed after the configured wait";
+    const guarded = applyVerbatimGuard(before, after);
+    expect(guarded).toContain("[verbatim]");
+    expect(guarded).toContain("tool: transmission-remote");
+    expect(guarded).toContain("exit code: 1");
+  });
+
+  it("is a no-op when exit codes and tool names survive", () => {
+    const before = "tool: bash exit code: 0";
+    expect(applyVerbatimGuard(before, "tool: bash exit code: 0 (ok)")).toBe(
+      "tool: bash exit code: 0 (ok)",
+    );
+  });
+});

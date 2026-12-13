@@ -9,6 +9,11 @@
 //
 // Patterns are anchored and linear-time (no nested quantifiers) — kept
 // ReDoS-safe per the skill-forge gate history.
+//
+// Tool-operation integrity (YAMATO, 2026-11-30): exit codes and tool names on
+// call-log lines join the verbatim-critical set. Collision law: a new pattern
+// must never capture a span identical to an existing pattern's capture — the
+// span counter treats a double capture as bulk duplication and would drop it.
 
 const VERBATIM_PATTERNS: RegExp[] = [
   // Absolute or home-tilde file paths with at least one separator.
@@ -21,6 +26,15 @@ const VERBATIM_PATTERNS: RegExp[] = [
   /(?:^|[\s;])((?:[A-Z][A-Z0-9_]{2,30}|[a-z][a-z0-9_]{2,30})=[^\s]+)/g,
   // Dotted or snake_case config/version identifiers.
   /\b[\w.\-]{2,24}\.[\w.\-]{2,24}\.[\w.\-]{2,24}\b/g,
+  // Tool-operation exit codes (YAMATO): "exit code: 1", "exited with status 2",
+  // "Exit_Code: 0". The bare "=" separator is deliberately excluded so
+  // exit_code=127 stays a single KEY=VALUE capture (no double-count).
+  /\bexit(?:ed)?(?:\s+with)?[\s_]*(?:code|status)(?:\s*:\s*|\s+)\d+\b/gi,
+  // Tool names on call-log lines (YAMATO): "tool: bash", "Tool call: read_file".
+  // The equals form (tool=bash) is owned by KEY=VALUE above.
+  /\btool(?:\s+call)?\s*:\s*[\w.\-]{2,40}/gi,
+  // Bracketed call-log lines (YAMATO): "[tool] adb".
+  /\[\s*tool\s*\]\s*[\w.\-]{2,40}/gi,
 ];
 
 const GUARD_TAIL_PREFIX = "[verbatim]";

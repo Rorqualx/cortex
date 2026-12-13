@@ -309,6 +309,9 @@ export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | 
   ensureColumn(db, "vault_secret", "description TEXT");
   ensureColumn(db, "vault_secret", "auth_kind TEXT NOT NULL DEFAULT 'bearer'");
   ensureColumn(db, "vault_secret", "auth_config_json TEXT NOT NULL DEFAULT '{}'");
+  // Fork: credential-revision invalidation for cached login sessions (2026-11-30).
+  ensureColumn(db, "vault_secret", "cred_revision INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "vault_session", "secret_revision INTEGER NOT NULL DEFAULT 0");
   if (repairHistoricalRows || !tableHasColumn(db, "operator_approvals", "resolution_ref")) {
     ensureOperatorApprovalResolutionRefs(db);
   }
