@@ -1951,7 +1951,7 @@ CREATE TABLE IF NOT EXISTS vault_secret (
   -- Credential revision (2026-11-30, consumer-time validity): bumped on every
   -- save/replace so cached vault_session grants recorded against an older
   -- revision are treated as stale (re-auth instead of replay).
-  cred_revision INTEGER NOT NULL DEFAULT 0,
+  cred_revision INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;
@@ -1981,7 +1981,7 @@ CREATE TABLE IF NOT EXISTS vault_session (
   -- The vault_secret.cred_revision this token was captured against (2026-11-30).
   -- A mismatch with the secret's current revision invalidates the cached
   -- grant exactly like time expiry (the credential changed underneath it).
-  secret_revision INTEGER NOT NULL DEFAULT 0,
+  secret_revision INTEGER,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (name, host)
 ) STRICT;

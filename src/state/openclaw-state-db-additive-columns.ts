@@ -187,4 +187,10 @@ export const ORDERED_STARTUP_ADDITIVE_STATE_COLUMNS = {
       "teardown_terminal_state TEXT CHECK (teardown_terminal_state IN ('destroyed', 'failed'))",
     ],
   ],
+  // Fork: credential revisions for cached login sessions. Listing them here is what
+  // lets gateway startup add them; an unlisted column refuses startup as schema drift.
+  vaultCredentialRevision: [
+    ["vault_secret", "cred_revision INTEGER"],
+    ["vault_session", "secret_revision INTEGER"],
+  ],
 } as const;

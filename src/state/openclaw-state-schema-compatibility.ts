@@ -108,6 +108,8 @@ const STATE_PERSISTENT_SCHEMA_COMPATIBILITY: SqliteSchemaCompatibility = {
   allowedMissingColumns: CLAW_FIRST_USE_ADDITIVE_STATE_COLUMNS,
   allowedColumnDefinitions: {
     "diagnostic_events.sequence": ["sequence INTEGER NOT NULL DEFAULT 0"],
+    "vault_secret.cred_revision": ["cred_revision INTEGER NOT NULL DEFAULT 0"],
+    "vault_session.secret_revision": ["secret_revision INTEGER NOT NULL DEFAULT 0"],
     "claw_package_refs.package_integrity": [
       "package_integrity TEXT NOT NULL DEFAULT 'sha256:0000000000000000000000000000000000000000000000000000000000000000'",
     ],
