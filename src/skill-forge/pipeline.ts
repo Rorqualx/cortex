@@ -15,7 +15,7 @@ import {
 import { tryResolveSkillForgeEmbeddingProvider } from "./embedding-provider.js";
 import { nameCollisionCheck } from "./gate.js";
 import { resolveSkillForgeSessionsDir } from "./paths.js";
-import { promoteStagedSkill, type PromotionResult } from "./promoter.js";
+import { promoteStagedSkill, type PromotionResult, type ReplayGateDecision } from "./promoter.js";
 import {
   isBorderlineCandidate,
   judgeSkillCandidateWithLlm,
@@ -36,6 +36,13 @@ export type PipelineRunInput = {
   useEmbedding?: boolean;
   /** Opt-in: run the LLM-as-judge replay gate over each drafted skill. */
   useLlmReplay?: boolean;
+  /**
+   * Consequence mode for the replay lane (2026-12-12): "advisory" (default)
+   * records verdicts + sidecars without blocking; "gate" threads the verdict
+   * into the promoter's robustness facet — UNSAFE_OR_HARMFUL hard-rejects
+   * (fail-open when the judge itself could not run).
+   */
+  replayGateMode?: "advisory" | "gate";
   /** Injectable LLM prose pass forwarded to the distiller (tests); wins over useLlm/agentId. */
   distillProse?: Parameters<typeof distillCandidateToStaging>[0]["distillProse"];
   /**
@@ -105,7 +112,7 @@ export type PipelineRunResult = {
   candidateFiles: string[];
   drafted: DraftedSkill[];
   promotions: PromotionResult[];
-  /** Candidate skill names skipped because the capability was already crystallized (promoted/retired). */
+  /** Candidate skill names skipped because the capability was already crystallized (promoted/retired/rejected). */
   skipped: string[];
   /** Embedding clustering lane outcome (disabled unless useEmbedding). */
   embedding: EmbeddingLaneResult;
@@ -217,16 +224,18 @@ export async function runForgePipeline(input: PipelineRunInput = {}): Promise<Pi
   const drafted: DraftedSkill[] = [];
   const promotions: PromotionResult[] = [];
   const skipped: string[] = [];
-  // Drafted skills paired with their source candidate, for the optional replay gate.
-  const judgeTargets: Array<{ candidate: Candidate; draft: DraftedSkill }> = [];
+  const judged: LlmReplayLaneResult["judged"] = [];
+  const outcomeJudge = input.judgeSkill ?? judgeSkillCandidateWithLlm;
+  const stepRubricJudge = input.judgeStepRubric ?? judgeSkillCandidateWithStepRubric;
+  const replayGateMode = input.replayGateMode ?? "advisory";
   for (const candidate of candidates) {
     const name = skillNameForCandidate(candidate);
     // Skip candidates whose capability is already crystallized. The detector
-    // emits a stable name per capability, so a promoted/retired match means this
-    // skill already exists; re-distilling would re-stage a duplicate that the
-    // gate then rejects, leaving orphaned staging dirs — the churn that buried
-    // working skills under unused re-forges. The candidate file is still written
-    // above, so the detection is not lost.
+    // emits a stable name per capability, so a promoted/retired/rejected match
+    // means this skill already exists; re-distilling would re-stage a duplicate
+    // that the gate then rejects, leaving orphaned staging dirs — the churn
+    // that buried working skills under unused re-forges. The candidate file is
+    // still written above, so the detection is not lost.
     const collision = await nameCollisionCheck({ name, env });
     if (collision.status === "fail") {
       skipped.push(name);
@@ -242,50 +251,63 @@ export async function runForgePipeline(input: PipelineRunInput = {}): Promise<Pi
     // skips compression if tool refs or triggers would be lost.
     await compressDraftedSkill(draft.skillMdPath);
     drafted.push(draft);
-    judgeTargets.push({ candidate, draft });
     await recordSkillCreation({ name: draft.name, env });
+    // LLM replay gate (LLM-as-judge), 2026-12-12 rewiring: the judge runs
+    // BEFORE promotion so it reads the staged body while it still exists —
+    // the old post-loop block read the drafted path after promoteStagedSkill
+    // renamed the staging dir away, judging an empty body for every promoted
+    // skill. Consequence mode: "advisory" (default) records the verdict
+    // without blocking; "gate" rejects UNSAFE_OR_HARMFUL before promotion
+    // (fail-open when the judge itself could not run).
+    // QW4: borderline candidates (tainted-but-not-failed sessions) route
+    // through the step-rubric judge lane, which scores every workflow step
+    // plus a final-reply-vs-actions consistency check; clean candidates keep
+    // the cheap outcome judge, confining the extra judge cost to the
+    // fence-case slice.
+    let replayGate: ReplayGateDecision | undefined;
+    if (input.useLlmReplay) {
+      const draftedBody = await readDraftedBody(draft);
+      const borderline = isBorderlineCandidate(candidate.successScore);
+      let gate: LlmReplayGateResult;
+      try {
+        gate = borderline
+          ? await stepRubricJudge({
+              candidate,
+              draftedBody,
+              ...(input.agentId ? { agentId: input.agentId } : {}),
+            })
+          : await outcomeJudge({
+              candidate,
+              draftedBody,
+              ...(input.agentId ? { agentId: input.agentId } : {}),
+            });
+      } catch (error) {
+        // Belt-and-braces: the judge functions never throw by contract, but
+        // a throw here must not abort the whole batch.
+        gate = {
+          status: "failed",
+          reason: `replay judge threw: ${error instanceof Error ? error.message : "unknown"}`,
+        };
+      }
+      judged.push({
+        name: draft.name,
+        gate,
+        judgeMode: borderline ? "step-rubric" : "outcome",
+      });
+      replayGate = { mode: replayGateMode, result: gate };
+    }
     const promotion = await promoteStagedSkill({
       name: draft.name,
       env,
       successScore: candidate.successScore,
+      ...(replayGate && { replayGate }),
     });
     promotions.push(promotion);
   }
 
-  // LLM replay gate (LLM-as-judge): opt-in. Judges each drafted skill body for
-  // safety + usefulness. Diagnostic only here — it reports verdicts without
-  // gating promotion (promotion already ran above via the strict frontmatter gate).
-  // QW4: borderline candidates (tainted-but-not-failed sessions) route through
-  // the step-rubric judge lane, which scores every workflow step plus a
-  // final-reply-vs-actions consistency check; clean candidates keep the cheap
-  // outcome judge, confining the extra judge cost to the fence-case slice.
-  let llmReplay: LlmReplayLaneResult | undefined;
-  if (input.useLlmReplay) {
-    const outcomeJudge = input.judgeSkill ?? judgeSkillCandidateWithLlm;
-    const stepRubricJudge = input.judgeStepRubric ?? judgeSkillCandidateWithStepRubric;
-    const judged: LlmReplayLaneResult["judged"] = [];
-    for (const target of judgeTargets) {
-      const draftedBody = await readDraftedBody(target.draft);
-      const borderline = isBorderlineCandidate(target.candidate.successScore);
-      const gate = borderline
-        ? await stepRubricJudge({
-            candidate: target.candidate,
-            draftedBody,
-            ...(input.agentId ? { agentId: input.agentId } : {}),
-          })
-        : await outcomeJudge({
-            candidate: target.candidate,
-            draftedBody,
-            ...(input.agentId ? { agentId: input.agentId } : {}),
-          });
-      judged.push({
-        name: target.draft.name,
-        gate,
-        judgeMode: borderline ? "step-rubric" : "outcome",
-      });
-    }
-    llmReplay = { status: "ran", judged };
-  }
+  const llmReplay: LlmReplayLaneResult | undefined = input.useLlmReplay
+    ? { status: "ran", judged }
+    : undefined;
 
   return {
     scannedCaptureDirs: captureDirs.length,

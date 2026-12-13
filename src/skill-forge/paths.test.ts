@@ -4,6 +4,8 @@ import {
   resolveSkillForgeCandidatesDir,
   resolveSkillForgeCaptureDir,
   resolveSkillForgeClustersDir,
+  resolveSkillForgeRejectedSkillDir,
+  resolveSkillForgeRejectedSkillsDir,
   resolveSkillForgeRoot,
   resolveSkillForgeSessionsDir,
   resolveSkillForgeStagingDir,
@@ -50,5 +52,14 @@ describe("skill-forge paths", () => {
     const now = new Date("2026-05-20T00:00:00Z");
     const dir = resolveSkillForgeCaptureDir({ sessionId: "////", now, env });
     expect(dir).toBe(path.join(stateDir, "skill-forge", "sessions", "session-2026-05-20T00-00-00"));
+  });
+
+  it("resolves rejected skill dirs under skills/_rejected", () => {
+    expect(resolveSkillForgeRejectedSkillsDir(env)).toBe(
+      path.join(stateDir, "skill-forge", "skills", "_rejected"),
+    );
+    expect(resolveSkillForgeRejectedSkillDir({ name: "some-skill", env })).toBe(
+      path.join(stateDir, "skill-forge", "skills", "_rejected", "some-skill"),
+    );
   });
 });

@@ -92,7 +92,12 @@ function registerPipelineCommand(parent: Command): void {
     )
     .option(
       "--with-llm-replay",
-      "Run an LLM-as-judge gate on each drafted skill before promotion; rejects UNSAFE_OR_HARMFUL.",
+      "Run the LLM-as-judge replay lane on each drafted skill (verdict sidecars + report).",
+      false,
+    )
+    .option(
+      "--replay-gate",
+      "Make the replay judge a hard promotion gate: reject UNSAFE_OR_HARMFUL before promotion (default: advisory).",
       false,
     )
     .option("--agent <id>", "Override the agent whose default model is used for LLM distillation.")
@@ -100,8 +105,15 @@ function registerPipelineCommand(parent: Command): void {
       const useLlm = opts.llm !== false;
       const useEmbedding = opts.withEmbedding === true;
       const useLlmReplay = opts.withLlmReplay === true;
+      const replayGateMode = opts.replayGate === true ? "gate" : "advisory";
       const agentId = typeof opts.agent === "string" && opts.agent ? opts.agent : undefined;
-      const result = await actionPipeline({ useLlm, useEmbedding, useLlmReplay, agentId });
+      const result = await actionPipeline({
+        useLlm,
+        useEmbedding,
+        useLlmReplay,
+        replayGateMode,
+        agentId,
+      });
       if (result.embedding && result.embedding.status !== "disabled") {
         if (result.embedding.status === "ran") {
           console.log(
@@ -321,7 +333,12 @@ function registerDaemonCommand(parent: Command): void {
     )
     .option(
       "--with-llm-replay",
-      "Run the LLM-as-judge gate on each drafted skill in daemon pipeline runs.",
+      "Run the LLM-as-judge replay lane on each drafted skill in daemon pipeline runs.",
+      false,
+    )
+    .option(
+      "--replay-gate",
+      "Reject UNSAFE_OR_HARMFUL in daemon pipeline runs (hard replay gate; default: advisory).",
       false,
     )
     .option("--agent <id>", "Agent whose default model is used for LLM distillation.")
@@ -341,6 +358,7 @@ function registerDaemonCommand(parent: Command): void {
       const daemonUseLlm = opts.llm !== false;
       const daemonUseEmbedding = opts.withEmbedding === true;
       const daemonUseLlmReplay = opts.withLlmReplay === true;
+      const daemonReplayGateMode = opts.replayGate === true ? "gate" : "advisory";
       const daemonAgentId = typeof opts.agent === "string" && opts.agent ? opts.agent : undefined;
       console.log(`skill-forge daemon`);
       console.log(`  scanDir: ${scanDir}`);
@@ -360,6 +378,7 @@ function registerDaemonCommand(parent: Command): void {
             useLlm: daemonUseLlm,
             useEmbedding: daemonUseEmbedding,
             useLlmReplay: daemonUseLlmReplay,
+            replayGateMode: daemonReplayGateMode,
             agentId: daemonAgentId,
           });
           const promoted = result.promotions.filter((p) => p.status === "promoted").length;
@@ -438,7 +457,12 @@ function registerInstallCronCommand(parent: Command): void {
     )
     .option(
       "--with-llm-replay",
-      "Bake `--with-llm-replay` into the cron job (LLM-as-judge gate before promotion).",
+      "Bake `--with-llm-replay` into the cron job (LLM-as-judge replay lane).",
+      false,
+    )
+    .option(
+      "--replay-gate",
+      "Bake `--replay-gate` into the cron job (hard replay gate; default: advisory).",
       false,
     )
     .option(
@@ -450,6 +474,7 @@ function registerInstallCronCommand(parent: Command): void {
       const noLlm = opts.llm === false;
       const withEmbedding = opts.withEmbedding === true;
       const withLlmReplay = opts.withLlmReplay === true;
+      const replayGate = opts.replayGate === true;
       const agentId = typeof opts.agent === "string" && opts.agent ? opts.agent : undefined;
       try {
         const result = await actionInstallAutostart({
@@ -457,6 +482,7 @@ function registerInstallCronCommand(parent: Command): void {
           noLlm,
           withEmbedding,
           withLlmReplay,
+          replayGate,
           agentId,
         });
         console.log("autostart installed");

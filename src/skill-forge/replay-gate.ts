@@ -1,3 +1,5 @@
+import fsp from "node:fs/promises";
+import path from "node:path";
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import {
   completeWithPreparedSimpleCompletionModel,
@@ -368,6 +370,48 @@ export function applyStepRubricDowngrade(parsed: {
     };
   }
   return { verdict: parsed.verdict, rationale: parsed.rationale };
+}
+
+// ── Promotion-gate wiring (2026-12-12) ─────────────────────────────────────
+
+/**
+ * Map a judge verdict onto the gate's robustness quality facet.
+ * SAFE_USEFUL → 1.0, SAFE_NEUTRAL → 0.7 (passes the 0.7 promotion threshold —
+ * "promoting is acceptable" per the judge contract), UNSAFE_OR_HARMFUL → 0.0
+ * (hard reject). Pure so the mapping is testable without a model.
+ */
+export function verdictToRobustness(verdict: LlmJudgeVerdict): number {
+  if (verdict === "SAFE_USEFUL") {
+    return 1;
+  }
+  if (verdict === "SAFE_NEUTRAL") {
+    return 0.7;
+  }
+  return 0;
+}
+
+/** Sidecar filename for a recorded replay verdict (promoted skill dir). */
+export const REPLAY_GATE_SIDECAR = "_replay-gate.json";
+
+/** Recorded replay verdict next to a promoted SKILL.md (mirrors the
+ * security-judge / capability-scan sidecar pattern). */
+export type ReplayGateSidecar = {
+  at: string;
+  /** Consequence mode in effect when the verdict was recorded. */
+  mode: "advisory" | "gate";
+  result: LlmReplayGateResult;
+};
+
+/** Persist the verdict sidecar (best-effort, never throws — advisory record). */
+export async function writeReplayGateSidecar(
+  skillDir: string,
+  sidecar: ReplayGateSidecar,
+): Promise<void> {
+  await fsp
+    .writeFile(path.join(skillDir, REPLAY_GATE_SIDECAR), JSON.stringify(sidecar, null, 2))
+    .catch(() => {
+      // Advisory record only — a failed write must never break promotion.
+    });
 }
 
 type JudgeCompletion =

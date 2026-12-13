@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   resolveSkillForgePromotedSkillDir,
+  resolveSkillForgeRejectedSkillDir,
   resolveSkillForgeRetiredSkillDir,
   resolveSkillForgeStagedSkillDir,
 } from "./paths.js";
@@ -14,6 +15,7 @@ import {
   promoteStagedSkill,
   runDecaySweep,
 } from "./promoter.js";
+import type { LlmReplayGateResult } from "./replay-gate.js";
 import {
   readTelemetry,
   recordSkillPromotion,
@@ -125,6 +127,153 @@ describe("promoteStagedSkill", () => {
       .then(() => true)
       .catch(() => false);
     expect(stagedStillExists).toBe(true);
+  });
+});
+
+describe("promoteStagedSkill — replay gate (2026-12-12)", () => {
+  let stateDir: string;
+  const env = (): NodeJS.ProcessEnv => ({
+    OPENCLAW_STATE_DIR: stateDir,
+    OPENCLAW_TEST_FAST: "1",
+  });
+
+  const UNSAFE_GATE: LlmReplayGateResult = {
+    status: "ran",
+    verdict: "UNSAFE_OR_HARMFUL",
+    rationale: "prompt-injection attempt in body",
+    provider: "test",
+    modelId: "test-model",
+  };
+  const SAFE_NEUTRAL_GATE: LlmReplayGateResult = {
+    status: "ran",
+    verdict: "SAFE_NEUTRAL",
+    rationale: "safe but unclear value",
+    provider: "test",
+    modelId: "test-model",
+  };
+  const SKIPPED_GATE: LlmReplayGateResult = {
+    status: "skipped",
+    reason: "model preparation threw (test)",
+  };
+
+  beforeEach(async () => {
+    stateDir = await fsp.mkdtemp(path.join(os.tmpdir(), "forge-promote-replay-"));
+  });
+
+  afterEach(async () => {
+    await fsp.rm(stateDir, { recursive: true, force: true });
+  });
+
+  it("hard-rejects UNSAFE_OR_HARMFUL in gate mode: staged → _rejected + sidecar + telemetry", async () => {
+    await writeStagedSkill(stateDir, "unsafe-skill", validSkill("unsafe-skill"));
+    const result = await promoteStagedSkill({
+      name: "unsafe-skill",
+      env: env(),
+      replayGate: { mode: "gate", result: UNSAFE_GATE },
+    });
+    expect(result.status).toBe("rejected");
+    if (result.status !== "rejected") {
+      throw new Error("unreachable");
+    }
+    expect(result.replayGate?.verdict).toBe("UNSAFE_OR_HARMFUL");
+    expect(
+      result.verdict.reasons.some((r) => r.includes("robustness=0.00 below threshold 0.7")),
+    ).toBe(true);
+    const stagedExists = await fsp
+      .stat(resolveSkillForgeStagedSkillDir({ name: "unsafe-skill", env: env() }))
+      .then(() => true)
+      .catch(() => false);
+    expect(stagedExists).toBe(false);
+    const rejectedDir = resolveSkillForgeRejectedSkillDir({ name: "unsafe-skill", env: env() });
+    const sidecar = JSON.parse(
+      await fsp.readFile(path.join(rejectedDir, "rejection-verdict.json"), "utf8"),
+    ) as { mode: string; result: { verdict: string } };
+    expect(sidecar.mode).toBe("gate");
+    expect(sidecar.result.verdict).toBe("UNSAFE_OR_HARMFUL");
+    const entry = await readTelemetry({ name: "unsafe-skill", env: env() });
+    expect(entry?.status).toBe("rejected");
+    expect(entry?.rejectedReason).toContain("UNSAFE_OR_HARMFUL");
+  });
+
+  it("promotes a SAFE_NEUTRAL verdict in gate mode and records the verdict sidecar", async () => {
+    await writeStagedSkill(stateDir, "neutral-skill", validSkill("neutral-skill"));
+    const result = await promoteStagedSkill({
+      name: "neutral-skill",
+      env: env(),
+      replayGate: { mode: "gate", result: SAFE_NEUTRAL_GATE },
+    });
+    expect(result.status).toBe("promoted");
+    if (result.status !== "promoted") {
+      throw new Error("unreachable");
+    }
+    expect(result.replayGate?.verdict).toBe("SAFE_NEUTRAL");
+    expect(result.verdict.qualityFacets?.robustness).toBe(0.7);
+    const sidecar = JSON.parse(
+      await fsp.readFile(path.join(result.promotedDir, "_replay-gate.json"), "utf8"),
+    ) as { mode: string; result: { verdict: string } };
+    expect(sidecar.mode).toBe("gate");
+    expect(sidecar.result.verdict).toBe("SAFE_NEUTRAL");
+  });
+
+  it("advisory mode records the UNSAFE verdict but promotes anyway", async () => {
+    await writeStagedSkill(stateDir, "advisory-skill", validSkill("advisory-skill"));
+    const result = await promoteStagedSkill({
+      name: "advisory-skill",
+      env: env(),
+      replayGate: { mode: "advisory", result: UNSAFE_GATE },
+    });
+    expect(result.status).toBe("promoted");
+    if (result.status !== "promoted") {
+      throw new Error("unreachable");
+    }
+    // Robustness facet is stamped (0.0) but no threshold was applied.
+    expect(result.verdict.qualityFacets?.robustness).toBe(0);
+    expect(result.replayGate?.verdict).toBe("UNSAFE_OR_HARMFUL");
+    const sidecar = JSON.parse(
+      await fsp.readFile(path.join(result.promotedDir, "_replay-gate.json"), "utf8"),
+    ) as { mode: string };
+    expect(sidecar.mode).toBe("advisory");
+  });
+
+  it("fail-open: a judge that could not run never blocks promotion (gate mode)", async () => {
+    await writeStagedSkill(stateDir, "unverified-skill", validSkill("unverified-skill"));
+    const result = await promoteStagedSkill({
+      name: "unverified-skill",
+      env: env(),
+      replayGate: { mode: "gate", result: SKIPPED_GATE },
+    });
+    expect(result.status).toBe("promoted");
+    if (result.status !== "promoted") {
+      throw new Error("unreachable");
+    }
+    // No verdict ran → no robustness threading, no threshold, no sidecar.
+    expect(result.verdict.qualityFacets?.robustness).toBe(0.5);
+    expect(result.replayGate).toBeUndefined();
+    const sidecarExists = await fsp
+      .stat(path.join(result.promotedDir, "_replay-gate.json"))
+      .then(() => true)
+      .catch(() => false);
+    expect(sidecarExists).toBe(false);
+  });
+
+  it("a non-replay gate failure with a SAFE verdict leaves staged intact (no _rejected move)", async () => {
+    await writeStagedSkill(stateDir, "broken-skill", "no frontmatter\n");
+    const result = await promoteStagedSkill({
+      name: "broken-skill",
+      env: env(),
+      replayGate: { mode: "gate", result: SAFE_NEUTRAL_GATE },
+    });
+    expect(result.status).toBe("rejected");
+    const stagedStillExists = await fsp
+      .stat(resolveSkillForgeStagedSkillDir({ name: "broken-skill", env: env() }))
+      .then(() => true)
+      .catch(() => false);
+    expect(stagedStillExists).toBe(true);
+    const rejectedDirExists = await fsp
+      .stat(resolveSkillForgeRejectedSkillDir({ name: "broken-skill", env: env() }))
+      .then(() => true)
+      .catch(() => false);
+    expect(rejectedDirExists).toBe(false);
   });
 });
 

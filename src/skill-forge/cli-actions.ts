@@ -182,6 +182,7 @@ export async function actionPipeline(
     useLlm?: boolean;
     useEmbedding?: boolean;
     useLlmReplay?: boolean;
+    replayGateMode?: "advisory" | "gate";
     agentId?: string;
   } = {},
 ): Promise<PipelineRunResult> {
@@ -190,6 +191,7 @@ export async function actionPipeline(
     useLlm: params.useLlm,
     useEmbedding: params.useEmbedding,
     useLlmReplay: params.useLlmReplay,
+    replayGateMode: params.replayGateMode,
     agentId: params.agentId,
   });
 }
@@ -206,9 +208,10 @@ export async function actionListForge(env?: NodeJS.ProcessEnv): Promise<ListForg
   const subs = [
     "sessions",
     "candidates",
-    "skills/.staging",
+    "skills/_staging",
     "skills",
-    "skills/.retired",
+    "skills/_retired",
+    "skills/_rejected",
     "telemetry",
   ];
   const subdirs: ListForgeReport["subdirs"] = [];
@@ -332,6 +335,7 @@ export function defaultDaemonScanDir(): string {
 export async function actionInstallAutostart(params: {
   intervalMinutes?: number;
   withLlmReplay?: boolean;
+  replayGate?: boolean;
   withEmbedding?: boolean;
   noLlm?: boolean;
   agentId?: string;
@@ -345,6 +349,9 @@ export async function actionInstallAutostart(params: {
   }
   if (params.withLlmReplay) {
     daemonFlags.push("--with-llm-replay");
+  }
+  if (params.replayGate) {
+    daemonFlags.push("--replay-gate");
   }
   if (params.agentId) {
     daemonFlags.push("--agent", params.agentId);

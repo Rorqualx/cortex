@@ -11,6 +11,7 @@ const TELEMETRY_SUBDIR = "telemetry";
 const SKILLS_SUBDIR = "skills";
 const STAGED_SKILLS_SUBDIR = "_staging";
 const RETIRED_SKILLS_SUBDIR = "_retired";
+const REJECTED_SKILLS_SUBDIR = "_rejected";
 
 export function resolveSkillForgeRoot(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(resolveStateDir(env), FORGE_DIR_NAME);
@@ -71,6 +72,17 @@ export function resolveSkillForgeRetiredSkillDir(params: {
   env?: NodeJS.ProcessEnv;
 }): string {
   return path.join(resolveSkillForgeRetiredSkillsDir(params.env ?? process.env), params.name);
+}
+
+export function resolveSkillForgeRejectedSkillsDir(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(resolveSkillForgeSkillsRoot(env), REJECTED_SKILLS_SUBDIR);
+}
+
+export function resolveSkillForgeRejectedSkillDir(params: {
+  name: string;
+  env?: NodeJS.ProcessEnv;
+}): string {
+  return path.join(resolveSkillForgeRejectedSkillsDir(params.env ?? process.env), params.name);
 }
 
 export function resolveSkillForgeCaptureDir(params: {

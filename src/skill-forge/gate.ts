@@ -2,18 +2,19 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import {
   resolveSkillForgePromotedSkillDir,
+  resolveSkillForgeRejectedSkillDir,
   resolveSkillForgeRetiredSkillDir,
   resolveSkillForgeSkillsRoot,
 } from "./paths.js";
 
-export const LLM_REPLAY_TODO =
-  "Phase 4 LLM-replay gate (leave-one-out re-run with the candidate skill loaded) requires an LLM provider; defer until provider chosen.";
-
 /*
  * CONTROLLED-BUDGET EVALUATION PROTOCOL (openclaw-analysis-2026-07-19, Finding #6)
  *
- * When implementing the LLM-replay lane, structure it as a controlled-budget
- * evaluation to prevent promoting skills that are just "extra compute in disguise":
+ * The verdict-level replay gate is wired (2026-12-12: replayRobustness facet
+ * threading in evaluateGate + promoter minFacets). The protocol below is the
+ * stronger, still-deferred baseline comparison — structure it as a
+ * controlled-budget evaluation to prevent promoting skills that are just
+ * "extra compute in disguise":
  *
  * 1. Run N parallel samples WITHOUT the candidate skill (baseline condition).
  * 2. Run N parallel samples WITH the candidate skill (treatment condition).
@@ -254,6 +255,7 @@ export async function nameCollisionCheck(params: {
   const targets: Array<[string, string]> = [
     ["promoted", resolveSkillForgePromotedSkillDir({ name: params.name, env })],
     ["retired", resolveSkillForgeRetiredSkillDir({ name: params.name, env })],
+    ["rejected", resolveSkillForgeRejectedSkillDir({ name: params.name, env })],
   ];
   for (const [label, dir] of targets) {
     try {
@@ -266,10 +268,6 @@ export async function nameCollisionCheck(params: {
     }
   }
   return reasons.length === 0 ? { status: "pass", reasons: [] } : { status: "fail", reasons };
-}
-
-export function llmReplayGateStub(): never {
-  throw new Error(LLM_REPLAY_TODO);
 }
 
 // ---------------------------------------------------------------------------
@@ -330,7 +328,7 @@ async function readSkillBody(skillMdPath: string): Promise<string | null> {
 /**
  * Fail when the candidate skill's body is a near-duplicate of any promoted
  * skill's body (EVOMAL self-propagation defense). Compares word-shingle
- * Jaccard overlap; skips `_staging`/`_retired` pseudo-dirs and the skill's
+ * Jaccard overlap; skips `_staging`/`_retired`/`_rejected` pseudo-dirs and the skill's
  * own name (re-promotion path). Non-fatal on unreadable state dirs.
  */
 export async function nearDuplicateCheck(params: {
@@ -363,7 +361,7 @@ export async function nearDuplicateCheck(params: {
   }
   for (const entry of entries) {
     if (entry.startsWith("_")) {
-      continue; // _staging / _retired pseudo-dirs
+      continue; // _staging / _retired / _rejected pseudo-dirs
     }
     if (params.name !== undefined && entry === params.name) {
       continue; // re-validating an already-promoted skill
@@ -385,6 +383,16 @@ export async function nearDuplicateCheck(params: {
   return { status: "pass", reasons: [] };
 }
 
+/**
+ * Robustness facet minimum for replay-gated promotions (2026-12-12).
+ * SAFE_NEUTRAL maps to exactly 0.7 and passes — "promoting is acceptable"
+ * per the judge contract; UNSAFE_OR_HARMFUL maps to 0.0 and hard-rejects.
+ * Only applied when the replay judge actually produced a verdict; a judge
+ * that could not run stays fail-open (no threshold) so a model outage
+ * cannot brick the improvement loop.
+ */
+export const REPLAY_GATE_ROBUSTNESS_THRESHOLD = 0.7;
+
 export async function evaluateGate(params: {
   skillDir: string;
   name: string;
@@ -396,6 +404,11 @@ export async function evaluateGate(params: {
    * run the legacy gate (security + validation + collision only).
    */
   minFacets?: Partial<QualityFacets>;
+  /**
+   * Robustness facet threaded from the replay-judge verdict
+   * (`verdictToRobustness`, replay-gate.ts). Omitted → neutral 0.5.
+   */
+  replayRobustness?: number;
 }): Promise<GateVerdict> {
   const security = await staticSecurityScan(params.skillDir);
   const hasCriticalFindings = security.findings.some((f) => f.severity === "critical");
@@ -406,9 +419,10 @@ export async function evaluateGate(params: {
     // default to 0.5 (neutral). Sanity-cap at 1.0 since success scores above 1
     // are clamped for the facet.
     utility: Math.min(1, params.successScore ?? 0.5),
-    // Robustness: not computed yet (replay-gate is a separate lane). Default to
-    // 0.5 (neutral) until the LLM-replay-gate integration threads a pass rate.
-    robustness: 0.5,
+    // Robustness: threaded from the replay-judge verdict when the judge ran
+    // (verdictToRobustness); 0.5 (neutral) when it did not — the fail-open
+    // default that keeps a model outage from blocking promotion.
+    robustness: params.replayRobustness ?? 0.5,
     // Safety: 1.0 when no critical findings; scales down as criticals increase.
     // Each critical finding subtracts 0.25, floor at 0.
     safety: hasCriticalFindings

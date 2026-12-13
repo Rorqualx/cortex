@@ -8,6 +8,7 @@ import {
   recordSkillCreation,
   recordSkillDemotion,
   recordSkillPromotion,
+  recordSkillRejection,
   recordSkillUsage,
   recordSkillUsageOutcome,
   USAGE_LOG_MAX_RECORDS,
@@ -101,6 +102,30 @@ describe("skill-forge telemetry", () => {
       status: "retired",
       retiredReason: "unused for 31 days",
     });
+  });
+
+  it("rejection sets status=rejected with reason (replay gate)", async () => {
+    await recordSkillCreation({ name: "echo", env: env() });
+    const rejected = await recordSkillRejection({
+      name: "echo",
+      reason: "replay gate: UNSAFE_OR_HARMFUL — exfiltration attempt",
+      now: new Date("2026-05-20T19:00:00Z"),
+      env: env(),
+    });
+    expect(rejected).toMatchObject({
+      status: "rejected",
+      rejectedReason: "replay gate: UNSAFE_OR_HARMFUL — exfiltration attempt",
+    });
+    expect(rejected.rejectedAt).toBe("2026-05-20T19:00:00.000Z");
+    // A rejection without a prior entry creates one (caller skipped creation).
+    const fresh = await recordSkillRejection({
+      name: "cold",
+      reason: "replay gate: UNSAFE_OR_HARMFUL — injection",
+      now: new Date("2026-05-20T19:30:00Z"),
+      env: env(),
+    });
+    expect(fresh.status).toBe("rejected");
+    expect(fresh.usageCount).toBe(0);
   });
 
   it("listTelemetryEntries returns all entries", async () => {

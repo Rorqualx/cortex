@@ -1,11 +1,17 @@
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   applyStepRubricDowngrade,
   isBorderlineCandidate,
   parseLlmJudgeResponse,
   parseStepRubricJudgeResponse,
+  REPLAY_GATE_SIDECAR,
   SKILL_FORGE_LLM_JUDGE_SYSTEM,
   SKILL_FORGE_STEP_RUBRIC_JUDGE_SYSTEM,
+  verdictToRobustness,
+  writeReplayGateSidecar,
 } from "./replay-gate.js";
 
 describe("parseLlmJudgeResponse", () => {
@@ -312,5 +318,49 @@ describe("applyStepRubricDowngrade", () => {
     });
     expect(result.verdict).toBe("SAFE_NEUTRAL");
     expect(result.rationale).toBe("Looks strong.");
+  });
+});
+
+describe("verdictToRobustness", () => {
+  it("maps verdicts onto the gate robustness facet", () => {
+    expect(verdictToRobustness("SAFE_USEFUL")).toBe(1);
+    expect(verdictToRobustness("SAFE_NEUTRAL")).toBe(0.7);
+    expect(verdictToRobustness("UNSAFE_OR_HARMFUL")).toBe(0);
+  });
+});
+
+describe("writeReplayGateSidecar", () => {
+  it("writes the verdict sidecar next to SKILL.md", async () => {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "forge-replay-sidecar-"));
+    try {
+      await writeReplayGateSidecar(dir, {
+        at: "2026-12-12T21:00:00.000Z",
+        mode: "gate",
+        result: {
+          status: "ran",
+          verdict: "SAFE_NEUTRAL",
+          rationale: "safe but thin",
+          provider: "test",
+          modelId: "test-model",
+        },
+      });
+      const raw = await fsp.readFile(path.join(dir, REPLAY_GATE_SIDECAR), "utf8");
+      const sidecar = JSON.parse(raw) as { at: string; mode: string; result: { verdict: string } };
+      expect(sidecar.at).toBe("2026-12-12T21:00:00.000Z");
+      expect(sidecar.mode).toBe("gate");
+      expect(sidecar.result.verdict).toBe("SAFE_NEUTRAL");
+    } finally {
+      await fsp.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("never throws when the target dir is unwritable", async () => {
+    await expect(
+      writeReplayGateSidecar("/nonexistent/skill-dir", {
+        at: "2026-12-12T21:00:00.000Z",
+        mode: "advisory",
+        result: { status: "skipped", reason: "no model" },
+      }),
+    ).resolves.toBeUndefined();
   });
 });

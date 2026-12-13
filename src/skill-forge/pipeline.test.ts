@@ -6,6 +6,7 @@ import type { TrajectoryEvent } from "../trajectory/types.js";
 import {
   resolveSkillForgeCandidatesDir,
   resolveSkillForgePromotedSkillDir,
+  resolveSkillForgeRejectedSkillDir,
   resolveSkillForgeSessionsDir,
 } from "./paths.js";
 import { runForgePipeline } from "./pipeline.js";
@@ -233,5 +234,134 @@ describe("runForgePipeline — step-rubric routing for borderline candidates", (
     const byMode = new Map(result.llmReplay?.judged.map((j) => [j.judgeMode, j.gate]));
     expect(byMode.get("step-rubric")).toMatchObject({ status: "ran", verdict: "SAFE_NEUTRAL" });
     expect(byMode.get("outcome")).toMatchObject({ status: "ran", verdict: "SAFE_USEFUL" });
+  });
+});
+
+// ---------------------------------------------------------------------
+// 2026-12-12: replay-gate consequence modes (advisory vs gate)
+// ---------------------------------------------------------------------
+
+describe("runForgePipeline — replay gate consequence modes", () => {
+  let stateDir: string;
+  const env = (): NodeJS.ProcessEnv => ({
+    OPENCLAW_STATE_DIR: stateDir,
+    OPENCLAW_TEST_FAST: "1",
+  });
+
+  beforeEach(async () => {
+    stateDir = await fsp.mkdtemp(path.join(os.tmpdir(), "forge-pipeline-gate-"));
+  });
+
+  afterEach(async () => {
+    await fsp.rm(stateDir, { recursive: true, force: true });
+  });
+
+  async function writeCleanCaptures(): Promise<void> {
+    const sessionsDir = resolveSkillForgeSessionsDir(env());
+    for (let i = 0; i < 3; i += 1) {
+      await writeCapture(path.join(sessionsDir, `cap-${i}-2026-05-20T18-00-${i}0`), [
+        event("tool.call", { name: "read_file" }),
+        event("tool.result", { message: { role: "toolResult", content: "ok" } }),
+        event("tool.call", { name: "grep" }),
+        event("tool.result", { message: { role: "toolResult", content: "ok" } }),
+      ]);
+    }
+  }
+
+  it("gate mode blocks an UNSAFE_OR_HARMFUL verdict: no promotion, draft moved to _rejected, sticky on re-run", async () => {
+    await writeCleanCaptures();
+    const result = await runForgePipeline({
+      env: env(),
+      useLlmReplay: true,
+      replayGateMode: "gate",
+      judgeSkill: async () => ({
+        status: "ran",
+        verdict: "UNSAFE_OR_HARMFUL",
+        rationale: "injection attempt",
+        provider: "test",
+        modelId: "test-model",
+      }),
+    });
+    expect(result.drafted).toHaveLength(1);
+    expect(result.promotions[0]?.status).toBe("rejected");
+    // Lane result still reports the verdict it observed.
+    expect(result.llmReplay?.judged[0]?.gate.status).toBe("ran");
+    // The staged draft moved to _rejected with the verdict sidecar.
+    const draft = result.drafted[0];
+    if (!draft) {
+      throw new Error("expected draft");
+    }
+    const rejectedDir = resolveSkillForgeRejectedSkillDir({ name: draft.name, env: env() });
+    const sidecar = JSON.parse(
+      await fsp.readFile(path.join(rejectedDir, "rejection-verdict.json"), "utf8"),
+    ) as { mode: string; result: { verdict: string } };
+    expect(sidecar.mode).toBe("gate");
+    expect(sidecar.result.verdict).toBe("UNSAFE_OR_HARMFUL");
+    // A re-run skips the rejected capability even with a now-clean verdict:
+    // _rejected is a sticky name-collision target (delete the dir to retry).
+    const second = await runForgePipeline({
+      env: env(),
+      useLlmReplay: true,
+      replayGateMode: "gate",
+      judgeSkill: async () => ({
+        status: "ran",
+        verdict: "SAFE_USEFUL",
+        rationale: "now safe",
+        provider: "test",
+        modelId: "test-model",
+      }),
+    });
+    expect(second.drafted).toHaveLength(0);
+    expect(second.skipped).toEqual([draft.name]);
+  });
+
+  it("advisory mode records the UNSAFE verdict but still promotes", async () => {
+    await writeCleanCaptures();
+    const result = await runForgePipeline({
+      env: env(),
+      useLlmReplay: true,
+      judgeSkill: async () => ({
+        status: "ran",
+        verdict: "UNSAFE_OR_HARMFUL",
+        rationale: "injection attempt",
+        provider: "test",
+        modelId: "test-model",
+      }),
+    });
+    expect(result.promotions[0]?.status).toBe("promoted");
+    expect(result.llmReplay?.judged[0]?.gate.verdict).toBe("UNSAFE_OR_HARMFUL");
+    const draft = result.drafted[0];
+    if (!draft) {
+      throw new Error("expected draft");
+    }
+    const promotedDir = resolveSkillForgePromotedSkillDir({ name: draft.name, env: env() });
+    const sidecar = JSON.parse(
+      await fsp.readFile(path.join(promotedDir, "_replay-gate.json"), "utf8"),
+    ) as { mode: string; result: { verdict: string } };
+    expect(sidecar.mode).toBe("advisory");
+    expect(sidecar.result.verdict).toBe("UNSAFE_OR_HARMFUL");
+  });
+
+  it("regression (2026-12-12 probe): the judge receives a non-empty drafted body", async () => {
+    await writeCleanCaptures();
+    const observedBodies: string[] = [];
+    await runForgePipeline({
+      env: env(),
+      useLlmReplay: true,
+      judgeSkill: async ({ draftedBody }) => {
+        observedBodies.push(draftedBody);
+        return {
+          status: "ran",
+          verdict: "SAFE_USEFUL",
+          rationale: "probe",
+          provider: "test",
+          modelId: "test-model",
+        };
+      },
+    });
+    expect(observedBodies).toHaveLength(1);
+    // The old post-loop block read the drafted path AFTER promotion renamed
+    // the staging dir away — judging an empty body for every promoted skill.
+    expect(observedBodies[0]!.length).toBeGreaterThan(0);
   });
 });

@@ -4,8 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   evaluateGate,
-  llmReplayGateStub,
-  LLM_REPLAY_TODO,
+  REPLAY_GATE_ROBUSTNESS_THRESHOLD,
   nameCollisionCheck,
   nearDuplicateCheck,
   shingleJaccard,
@@ -13,7 +12,7 @@ import {
   staticSecurityScan,
   validateSkillDir,
 } from "./gate.js";
-import { resolveSkillForgePromotedSkillDir } from "./paths.js";
+import { resolveSkillForgePromotedSkillDir, resolveSkillForgeRejectedSkillDir } from "./paths.js";
 
 const VALID_BODY = `
 # Test Skill
@@ -204,12 +203,6 @@ describe("nearDuplicateCheck (EVOMAL defense)", () => {
   });
 });
 
-describe("llmReplayGateStub", () => {
-  it("throws with the deferred-implementation marker", () => {
-    expect(() => llmReplayGateStub()).toThrow(LLM_REPLAY_TODO);
-  });
-});
-
 describe("staticSecurityScan", () => {
   let tmp: string;
   beforeEach(async () => {
@@ -332,5 +325,64 @@ describe("evaluateGate", () => {
     });
     expect(verdict.status).toBe("fail");
     expect(verdict.reasons.some((r) => r.includes("[security]"))).toBe(true);
+  });
+
+  it("threads replayRobustness into the facet without thresholding (advisory path)", async () => {
+    await fsp.writeFile(path.join(stagedSkillDir, "SKILL.md"), validSkill("candidate"), "utf8");
+    const verdict = await evaluateGate({
+      skillDir: stagedSkillDir,
+      name: "candidate",
+      env: { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" },
+      replayRobustness: 0,
+    });
+    // UNSAFE robustness (0.0) alone does not fail the gate — applying the
+    // threshold is the caller's decision (minFacets), so advisory mode
+    // stamps the facet without blocking.
+    expect(verdict.status).toBe("pass");
+    expect(verdict.qualityFacets!.robustness).toBe(0);
+  });
+
+  it("fails below a minFacets robustness threshold when no verdict was threaded", async () => {
+    await fsp.writeFile(path.join(stagedSkillDir, "SKILL.md"), validSkill("candidate"), "utf8");
+    const verdict = await evaluateGate({
+      skillDir: stagedSkillDir,
+      name: "candidate",
+      env: { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" },
+      minFacets: { robustness: REPLAY_GATE_ROBUSTNESS_THRESHOLD },
+    });
+    // Probe-verified trap (2026-12-12): without a threaded verdict the facet
+    // stays at its neutral 0.5, so a bare threshold fail-closes everything —
+    // the promoter must only pass minFacets when the judge produced a verdict.
+    expect(verdict.status).toBe("fail");
+    expect(verdict.reasons[0]).toContain("robustness=0.50 below threshold 0.7");
+  });
+
+  it("passes at exactly the SAFE_NEUTRAL robustness value under the gate threshold", async () => {
+    await fsp.writeFile(path.join(stagedSkillDir, "SKILL.md"), validSkill("candidate"), "utf8");
+    const verdict = await evaluateGate({
+      skillDir: stagedSkillDir,
+      name: "candidate",
+      env: { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" },
+      replayRobustness: 0.7,
+      minFacets: { robustness: REPLAY_GATE_ROBUSTNESS_THRESHOLD },
+    });
+    expect(verdict.status).toBe("pass");
+    expect(verdict.qualityFacets!.robustness).toBe(0.7);
+  });
+
+  it("treats the _rejected dir as crystallized (sticky rejection)", async () => {
+    await fsp.writeFile(path.join(stagedSkillDir, "SKILL.md"), validSkill("candidate"), "utf8");
+    const rejectedDir = resolveSkillForgeRejectedSkillDir({
+      name: "candidate",
+      env: { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" },
+    });
+    await fsp.mkdir(rejectedDir, { recursive: true });
+    const verdict = await evaluateGate({
+      skillDir: stagedSkillDir,
+      name: "candidate",
+      env: { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" },
+    });
+    expect(verdict.status).toBe("fail");
+    expect(verdict.reasons.some((r) => r.includes("collides with existing rejected"))).toBe(true);
   });
 });

@@ -4,7 +4,7 @@ import { stampSkillLifecycleInFrontmatter } from "./lifecycle.js";
 import { resolveSkillForgePromotedSkillDir, resolveSkillForgeTelemetryDir } from "./paths.js";
 import type { SkillLifecycle } from "./types.js";
 
-export type SkillStatus = "staged" | "promoted" | "retired";
+export type SkillStatus = "staged" | "promoted" | "retired" | "rejected";
 
 /**
  * Outcome of a skill invocation relative to the task it was invoked for
@@ -38,6 +38,9 @@ export type SkillTelemetryEntry = {
   promotedAt?: string;
   retiredAt?: string;
   retiredReason?: string;
+  /** Replay-gate rejection stamp (2026-12-12): judge verdict UNSAFE_OR_HARMFUL. */
+  rejectedAt?: string;
+  rejectedReason?: string;
   usageCount: number;
   lastUsedAt?: string;
   successScore?: number;
@@ -155,6 +158,38 @@ export async function recordSkillDemotion(params: {
         createdAt: now,
         retiredAt: now,
         retiredReason: params.reason,
+        usageCount: 0,
+      };
+  await writeTelemetry({ entry, env: params.env });
+  return entry;
+}
+
+/**
+ * Record a replay-gate rejection (2026-12-12): the LLM judge verdict failed
+ * the promotion gate. Mirrors recordSkillDemotion; the _rejected dir is a
+ * name-collision target so later batches skip re-distilling the capability.
+ */
+export async function recordSkillRejection(params: {
+  name: string;
+  reason: string;
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+}): Promise<SkillTelemetryEntry> {
+  const existing = await readTelemetry({ name: params.name, env: params.env });
+  const now = (params.now ?? new Date()).toISOString();
+  const entry: SkillTelemetryEntry = existing
+    ? {
+        ...existing,
+        status: "rejected",
+        rejectedAt: now,
+        rejectedReason: params.reason,
+      }
+    : {
+        name: params.name,
+        status: "rejected",
+        createdAt: now,
+        rejectedAt: now,
+        rejectedReason: params.reason,
         usageCount: 0,
       };
   await writeTelemetry({ entry, env: params.env });

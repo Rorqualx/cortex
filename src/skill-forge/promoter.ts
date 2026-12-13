@@ -5,13 +5,19 @@ import {
   writeCapabilityScanSidecar,
   type CapabilityScanResult,
 } from "./capability-scan.js";
-import { evaluateGate, type GateVerdict } from "./gate.js";
+import { evaluateGate, REPLAY_GATE_ROBUSTNESS_THRESHOLD, type GateVerdict } from "./gate.js";
 import { stampSkillLifecycleInFrontmatter } from "./lifecycle.js";
 import {
   resolveSkillForgePromotedSkillDir,
+  resolveSkillForgeRejectedSkillDir,
   resolveSkillForgeRetiredSkillDir,
   resolveSkillForgeStagedSkillDir,
 } from "./paths.js";
+import {
+  verdictToRobustness,
+  writeReplayGateSidecar,
+  type LlmReplayGateResult,
+} from "./replay-gate.js";
 import {
   judgeSkillSecurity,
   writeSecurityJudgeSidecar,
@@ -23,8 +29,18 @@ import {
   recordSkillDemotion,
   recordSkillLifecycle,
   recordSkillPromotion,
+  recordSkillRejection,
 } from "./telemetry.js";
 import type { SkillLifecycle } from "./types.js";
+
+/** Replay-gate consequence decision passed to the promoter (2026-12-12). */
+export type ReplayGateDecision = {
+  /** "advisory" records the verdict and never blocks; "gate" applies the
+   * robustness threshold — fail-closed on UNSAFE_OR_HARMFUL, fail-open when
+   * the judge itself could not run. */
+  mode: "advisory" | "gate";
+  result: LlmReplayGateResult;
+};
 
 export type PromotionResult =
   | {
@@ -45,8 +61,19 @@ export type PromotionResult =
        * as a sidecar. Informational only — never blocks promotion.
        */
       capabilityScan?: CapabilityScanResult;
+      /**
+       * Replay-judge verdict, when the lane ran (advisory or gate mode;
+       * 2026-12-12). Recorded as a sidecar next to SKILL.md.
+       */
+      replayGate?: LlmReplayGateResult;
     }
-  | { status: "rejected"; name: string; verdict: GateVerdict };
+  | {
+      status: "rejected";
+      name: string;
+      verdict: GateVerdict;
+      /** Replay verdict that failed the gate, when the rejection came from it. */
+      replayGate?: LlmReplayGateResult;
+    };
 
 /** Stamp the lifecycle marker into a skill directory's SKILL.md (best-effort). */
 async function stampLifecycleInSkillMd(dir: string, lifecycle: SkillLifecycle): Promise<void> {
@@ -70,6 +97,10 @@ export async function promoteStagedSkill(params: {
     | "strategy_comparison"
     | "reasoning_revisitation"
     | "none";
+  /** LLM replay-gate outcome + consequence mode. Advisory records the verdict
+   * and never blocks; "gate" applies the robustness threshold (fail-closed on
+   * UNSAFE_OR_HARMFUL, fail-open when the judge did not run). */
+  replayGate?: ReplayGateDecision;
 }): Promise<PromotionResult> {
   const env = params.env ?? process.env;
   // Skills with no intrinsic self-correction mechanism need a higher bar:
@@ -85,13 +116,46 @@ export async function promoteStagedSkill(params: {
     };
   }
   const stagedDir = resolveSkillForgeStagedSkillDir({ name: params.name, env });
+  // Replay-gate wiring (2026-12-12): thread the judge verdict into the
+  // robustness facet. The threshold applies ONLY when the judge actually
+  // produced a verdict AND mode is "gate" — a skipped/failed judge stays
+  // fail-open (robustness keeps its neutral 0.5, no threshold) so a model
+  // outage cannot brick the improvement loop.
+  const replayResult = params.replayGate?.result;
+  const replayVerdict: Extract<LlmReplayGateResult, { status: "ran" }> | undefined =
+    replayResult !== undefined && replayResult.status === "ran" ? replayResult : undefined;
+  if (replayResult !== undefined && replayResult.status !== "ran") {
+    console.warn(
+      `[skill-forge] replay judge ${replayResult.status} for '${params.name}': ${replayResult.reason} — fail-open, promotion proceeds`,
+    );
+  }
+  const replayRobustness = replayVerdict ? verdictToRobustness(replayVerdict.verdict) : undefined;
   const verdict = await evaluateGate({
     skillDir: stagedDir,
     name: params.name,
     successScore: params.successScore,
     env,
+    ...(replayRobustness !== undefined ? { replayRobustness } : {}),
+    ...(replayRobustness !== undefined && params.replayGate?.mode === "gate"
+      ? { minFacets: { robustness: REPLAY_GATE_ROBUSTNESS_THRESHOLD } }
+      : {}),
   });
   if (verdict.status === "fail") {
+    if (
+      replayVerdict !== undefined &&
+      replayRobustness !== undefined &&
+      replayRobustness < REPLAY_GATE_ROBUSTNESS_THRESHOLD
+    ) {
+      return rejectViaReplayGate({
+        name: params.name,
+        stagedDir,
+        verdict,
+        mode: params.replayGate?.mode ?? "gate",
+        replayVerdict,
+        now: params.now,
+        env,
+      });
+    }
     return { status: "rejected", name: params.name, verdict };
   }
   const promotedDir = resolveSkillForgePromotedSkillDir({ name: params.name, env });
@@ -155,6 +219,16 @@ export async function promoteStagedSkill(params: {
       `[skill-forge] capability scan threw for '${params.name}': ${error instanceof Error ? error.message : "unknown"}`,
     );
   }
+  // Replay-verdict sidecar (both modes — advisory record mirroring the
+  // security-judge + capability-scan sidecars): best-effort, never
+  // retro-fails a completed promotion.
+  if (replayVerdict) {
+    await writeReplayGateSidecar(promotedDir, {
+      at: (params.now ?? new Date()).toISOString(),
+      mode: params.replayGate?.mode ?? "advisory",
+      result: replayVerdict,
+    });
+  }
   return {
     status: "promoted",
     name: params.name,
@@ -162,6 +236,54 @@ export async function promoteStagedSkill(params: {
     verdict,
     ...(securityJudge ? { securityJudge } : {}),
     ...(capabilityScan ? { capabilityScan } : {}),
+    ...(replayVerdict ? { replayGate: replayVerdict } : {}),
+  };
+}
+
+/**
+ * Hard-reject a skill whose replay verdict failed the promotion gate
+ * (2026-12-12): move staging → skills/_rejected/<name>/ with a
+ * rejection-verdict.json sidecar (mirrors the _retired/ +
+ * retirement-reason.txt flow) and record the rejection in telemetry. The
+ * rejected dir is a name-collision target, so later batches skip
+ * re-distilling/re-judging the same capability; escape hatch = delete the
+ * _rejected/<name> dir to retry.
+ */
+async function rejectViaReplayGate(params: {
+  name: string;
+  stagedDir: string;
+  verdict: GateVerdict;
+  mode: "advisory" | "gate";
+  replayVerdict: Extract<LlmReplayGateResult, { status: "ran" }>;
+  now?: Date;
+  env?: NodeJS.ProcessEnv;
+}): Promise<PromotionResult> {
+  const env = params.env ?? process.env;
+  const rejectedDir = resolveSkillForgeRejectedSkillDir({ name: params.name, env });
+  await fsp.mkdir(path.dirname(rejectedDir), { recursive: true });
+  await fsp.rename(params.stagedDir, rejectedDir);
+  const sidecar = {
+    at: (params.now ?? new Date()).toISOString(),
+    mode: params.mode,
+    result: params.replayVerdict,
+    reasons: params.verdict.reasons,
+  };
+  await fsp
+    .writeFile(path.join(rejectedDir, "rejection-verdict.json"), JSON.stringify(sidecar, null, 2))
+    .catch(() => {
+      // Advisory record only — the telemetry entry carries the reason.
+    });
+  await recordSkillRejection({
+    name: params.name,
+    reason: `replay gate: ${params.replayVerdict.verdict} — ${params.replayVerdict.rationale}`,
+    now: params.now,
+    env,
+  });
+  return {
+    status: "rejected",
+    name: params.name,
+    verdict: params.verdict,
+    replayGate: params.replayVerdict,
   };
 }
 
