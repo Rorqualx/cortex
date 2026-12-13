@@ -1,9 +1,11 @@
+// CLI for showing and applying exec policy presets across config and approvals.
 import type { Command } from "commander";
 import { sanitizeTerminalText } from "../../packages/terminal-core/src/safe-text.js";
 import { getTerminalTableWidth, renderTable } from "../../packages/terminal-core/src/table.js";
-import { theme } from "../../packages/terminal-core/src/theme.js";
+import { isRich, theme } from "../../packages/terminal-core/src/theme.js";
 import { AgentSelectionRequiredError, listAgentIds } from "../agents/agent-scope-config.js";
 import { readConfigFileSnapshot, replaceConfigFile } from "../config/config.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { sanitizeExecApprovalDisplayText } from "../infra/exec-approval-text-sanitize.js";
 import {
   collectExecPolicyScopeSnapshots,
@@ -26,7 +28,7 @@ import {
   type ExecTarget,
 } from "../infra/exec-approvals.js";
 import { defaultRuntime } from "../runtime.js";
-import { getAsyncWorkSignal } from "../shared/async-work-scope.js";
+import auditTactics from "../sandbox/audit-tactics.json" with { type: "json" };
 import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.js";
 import {
   buildExecPolicyToolAccess,
@@ -35,8 +37,7 @@ import {
   type ExecPolicyToolAccess,
   type ExecPolicyShowOptions,
 } from "./exec-policy-diagnostics.js";
-import { ExpectedCliError } from "./expected-cli-error.js";
-import { rethrowExpectedCliError } from "./failure-output.js";
+import { ExpectedCliError, rethrowExpectedCliError } from "./failure-output.js";
 import { addGatewayClientOptions, resolveGatewayRpcOptionsWithLocalPort } from "./gateway-rpc.js";
 import { formatDocsHelp } from "./help-format.js";
 import { runWithLocalStateOwner } from "./local-state-owner.js";
@@ -117,18 +118,91 @@ function sanitizeExecPolicyTableCell(value: string): string {
   return sanitizeExecApprovalDisplayText(sanitizeTerminalText(value));
 }
 
-/** Sanitize each cell line on its own so the table, not a value, supplies the line breaks. */
-function formatExecPolicyTableLines(...lines: string[]): string {
-  return lines.map(sanitizeExecPolicyTableCell).join("\n");
-}
-
 function sanitizeExecPolicyMessage(value: unknown): string {
   return sanitizeTerminalText(String(value));
 }
 
+function resolveExecPolicyInput(params: {
+  host?: string;
+  security?: string;
+  ask?: string;
+  askFallback?: string;
+}): ExecPolicyResolved {
+  const resolved: ExecPolicyResolved = {};
+  const parse = <T extends string>(
+    value: string,
+    normalize: (value: string) => T | null,
+    label: string,
+  ): T => {
+    const parsed = normalize(value);
+    if (!parsed) {
+      throw new Error(`Invalid exec ${label}: ${sanitizeExecPolicyMessage(value)}`);
+    }
+    return parsed;
+  };
+  if (params.host !== undefined) {
+    resolved.host = parse(params.host, normalizeExecTarget, "host");
+  }
+  if (params.security !== undefined) {
+    resolved.security = parse(params.security, normalizeExecSecurity, "security");
+  }
+  if (params.ask !== undefined) {
+    resolved.ask = parse(params.ask, normalizeExecAsk, "ask mode");
+  }
+  if (params.askFallback !== undefined) {
+    resolved.askFallback = parse(params.askFallback, normalizeExecSecurity, "askFallback");
+  }
+  return resolved;
+}
+
+function applyConfigExecPolicy(root: OpenClawConfig, policy: ExecPolicyResolved): void {
+  root.tools ??= {};
+  root.tools.exec ??= {};
+  if (policy.host !== undefined) {
+    root.tools.exec.host = policy.host;
+  }
+  if (policy.security !== undefined || policy.ask !== undefined) {
+    const currentPolicy = resolveExecModePolicy({
+      mode: normalizeExecMode(root.tools.exec.mode),
+      security: root.tools.exec.security ?? "full",
+      ask: root.tools.exec.ask ?? "off",
+    });
+    const security = policy.security ?? currentPolicy.security;
+    const ask = policy.ask ?? currentPolicy.ask;
+    const mode = resolveExactExecModeFromPolicy({ security, ask });
+    if (mode) {
+      root.tools.exec.mode = mode;
+      delete root.tools.exec.security;
+      delete root.tools.exec.ask;
+    } else {
+      delete root.tools.exec.mode;
+      root.tools.exec.security = security;
+      root.tools.exec.ask = ask;
+    }
+  }
+}
+
+function applyApprovalsDefaults(
+  file: ExecApprovalsFile,
+  policy: ExecPolicyResolved,
+): ExecApprovalsFile {
+  const next: ExecApprovalsFile = structuredClone(file ?? { version: 1 });
+  next.version = 1;
+  next.defaults ??= {};
+  if (policy.security !== undefined) {
+    next.defaults.security = policy.security;
+  }
+  if (policy.ask !== undefined) {
+    next.defaults.ask = policy.ask;
+  }
+  if (policy.askFallback !== undefined) {
+    next.defaults.askFallback = policy.askFallback;
+  }
+  return next;
+}
+
 async function buildLocalExecPolicyShowPayload(
   options?: ExecPolicyShowOptions,
-  signal?: AbortSignal,
 ): Promise<ExecPolicyShowPayload> {
   const configSnapshot = await readConfigFileSnapshot();
   const approvalsSnapshot = await readExecApprovalsSnapshotAsync();
@@ -165,7 +239,7 @@ async function buildLocalExecPolicyShowPayload(
     return payload;
   }
   try {
-    payload.toolAccess = await buildExecPolicyToolAccess(config, options, signal);
+    payload.toolAccess = await buildExecPolicyToolAccess(config, options);
   } catch (error) {
     if (hasExplicitTarget || !(error instanceof AgentSelectionRequiredError)) {
       throw error;
@@ -237,19 +311,18 @@ function renderExecPolicyShow(payload: ExecPolicyShowPayload): void {
       ],
       rows: payload.effectivePolicy.scopes.map((scope) => ({
         Scope: sanitizeExecPolicyTableCell(scope.scopeLabel),
-        Requested: formatExecPolicyTableLines(
-          `host=${scope.host.requested} (${scope.host.requestedSource})`,
-          `security=${scope.security.requested} (${scope.security.requestedSource})`,
-          `ask=${scope.ask.requested} (${scope.ask.requestedSource})`,
+        Requested: sanitizeExecPolicyTableCell(
+          `host=${scope.host.requested} (${scope.host.requestedSource})\n` +
+            `security=${scope.security.requested} (${scope.security.requestedSource})\n` +
+            `ask=${scope.ask.requested} (${scope.ask.requestedSource})`,
         ),
-        Host: formatExecPolicyTableLines(
-          `security=${scope.security.host} (${scope.security.hostSource})`,
-          `ask=${scope.ask.host} (${scope.ask.hostSource})`,
-          `askFallback=${scope.askFallback.effective} (${scope.askFallback.source})`,
+        Host: sanitizeExecPolicyTableCell(
+          `security=${scope.security.host} (${scope.security.hostSource})\n` +
+            `ask=${scope.ask.host} (${scope.ask.hostSource})\n` +
+            `askFallback=${scope.askFallback.effective} (${scope.askFallback.source})`,
         ),
-        Effective: formatExecPolicyTableLines(
-          `security=${scope.security.effective}`,
-          `ask=${scope.ask.effective}`,
+        Effective: sanitizeExecPolicyTableCell(
+          `security=${scope.security.effective}\nask=${scope.ask.effective}`,
         ),
       })),
     }).trimEnd(),
@@ -264,109 +337,160 @@ function applyLocalExecPolicy(policy: ExecPolicyResolved): Promise<ExecPolicySho
     params: { ...policy },
     target: "local exec policy and approvals",
     onForeignOwner: "refuse",
-    runLocal: async ({ assertCurrent }) => {
-      const context = captureOpenClawStateWorkerContext();
-      const configSnapshot = await readConfigFileSnapshot();
+    runLocal: ({ assertCurrent }) => applyOwnedExecPolicy(policy, assertCurrent),
+  });
+}
+
+async function applyOwnedExecPolicy(
+  policy: ExecPolicyResolved,
+  assertCurrent: () => void,
+): Promise<ExecPolicyShowPayload> {
+  assertCurrent();
+  const context = captureOpenClawStateWorkerContext();
+  const configSnapshot = await readConfigFileSnapshot();
+  assertCurrent();
+  const nextConfig = structuredClone(configSnapshot.config ?? {});
+  applyConfigExecPolicy(nextConfig, policy);
+  if (nextConfig.tools?.exec?.host === "node") {
+    throw new Error(
+      "Local exec-policy cannot synchronize host=node. Node approvals are fetched from the node at runtime.",
+    );
+  }
+  const approvalsSnapshot = await readExecApprovalsSnapshotAsync(context);
+  assertCurrent();
+  const nextApprovals = applyApprovalsDefaults(approvalsSnapshot.file, policy);
+  const writtenApprovals = await updateExecApprovals(
+    {
+      baseHash: approvalsSnapshot.hash,
+      assertCurrent,
+      update: { kind: "replace", file: nextApprovals },
+    },
+    context,
+  );
+  if (!writtenApprovals) {
+    throw new Error("Exec approvals changed; reload and retry.");
+  }
+  try {
+    assertCurrent();
+    await replaceConfigFile({
+      baseHash: configSnapshot.hash,
+      nextConfig,
+      writeOptions: { assertCurrent },
+    });
+  } catch (err) {
+    try {
       assertCurrent();
-      const nextConfig = structuredClone(configSnapshot.config ?? {});
-      nextConfig.tools ??= {};
-      nextConfig.tools.exec ??= {};
-      if (policy.host !== undefined) {
-        nextConfig.tools.exec.host = policy.host;
-      }
-      if (policy.security !== undefined || policy.ask !== undefined) {
-        const current = resolveExecModePolicy({
-          mode: normalizeExecMode(nextConfig.tools.exec.mode),
-          security: nextConfig.tools.exec.security ?? "full",
-          ask: nextConfig.tools.exec.ask ?? "off",
-        });
-        const security = policy.security ?? current.security;
-        const ask = policy.ask ?? current.ask;
-        const mode =
-          current.mode === "auto" && security === current.security && ask === current.ask
-            ? "auto"
-            : resolveExactExecModeFromPolicy({ security, ask });
-        if (mode) {
-          nextConfig.tools.exec.mode = mode;
-          delete nextConfig.tools.exec.security;
-          delete nextConfig.tools.exec.ask;
-        } else {
-          delete nextConfig.tools.exec.mode;
-          nextConfig.tools.exec.security = security;
-          nextConfig.tools.exec.ask = ask;
-        }
-      }
-      if (nextConfig.tools?.exec?.host === "node") {
-        throw new Error(
-          "Local exec-policy cannot synchronize host=node. Node approvals are fetched from the node at runtime.",
+      if (
+        !(await restoreExecApprovalsSnapshotLocked(
+          approvalsSnapshot,
+          writtenApprovals.hash,
+          context,
+          assertCurrent,
+        ))
+      ) {
+        await updateExecApprovals(
+          {
+            assertCurrent,
+            update: {
+              kind: "rollback-defaults",
+              original: approvalsSnapshot.file,
+              written: writtenApprovals.file,
+              policy,
+            },
+          },
+          context,
         );
       }
-      const approvalsSnapshot = await readExecApprovalsSnapshotAsync(context);
-      assertCurrent();
-      const nextApprovals: ExecApprovalsFile = structuredClone(approvalsSnapshot.file);
-      nextApprovals.defaults ??= {};
-      if (policy.security !== undefined) {
-        nextApprovals.defaults.security = policy.security;
-      }
-      if (policy.ask !== undefined) {
-        nextApprovals.defaults.ask = policy.ask;
-      }
-      if (policy.askFallback !== undefined) {
-        nextApprovals.defaults.askFallback = policy.askFallback;
-      }
-      const writtenApprovals = await updateExecApprovals(
-        {
-          baseHash: approvalsSnapshot.hash,
-          assertCurrent,
-          update: { kind: "replace", file: nextApprovals },
-        },
-        context,
+    } catch (rollbackError) {
+      throw new Error(
+        `Config update failed: ${formatExecPolicyError(err)}; exec approvals rollback failed: ${formatExecPolicyError(rollbackError)}`,
+        { cause: rollbackError },
       );
-      if (!writtenApprovals) {
-        throw new Error("Exec approvals changed; reload and retry.");
-      }
-      try {
-        assertCurrent();
-        await replaceConfigFile({
-          baseHash: configSnapshot.hash,
-          nextConfig,
-          writeOptions: { assertCurrent },
-        });
-      } catch (err) {
-        try {
-          assertCurrent();
-          if (
-            !(await restoreExecApprovalsSnapshotLocked(
-              approvalsSnapshot,
-              writtenApprovals.hash,
-              context,
-              assertCurrent,
-            ))
-          ) {
-            await updateExecApprovals(
-              {
-                assertCurrent,
-                update: {
-                  kind: "rollback-defaults",
-                  original: approvalsSnapshot.file,
-                  written: writtenApprovals.file,
-                  policy,
-                },
-              },
-              context,
-            );
-          }
-        } catch (rollbackError) {
-          throw new Error(
-            `Config update failed: ${formatExecPolicyError(err)}; exec approvals rollback failed: ${formatExecPolicyError(rollbackError)}`,
-            { cause: rollbackError },
-          );
-        }
-        throw err;
-      }
-      return await buildLocalExecPolicyShowPayload();
-    },
-  });
+    }
+    throw err;
+  }
+  return await buildLocalExecPolicyShowPayload();
+}
+
+type AuditFinding = {
+  id: string;
+  severity: "info" | "warning" | "error";
+  name: string;
+  message: string;
+  mitigation?: string;
+};
+
+async function auditExecPolicy(): Promise<AuditFinding[]> {
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const __filename = fileURLToPath(import.meta.url);
+  const auditTactics = JSON.parse(
+    readFileSync(resolve(__filename, "../../sandbox/audit-tactics.json"), "utf-8"),
+  );
+  const configSnapshot = await readConfigFileSnapshot();
+  const approvalsSnapshot = await readExecApprovalsSnapshotAsync();
+  const cfg: OpenClawConfig = configSnapshot.config ?? {};
+  const execCfg = cfg.tools?.exec ?? {};
+  const host = execCfg.host ?? "auto";
+  const security = execCfg.security ?? "full";
+  const ask = execCfg.ask ?? "off";
+  const askFallback = approvalsSnapshot.file?.defaults?.askFallback ?? "full";
+  // The audit's sandbox knobs live outside the typed config schema, so read the
+  // raw top-level `sandbox` block defensively instead of casting the config.
+  const rawSandbox = (cfg as { sandbox?: unknown }).sandbox;
+  const sandboxCfg: Record<string, unknown> =
+    rawSandbox && typeof rawSandbox === "object" ? (rawSandbox as Record<string, unknown>) : {};
+  const sandboxEnabled = Boolean(sandboxCfg.enabled ?? false);
+  const sandboxType = sandboxCfg.type ?? "none";
+  const sandboxNetwork = sandboxCfg.network ?? "allow";
+  const findings: AuditFinding[] = [];
+
+  for (const tactic of auditTactics.tactics) {
+    let triggered = false;
+    switch (tactic.id) {
+      case "TA001-initial-access":
+        triggered = host === "gateway" && security === "full" && !sandboxEnabled;
+        break;
+      case "TA002-execution":
+        triggered = security === "full";
+        break;
+      case "TA003-defense-evasion":
+        triggered = host === "node" && sandboxEnabled;
+        break;
+      case "TA004-defense-evasion":
+        triggered = ask === "off";
+        break;
+      case "TA005-exfiltration":
+        triggered = sandboxNetwork === "allow";
+        break;
+      case "TA007-execution":
+        triggered = security !== "deny" && security !== "allowlist";
+        break;
+      case "TA008-initial-access":
+        triggered = ask === "off" && security === "full";
+        break;
+      case "TA014-defense-evasion":
+        triggered = askFallback === "full" || askFallback === "allowlist";
+        break;
+      case "TA015-initial-access":
+        triggered = process.platform === "darwin" && !sandboxEnabled && sandboxType === "none";
+        break;
+      default:
+        break;
+    }
+    if (triggered) {
+      findings.push({
+        id: tactic.id,
+        severity: tactic.severity as "info" | "warning" | "error",
+        name: tactic.name,
+        message: tactic.description,
+        mitigation: tactic.mitigation,
+      });
+    }
+  }
+
+  return findings;
 }
 
 export function registerExecPolicyCli(program: Command) {
@@ -385,14 +509,9 @@ export function registerExecPolicyCli(program: Command) {
       .option("--json", "Output as JSON", false),
   ).action(async (opts: ExecPolicyShowOptions, command: Command) => {
     await runExecPolicyAction(opts, async () => {
-      const signal = getAsyncWorkSignal();
       const payload = await buildLocalExecPolicyShowPayload(
         resolveGatewayRpcOptionsWithLocalPort(opts, command),
-        signal,
       );
-      if (signal?.aborted) {
-        return;
-      }
       if (opts.json) {
         defaultRuntime.writeJson(payload, 0);
         return;
@@ -488,30 +607,7 @@ export function registerExecPolicyCli(program: Command) {
         json?: boolean;
       }) => {
         await runExecPolicyAction(opts, async () => {
-          const policy: ExecPolicyResolved = {};
-          const parse = <T extends string>(
-            value: string,
-            normalize: (value: string) => T | null,
-            label: string,
-          ): T => {
-            const parsed = normalize(value);
-            if (!parsed) {
-              throw new Error(`Invalid exec ${label}: ${sanitizeExecPolicyMessage(value)}`);
-            }
-            return parsed;
-          };
-          if (opts.host !== undefined) {
-            policy.host = parse(opts.host, normalizeExecTarget, "host");
-          }
-          if (opts.security !== undefined) {
-            policy.security = parse(opts.security, normalizeExecSecurity, "security");
-          }
-          if (opts.ask !== undefined) {
-            policy.ask = parse(opts.ask, normalizeExecAsk, "ask mode");
-          }
-          if (opts.askFallback !== undefined) {
-            policy.askFallback = parse(opts.askFallback, normalizeExecSecurity, "askFallback");
-          }
+          const policy = resolveExecPolicyInput(opts);
           if (Object.keys(policy).length === 0) {
             throw new Error(
               "Provide at least one of --host, --security, --ask, or --ask-fallback.",
@@ -528,4 +624,37 @@ export function registerExecPolicyCli(program: Command) {
         });
       },
     );
+
+  execPolicy
+    .command("audit")
+    .description("Audit current exec policy against MITRE-style tactic checklist")
+    .option("--json", "Output as JSON", false)
+    .action(async (opts: { json?: boolean }) => {
+      await runExecPolicyAction(opts, async () => {
+        const findings = await auditExecPolicy();
+        if (opts.json) {
+          defaultRuntime.writeJson({ version: auditTactics.version, findings }, 0);
+          return;
+        }
+        const rich = isRich();
+        const heading = (text: string) => (rich ? theme.heading(text) : text);
+        const muted = (text: string) => (rich ? theme.muted(text) : text);
+        defaultRuntime.log(heading("Exec Policy Audit"));
+        defaultRuntime.log(muted(`Tactic checklist v${auditTactics.version}`));
+        defaultRuntime.log("");
+        if (findings.length === 0) {
+          defaultRuntime.log("No issues found. Policy passes all checks.");
+        } else {
+          for (const f of findings) {
+            const sev = f.severity.toUpperCase();
+            defaultRuntime.log(`[${sev}] ${f.name} (${f.id})`);
+            defaultRuntime.log(`  ${f.message}`);
+            if (f.mitigation) {
+              defaultRuntime.log(muted(`  Mitigation: ${f.mitigation}`));
+            }
+            defaultRuntime.log("");
+          }
+        }
+      });
+    });
 }

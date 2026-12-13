@@ -238,6 +238,7 @@
     "test/fixtures/oxlint-boundary-guards/**",
     "extensions/diffs/assets/viewer-runtime.js",
     "extensions/diffs-language-pack/assets/viewer-runtime.js",
+    "**/a2ui.bundle.js",
     "node_modules/",
     "patches/",
     "pnpm-lock.yaml",

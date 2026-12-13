@@ -35,6 +35,8 @@ function isModelOnlyUpdate(params: AgentConfigUpdate): boolean {
     Boolean(params.model) &&
     params.name === undefined &&
     params.workspace === undefined &&
+    params.description === undefined &&
+    params.thinkingDefault === undefined &&
     params.identity === undefined
   );
 }
@@ -148,6 +150,8 @@ export async function updateAgentConfigEntry(
             ...(params.name ? { name: params.name } : {}),
             ...(params.workspace ? { workspace: params.workspace } : {}),
             ...(!params.agentRuntime && params.model !== undefined ? { model: params.model } : {}),
+            ...(params.description !== undefined ? { description: params.description } : {}),
+            ...(params.thinkingDefault ? { thinkingDefault: params.thinkingDefault } : {}),
             ...(params.identity ? { identity: params.identity } : {}),
           })
         : next;

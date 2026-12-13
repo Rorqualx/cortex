@@ -6,13 +6,9 @@
   },
   "enabledByDefault": true,
   "providerCatalogEntry": "./provider-discovery.ts",
-  "providers": ["deepseek"],
-  "providerNames": {
-    "deepseek": "DeepSeek"
-  },
+  "providers": ["deepseek", "deepseek-anthropic"],
   "contracts": {
-    "usageProviders": ["deepseek"],
-    "webSearchProviders": ["deepseek"]
+    "usageProviders": ["deepseek"]
   },
   "providerEndpoints": [
     {
@@ -24,36 +20,40 @@
     "providers": {
       "deepseek": {
         "family": "deepseek"
+      },
+      "deepseek-anthropic": {
+        "family": "deepseek"
       }
     }
   },
   "modelCatalog": {
     "modelsDev": {
-      "deepseek": "deepseek"
+      "deepseek": "deepseek",
+      "deepseek-anthropic": "deepseek"
     },
     "providers": {
       "deepseek": {
         "baseUrl": "https://api.deepseek.com",
         "api": "openai-completions",
         "defaultModel": "deepseek-v4-pro",
-        "family": "deepseek",
         "models": [
           {
             "id": "deepseek-v4-flash",
-            "name": "DeepSeek V4.1 Flash (Legacy Alias)",
+            "name": "DeepSeek V4 Flash",
+            "status": "deprecated",
+            "statusReason": "Consolidated into deepseek-flash by DeepSeek's 2026-09 alias rename.",
+            "replacedBy": "deepseek-flash",
             "reasoning": true,
-            "thinkingLevelMap": { "xhigh": "high", "max": "max" },
-            "input": ["text", "image"],
+            "input": ["text"],
             "contextWindow": 1000000,
             "maxTokens": 384000,
             "cost": {
-              "input": 0.3,
-              "output": 1.2,
-              "cacheRead": 0.006,
+              "input": 0.14,
+              "output": 0.28,
+              "cacheRead": 0.0028,
               "cacheWrite": 0
             },
             "compat": {
-              "requiresReasoningContentOnAssistantMessages": true,
               "supportsUsageInStreaming": true,
               "supportsReasoningEffort": true,
               "maxTokensField": "max_tokens",
@@ -64,53 +64,49 @@
             "id": "deepseek-v4-pro",
             "name": "DeepSeek V4 Pro",
             "reasoning": true,
-            "thinkingLevelMap": { "xhigh": "high", "max": "max" },
             "input": ["text"],
             "contextWindow": 1000000,
             "maxTokens": 384000,
             "cost": {
-              "input": 1.32,
-              "output": 3.96,
-              "cacheRead": 0.044,
+              "input": 0.435,
+              "output": 0.87,
+              "cacheRead": 0.003625,
               "cacheWrite": 0
             },
             "compat": {
-              "requiresReasoningContentOnAssistantMessages": true,
               "supportsUsageInStreaming": true,
               "supportsReasoningEffort": true,
               "maxTokensField": "max_tokens",
-              "codeMode": "preferred",
-              "defaultThinkingLevel": "high"
+              "codeMode": "preferred"
             }
           },
           {
             "id": "deepseek-v4-flash-vision-exp",
-            "name": "DeepSeek V4.1 Flash (Legacy Vision Alias)",
+            "name": "DeepSeek V4 Flash Vision (Experimental)",
+            "status": "deprecated",
+            "statusReason": "Retired by the deepseek-flash consolidation; V4.1 Flash accepts image input, so doctor --fix repointing preserves modality.",
+            "replacedBy": "deepseek-flash",
             "reasoning": true,
-            "thinkingLevelMap": { "xhigh": "high", "max": "max" },
             "input": ["text", "image"],
             "contextWindow": 1000000,
             "maxTokens": 384000,
             "cost": {
-              "input": 0.3,
-              "output": 1.2,
-              "cacheRead": 0.006,
+              "input": 0.44,
+              "output": 1.32,
+              "cacheRead": 0.014,
               "cacheWrite": 0
             },
             "compat": {
-              "requiresReasoningContentOnAssistantMessages": true,
               "supportsUsageInStreaming": true,
               "supportsReasoningEffort": true,
               "maxTokensField": "max_tokens",
-              "codeMode": "preferred",
-              "defaultThinkingLevel": "high"
+              "codeMode": "preferred"
             }
           },
           {
             "id": "deepseek-flash",
             "name": "DeepSeek V4.1 Flash",
             "reasoning": true,
-            "thinkingLevelMap": { "xhigh": "high", "max": "max" },
             "input": ["text", "image"],
             "contextWindow": 1000000,
             "maxTokens": 384000,
@@ -121,25 +117,89 @@
               "cacheWrite": 0
             },
             "compat": {
-              "requiresReasoningContentOnAssistantMessages": true,
               "supportsUsageInStreaming": true,
               "supportsReasoningEffort": true,
               "maxTokensField": "max_tokens",
-              "codeMode": "preferred",
-              "defaultThinkingLevel": "high"
+              "codeMode": "preferred"
+            }
+          }
+        ]
+      },
+      "deepseek-anthropic": {
+        "baseUrl": "https://api.deepseek.com/anthropic",
+        "api": "anthropic-messages",
+        "defaultModel": "deepseek-flash",
+        "models": [
+          {
+            "id": "deepseek-flash",
+            "name": "DeepSeek V4.1 Flash",
+            "reasoning": true,
+            "input": ["text", "image"],
+            "contextWindow": 1000000,
+            "maxTokens": 384000,
+            "cost": {
+              "input": 0.3,
+              "output": 1.2,
+              "cacheRead": 0.006,
+              "cacheWrite": 0
+            },
+            "compat": {
+              "codeMode": "preferred"
+            }
+          },
+          {
+            "id": "deepseek-v4-pro",
+            "name": "DeepSeek V4 Pro",
+            "reasoning": true,
+            "input": ["text"],
+            "contextWindow": 1000000,
+            "maxTokens": 384000,
+            "cost": {
+              "input": 0.435,
+              "output": 0.87,
+              "cacheRead": 0.003625,
+              "cacheWrite": 0
+            },
+            "compat": {
+              "codeMode": "preferred"
+            }
+          },
+          {
+            "id": "deepseek-v4-flash-vision-exp",
+            "name": "DeepSeek V4 Flash Vision (Experimental)",
+            "status": "deprecated",
+            "statusReason": "Retired by the deepseek-flash consolidation; V4.1 Flash accepts image input, so doctor --fix repointing preserves modality.",
+            "replacedBy": "deepseek-flash",
+            "reasoning": true,
+            "input": ["text", "image"],
+            "contextWindow": 1000000,
+            "maxTokens": 384000,
+            "cost": {
+              "input": 0.44,
+              "output": 1.32,
+              "cacheRead": 0.014,
+              "cacheWrite": 0
+            },
+            "compat": {
+              "codeMode": "preferred"
             }
           }
         ]
       }
     },
     "discovery": {
-      "deepseek": "refreshable"
+      "deepseek": "refreshable",
+      "deepseek-anthropic": "refreshable"
     }
   },
   "setup": {
     "providers": [
       {
         "id": "deepseek",
+        "envVars": ["DEEPSEEK_API_KEY"]
+      },
+      {
+        "id": "deepseek-anthropic",
         "envVars": ["DEEPSEEK_API_KEY"]
       }
     ]
@@ -163,31 +223,6 @@
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "properties": {
-      "webSearch": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "apiKey": {
-            "type": ["string", "object"]
-          }
-        }
-      }
-    }
-  },
-  "uiHints": {
-    "webSearch.apiKey": {
-      "label": "DeepSeek Search API Key",
-      "help": "DeepSeek API key. Falls back to DEEPSEEK_API_KEY, then to models.providers.deepseek.apiKey while that provider and its models use https://api.deepseek.com.",
-      "sensitive": true
-    }
-  },
-  "configGroups": [
-    {
-      "id": "web-search",
-      "title": "Web search",
-      "order": 10,
-      "properties": ["webSearch"]
-    }
-  ]
+    "properties": {}
+  }
 }

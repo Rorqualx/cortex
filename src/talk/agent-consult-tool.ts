@@ -71,6 +71,10 @@ const SAFE_READ_ONLY_TOOLS = [
   "x_search",
   "memory_search",
   "memory_get",
+  "memory_insights",
+  "memory_forgetting",
+  "memory_grep",
+  "memory_reports",
 ] as const;
 
 export function isRealtimeVoiceAgentConsultToolPolicy(

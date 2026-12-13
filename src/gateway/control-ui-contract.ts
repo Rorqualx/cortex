@@ -162,3 +162,9 @@ export type ControlUiSessionPullRequestSnapshot = ControlUiSessionPullRequests &
 export type ControlUiSessionPullRequestsChanged = {
   sessions: Record<string, ControlUiSessionPullRequestSnapshot>;
 };
+
+// `ControlUiBootstrapConfig` (plus `ControlUiEmbedSandboxMode` and
+// `ControlUiPluginFrameGrantAck`) is the canonical browser bootstrap contract in
+// control-ui-bootstrap-contract.ts and reaches gateway callers through the
+// `export *` barrel above; fork-only fields (timeFormat, chatMessageMaxWidth)
+// live on that single definition.

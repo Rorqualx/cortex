@@ -21,6 +21,7 @@ import {
   type SessionWorkerPlacementContext,
 } from "../worker-environments/session-placement-lifecycle.js";
 import type { GatewayRequestContext, RespondFn } from "./types.js";
+export { resolveSessionWorkerPlacementMutationError } from "../worker-environments/session-placement-lifecycle.js";
 
 export { sessionLog } from "../session-log.js";
 

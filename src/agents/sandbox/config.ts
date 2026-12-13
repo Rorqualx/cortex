@@ -1,6 +1,10 @@
+/**
+ * Sandbox configuration resolver.
+ *
+ * Merges global and agent settings into normalized Docker, SSH, browser, prune, scope, and tool-policy config.
+ */
 import { resolveTimerTimeoutMs } from "@openclaw/normalization-core/number-coercion";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
-import type { AgentSandboxConfig } from "../../config/types.agents-shared.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import type { SandboxSshSettings } from "../../config/types.sandbox.js";
 import { normalizeSecretInputString } from "../../config/types.secrets.js";
@@ -22,14 +26,14 @@ import {
   DEFAULT_SANDBOX_WORKSPACE_ROOT,
 } from "./constants.js";
 import { resolveSandboxToolPolicyForAgent } from "./tool-policy.js";
-import {
-  SANDBOX_DEFAULT_TOOL_ALLOW,
-  type SandboxBrowserConfig,
-  type SandboxConfig,
-  type SandboxDockerConfig,
-  type SandboxPruneConfig,
-  type SandboxScope,
-  type SandboxSshConfig,
+import type {
+  SandboxBrowserConfig,
+  SandboxConfig,
+  SandboxDockerConfig,
+  SandboxOsSandboxConfig,
+  SandboxPruneConfig,
+  SandboxScope,
+  SandboxSshConfig,
 } from "./types.js";
 
 export const DANGEROUS_SANDBOX_DOCKER_BOOLEAN_KEYS = [
@@ -48,7 +52,7 @@ function resolveDangerousSandboxDockerBooleans(
   agentDocker?: Partial<SandboxDockerConfig>,
   globalDocker?: Partial<SandboxDockerConfig>,
 ): DangerousSandboxDockerBooleans {
-  const resolved: DangerousSandboxDockerBooleans = {};
+  const resolved = {} as DangerousSandboxDockerBooleans;
   for (const key of DANGEROUS_SANDBOX_DOCKER_BOOLEAN_KEYS) {
     resolved[key] = agentDocker?.[key] ?? globalDocker?.[key];
   }
@@ -68,30 +72,28 @@ export function resolveSandboxBrowserDockerCreateConfig(params: {
     // pass it separately as the final `docker create` argument.
     image: params.browser.image,
   };
-  return params.browser.binds !== undefined
-    ? {
-        ...base,
-        binds: params.browser.binds,
-        agentBindSource: base.agentBindSource && { ...base.agentBindSource, startIndex: undefined },
-      }
-    : base;
+  return params.browser.binds !== undefined ? { ...base, binds: params.browser.binds } : base;
 }
 
 export { resolveSandboxScope } from "./config-contract.js";
 
-function resolveSandboxDockerConfig(
-  scope: SandboxScope,
-  globalDocker?: Partial<SandboxDockerConfig>,
-  agentDocker?: Partial<SandboxDockerConfig>,
-  agentId?: string,
-): SandboxDockerConfig {
+function resolveSandboxDockerConfig(params: {
+  scope: SandboxScope;
+  globalDocker?: Partial<SandboxDockerConfig>;
+  agentDocker?: Partial<SandboxDockerConfig>;
+}): SandboxDockerConfig {
+  const agentDocker = params.scope === "shared" ? undefined : params.agentDocker;
+  const globalDocker = params.globalDocker;
+
   const env = resolveSandboxDockerEnv({
-    scope,
+    scope: params.scope,
     globalEnv: globalDocker?.env,
     agentEnv: agentDocker?.env,
   });
 
-  const ulimits = { core: "0", ...globalDocker?.ulimits, ...agentDocker?.ulimits };
+  const ulimits = agentDocker?.ulimits
+    ? { ...globalDocker?.ulimits, ...agentDocker.ulimits }
+    : globalDocker?.ulimits;
 
   const binds = [...(globalDocker?.binds ?? []), ...(agentDocker?.binds ?? [])];
 
@@ -109,7 +111,7 @@ function resolveSandboxDockerConfig(
     capDrop: agentDocker?.capDrop ?? globalDocker?.capDrop ?? ["ALL"],
     env,
     setupCommand: agentDocker?.setupCommand ?? globalDocker?.setupCommand,
-    pidsLimit: agentDocker?.pidsLimit ?? globalDocker?.pidsLimit ?? 1024,
+    pidsLimit: agentDocker?.pidsLimit ?? globalDocker?.pidsLimit,
     memory: agentDocker?.memory ?? globalDocker?.memory,
     memorySwap: agentDocker?.memorySwap ?? globalDocker?.memorySwap,
     cpus: agentDocker?.cpus ?? globalDocker?.cpus,
@@ -120,23 +122,17 @@ function resolveSandboxDockerConfig(
     dns: agentDocker?.dns ?? globalDocker?.dns,
     extraHosts: agentDocker?.extraHosts ?? globalDocker?.extraHosts,
     binds: binds.length ? binds : undefined,
-    agentBindSource:
-      agentId && agentDocker
-        ? {
-            agentId,
-            startIndex: agentDocker.binds?.length ? (globalDocker?.binds?.length ?? 0) : undefined,
-            externalSourcesDisabled: agentDocker.dangerouslyAllowExternalBindSources === false,
-            reservedTargetsDisabled: agentDocker.dangerouslyAllowReservedContainerTargets === false,
-          }
-        : undefined,
     ...resolveDangerousSandboxDockerBooleans(agentDocker, globalDocker),
   };
 }
 
-function resolveSandboxBrowserConfig(
-  globalBrowser?: Partial<SandboxBrowserConfig>,
-  agentBrowser?: Partial<SandboxBrowserConfig>,
-): SandboxBrowserConfig {
+function resolveSandboxBrowserConfig(params: {
+  scope: SandboxScope;
+  globalBrowser?: Partial<SandboxBrowserConfig>;
+  agentBrowser?: Partial<SandboxBrowserConfig>;
+}): SandboxBrowserConfig {
+  const agentBrowser = params.scope === "shared" ? undefined : params.agentBrowser;
+  const globalBrowser = params.globalBrowser;
   const binds = [...(globalBrowser?.binds ?? []), ...(agentBrowser?.binds ?? [])];
   // Treat `binds: []` as an explicit override, so it can disable `docker.binds` for the browser container.
   const bindsConfigured = globalBrowser?.binds !== undefined || agentBrowser?.binds !== undefined;
@@ -165,10 +161,13 @@ function resolveSandboxBrowserConfig(
   };
 }
 
-function resolveSandboxPruneConfig(
-  globalPrune?: Partial<SandboxPruneConfig>,
-  agentPrune?: Partial<SandboxPruneConfig>,
-): SandboxPruneConfig {
+function resolveSandboxPruneConfig(params: {
+  scope: SandboxScope;
+  globalPrune?: Partial<SandboxPruneConfig>;
+  agentPrune?: Partial<SandboxPruneConfig>;
+}): SandboxPruneConfig {
+  const agentPrune = params.scope === "shared" ? undefined : params.agentPrune;
+  const globalPrune = params.globalPrune;
   return {
     idleHours: agentPrune?.idleHours ?? globalPrune?.idleHours ?? DEFAULT_SANDBOX_IDLE_HOURS,
     maxAgeDays: agentPrune?.maxAgeDays ?? globalPrune?.maxAgeDays ?? DEFAULT_SANDBOX_MAX_AGE_DAYS,
@@ -184,17 +183,22 @@ function normalizeRemoteRoot(value: string | undefined, fallback: string): strin
   return posix.replace(/\/+$/g, "") || "/";
 }
 
-function resolveSandboxSshConfig(
-  workspaceRoot: string,
-  globalSsh?: Partial<SandboxSshSettings>,
-  agentSsh?: Partial<SandboxSshSettings>,
-): SandboxSshConfig {
+function resolveSandboxSshConfig(params: {
+  scope: SandboxScope;
+  globalSsh?: Partial<SandboxSshSettings>;
+  agentSsh?: Partial<SandboxSshSettings>;
+}): SandboxSshConfig {
+  const agentSsh = params.scope === "shared" ? undefined : params.agentSsh;
+  const globalSsh = params.globalSsh;
   return {
     target: normalizeOptionalString(agentSsh?.target ?? globalSsh?.target),
     command:
       normalizeOptionalString(agentSsh?.command ?? globalSsh?.command) ??
       DEFAULT_SANDBOX_SSH_COMMAND,
-    workspaceRoot,
+    workspaceRoot: normalizeRemoteRoot(
+      agentSsh?.workspaceRoot ?? globalSsh?.workspaceRoot,
+      DEFAULT_SANDBOX_SSH_WORKSPACE_ROOT,
+    ),
     strictHostKeyChecking:
       agentSsh?.strictHostKeyChecking ?? globalSsh?.strictHostKeyChecking ?? true,
     updateHostKeys: agentSsh?.updateHostKeys ?? globalSsh?.updateHostKeys ?? true,
@@ -213,38 +217,21 @@ function resolveSandboxSshConfig(
   };
 }
 
-/** Snapshot resolved policy without losing its in-process default-allow provenance. */
-export function captureSandboxConfig(config: SandboxConfig): SandboxConfig {
-  const captured = structuredClone(config);
-  const defaultAllow = config.tools[SANDBOX_DEFAULT_TOOL_ALLOW];
-  if (defaultAllow) {
-    captured.tools[SANDBOX_DEFAULT_TOOL_ALLOW] =
-      defaultAllow === config.tools.allow ? captured.tools.allow : [...defaultAllow];
-  }
-  return captured;
-}
-
-/** Classification needs policy facts, not materialized container settings. */
-export function resolveSandboxRuntimeSettings(
-  globalSandbox?: AgentSandboxConfig,
-  agentSandbox?: AgentSandboxConfig,
-) {
-  const scope = resolveSandboxScope({ scope: agentSandbox?.scope ?? globalSandbox?.scope });
-  const scopedAgentSandbox = scope === "shared" ? undefined : agentSandbox;
+export function resolveSandboxOsSandboxConfig(params: {
+  globalOsSandbox?: import("../../config/types.sandbox.js").OsSandboxSettings;
+  agentOsSandbox?: import("../../config/types.sandbox.js").OsSandboxSettings;
+}): SandboxOsSandboxConfig {
+  const g = params.globalOsSandbox;
+  const a = params.agentOsSandbox;
   return {
-    scope,
-    mode: agentSandbox?.mode ?? globalSandbox?.mode ?? "off",
-    workspaceAccess: agentSandbox?.workspaceAccess ?? globalSandbox?.workspaceAccess ?? "none",
-    // Preserve the classification boundary's rejection of invalid SSH roots.
-    sshWorkspaceRoot: normalizeRemoteRoot(
-      scopedAgentSandbox?.ssh?.workspaceRoot ?? globalSandbox?.ssh?.workspaceRoot,
-      DEFAULT_SANDBOX_SSH_WORKSPACE_ROOT,
-    ),
+    enabled: a?.enabled ?? g?.enabled ?? false,
+    extraWritableRoots: [...(g?.extraWritableRoots ?? []), ...(a?.extraWritableRoots ?? [])],
+    extraProtectedMetadata: [
+      ...(g?.extraProtectedMetadata ?? []),
+      ...(a?.extraProtectedMetadata ?? []),
+    ],
+    network: a?.network ?? g?.network ?? "allow-loopback",
   };
-}
-
-export function isLocalSandboxWorkspaceBackend(backend: SandboxConfig["backend"]): boolean {
-  return backend === "docker" || backend === "podman";
 }
 
 export function resolveSandboxConfigForAgent(
@@ -255,32 +242,51 @@ export function resolveSandboxConfigForAgent(
 
   const agentConfig = cfg && agentId ? resolveAgentConfig(cfg, agentId) : undefined;
   const agentSandbox = agentConfig?.sandbox;
-  const runtime = resolveSandboxRuntimeSettings(agent, agentSandbox);
-  const scope = runtime.scope;
+  const scope = resolveSandboxScope({
+    scope: agentSandbox?.scope ?? agent?.scope,
+  });
 
   const { sources: _toolPolicySources, ...toolPolicy } = resolveSandboxToolPolicyForAgent(
     cfg,
     agentId,
   );
-  const scopedAgentSandbox = scope === "shared" ? undefined : agentSandbox;
+  const scopedAgentDocker = scope === "shared" ? undefined : agentSandbox?.docker;
 
   return {
-    mode: runtime.mode,
+    mode: agentSandbox?.mode ?? agent?.mode ?? "off",
     backend: agentSandbox?.backend?.trim() || agent?.backend?.trim() || "docker",
-    dangerous_network_mode:
-      scopedAgentSandbox?.dangerous_network_mode ?? agent?.dangerous_network_mode,
     scope,
-    workspaceAccess: runtime.workspaceAccess,
+    workspaceAccess: agentSandbox?.workspaceAccess ?? agent?.workspaceAccess ?? "none",
     workspaceRoot:
       agentSandbox?.workspaceRoot ?? agent?.workspaceRoot ?? DEFAULT_SANDBOX_WORKSPACE_ROOT,
     dockerTmpfsSource:
-      scopedAgentSandbox?.docker?.tmpfs === undefined && agent?.docker?.tmpfs === undefined
+      scopedAgentDocker?.tmpfs === undefined && agent?.docker?.tmpfs === undefined
         ? "default"
         : "configured",
-    docker: resolveSandboxDockerConfig(scope, agent?.docker, scopedAgentSandbox?.docker, agentId),
-    ssh: resolveSandboxSshConfig(runtime.sshWorkspaceRoot, agent?.ssh, scopedAgentSandbox?.ssh),
-    browser: resolveSandboxBrowserConfig(agent?.browser, scopedAgentSandbox?.browser),
+    docker: resolveSandboxDockerConfig({
+      scope,
+      globalDocker: agent?.docker,
+      agentDocker: scopedAgentDocker,
+    }),
+    ssh: resolveSandboxSshConfig({
+      scope,
+      globalSsh: agent?.ssh,
+      agentSsh: agentSandbox?.ssh,
+    }),
+    browser: resolveSandboxBrowserConfig({
+      scope,
+      globalBrowser: agent?.browser,
+      agentBrowser: agentSandbox?.browser,
+    }),
     tools: toolPolicy,
-    prune: resolveSandboxPruneConfig(agent?.prune, scopedAgentSandbox?.prune),
+    prune: resolveSandboxPruneConfig({
+      scope,
+      globalPrune: agent?.prune,
+      agentPrune: agentSandbox?.prune,
+    }),
+    osSandbox: resolveSandboxOsSandboxConfig({
+      globalOsSandbox: agent?.osSandbox,
+      agentOsSandbox: agentSandbox?.osSandbox,
+    }),
   };
 }

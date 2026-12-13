@@ -612,6 +612,15 @@ export async function prepareEmbeddedAttemptSessionManager(
     onUserMessageBlocked: () => {
       attempt.userTurnTranscriptRecorder?.markBlocked();
     },
+    // Producer for onAssistantMessagePersisted: the session-lock removal dropped the
+    // fork's onMessagePersisted wire, orphaning the steered-follow-up reply gate.
+    // Forward persisted assistant messages so a follow-up steered into an active run
+    // is classified and broadcast out-of-band (see chat-send-agent-dispatch).
+    onMessagePersisted: (message) => {
+      if (message.role === "assistant") {
+        void attempt.onAssistantMessagePersisted?.(message);
+      }
+    },
   });
   attempt.promptCacheKey = resolveSessionBoundaryPromptCacheKey({
     api: attempt.model.api,

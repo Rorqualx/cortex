@@ -1,3 +1,6 @@
+/**
+ * Loads bundled, manifest, and discovered model catalog entries.
+ */
 import { resolveClaudeFable5ModelIdentity } from "@openclaw/llm-core";
 import { buildModelCatalogMergeKey } from "@openclaw/model-catalog-core/model-catalog-refs";
 import { normalizeProviderId } from "@openclaw/model-catalog-core/provider-id";
@@ -5,27 +8,33 @@ import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { isDiagnosticFlagEnabled } from "../infra/diagnostic-flags.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { planEffectiveModelCatalogRows } from "../model-catalog/index.js";
-import { getActiveRemoteModelCatalog } from "../model-catalog/remote-overlay.js";
 import { getCurrentPluginMetadataSnapshot } from "../plugins/current-plugin-metadata-snapshot.js";
 import { resolvePluginMetadataSnapshot } from "../plugins/plugin-metadata-snapshot.js";
 import type { PluginMetadataSnapshot } from "../plugins/plugin-metadata-snapshot.types.js";
 import { isProviderCatalogSourceAllowed } from "../plugins/provider-config-owner.js";
-import { prepareProviderModelPolicySurfaces } from "../plugins/provider-model-routes.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
-import { createLazyPromise } from "../shared/lazy-promise.js";
+import { createLazyImportLoader, createLazyPromise } from "../shared/lazy-promise.js";
 import { modelCatalogRowToEntry } from "./model-catalog-entry.js";
+import { modelSupportsInput as modelCatalogEntrySupportsInput } from "./model-catalog-lookup.js";
 import { resolveEligibleManifestCatalogPlugins } from "./model-catalog-manifest.js";
 import { overlayCatalogMetadata } from "./model-catalog-metadata.js";
 import { assignProviderModelOrder, compareModelCatalogEntries } from "./model-catalog-order.js";
 import { createPreparedModelCatalogProviderNormalizer } from "./model-catalog-provider-normalizer.js";
 import type { ModelCatalogEntry, ModelCatalogSnapshot } from "./model-catalog.types.js";
 import { normalizeCatalogRouteBaseUrl } from "./model-compat-catalog.js";
-import { createConfiguredProviderCatalogModelIdNormalizer } from "./model-selection-normalize.js";
+import { createConfiguredProviderCatalogModelIdNormalizer } from "./model-ref-shared.js";
 import { buildConfiguredModelCatalog } from "./model-selection-shared.js";
 import { createModelCatalogIdentityKeyResolver } from "./openai-model-routes.js";
 import type { AuthStorageData } from "./sessions/index.js";
 
 const log = createSubsystemLogger("model-catalog");
+
+export type { ModelCatalogEntry, ModelCatalogSnapshot } from "./model-catalog.types.js";
+export {
+  findModelCatalogEntry,
+  findModelInCatalog,
+  modelSupportsInput,
+} from "./model-catalog-lookup.js";
 
 export type BuildPreparedModelCatalogParams = {
   agentDir: string;
@@ -41,24 +50,24 @@ export type BuildPreparedModelCatalogParams = {
   env?: NodeJS.ProcessEnv;
 };
 
+let hasLoggedModelCatalogError = false;
 type ManifestModelCatalogCacheEntry = {
   snapshot: PluginMetadataSnapshot;
-  rowsBySource: WeakMap<object, ModelCatalogEntry[]>;
+  rows: ModelCatalogEntry[];
 };
 let manifestModelCatalogCache = new WeakMap<OpenClawConfig, ManifestModelCatalogCacheEntry>();
+// Fork: live-discovery overlay (auto-populate discovered models, hide deprecated).
+const discoveredCatalogLoader = createLazyImportLoader(
+  () => import("../model-catalog/discovered-catalog.runtime.js"),
+);
 const loadModelSuppression = createLazyPromise(() => import("./model-suppression.js"));
 const loadProviderApiKeyResolver = createLazyPromise(
   () => import("./models-config.providers.secrets.js"),
 );
 
-function resetModelCatalogBuilderCacheForTest() {
+export function resetModelCatalogBuilderCacheForTest() {
   manifestModelCatalogCache = new WeakMap();
-}
-
-if (process.env.VITEST || process.env.NODE_ENV === "test") {
-  Reflect.set(globalThis, Symbol.for("openclaw.modelCatalogTestApi"), {
-    resetModelCatalogBuilderCacheForTest,
-  });
+  hasLoggedModelCatalogError = false;
 }
 
 function normalizeCatalogEntryContract(entry: ModelCatalogEntry): ModelCatalogEntry {
@@ -78,40 +87,17 @@ function mergeCatalogEntries(
     catalogRoutes?: ModelCatalogRouteVariantCollector;
     routeVariantIndex?: Map<string, number>;
     preserveBaseCompat?: boolean;
-    matchSupplementalRoutes?: boolean;
   },
 ): void {
   const identityKeyOf = createModelCatalogIdentityKeyResolver();
   const keyOf = options?.routeVariantIndex
     ? (entry: ModelCatalogEntry) => catalogRouteVariantKey(entry, identityKeyOf(entry))
     : identityKeyOf;
-  const indexByKey = options?.routeVariantIndex ?? new Map<string, number>();
-  let earlierRoutes: Map<string, number> | undefined;
-  if (!options?.routeVariantIndex) {
-    for (const [index, model] of models.entries()) {
-      const key = keyOf(model);
-      const previous = options?.matchSupplementalRoutes ? indexByKey.get(key) : undefined;
-      if (previous !== undefined) {
-        const earlier = models.at(previous);
-        if (earlier) {
-          earlierRoutes ??= new Map();
-          earlierRoutes.set(catalogRouteVariantKey(earlier, key), previous);
-        }
-      }
-      indexByKey.set(key, index);
-    }
-  }
+  const indexByKey =
+    options?.routeVariantIndex ?? new Map(models.map((entry, index) => [keyOf(entry), index]));
   for (const entry of entries) {
     const key = keyOf(entry);
-    let existingIndex = indexByKey.get(key);
-    if (earlierRoutes && entry.api && entry.baseUrl && existingIndex !== undefined) {
-      const route = catalogRouteVariantKey(entry, key);
-      const earlier = earlierRoutes.get(route);
-      const last = models.at(existingIndex);
-      if (earlier !== undefined && last && catalogRouteVariantKey(last, key) !== route) {
-        existingIndex = earlier;
-      }
-    }
+    const existingIndex = indexByKey.get(key);
     if (existingIndex === undefined) {
       models.push(entry);
       indexByKey.set(key, models.length - 1);
@@ -119,6 +105,8 @@ function mergeCatalogEntries(
     }
     const existing = models.at(existingIndex);
     if (existing) {
+      // Logical rows can represent a sibling route; capabilities must come
+      // from the exact catalog variant selected by config, not that sibling.
       const routes = options?.catalogRoutes;
       const routeIndex = options?.preserveBaseCompat
         ? routes?.indexByKey.get(catalogRouteVariantKey(entry, key))
@@ -145,9 +133,21 @@ function createModelCatalogSnapshot(
   routeVariants: ModelCatalogRouteVariantCollector,
   providerOutcomes?: ModelCatalogSnapshot["providerOutcomes"],
 ): ModelCatalogSnapshot {
+  return {
+    entries: sortModelCatalogEntries(applyReadyCatalogModelOrder(entries, providerOutcomes)),
+    routeVariants: sortModelCatalogEntries(
+      applyReadyCatalogModelOrder(routeVariants.entries, providerOutcomes),
+    ),
+  };
+}
+
+function applyReadyCatalogModelOrder(
+  entries: ModelCatalogEntry[],
+  outcomes?: ModelCatalogSnapshot["providerOutcomes"],
+): ModelCatalogEntry[] {
   const keyOf = createModelCatalogIdentityKeyResolver();
   const orders = new Map<string, Map<string, number>>();
-  for (const outcome of providerOutcomes ?? []) {
+  for (const outcome of outcomes ?? []) {
     if (outcome.status !== "ready" || !outcome.modelOrder?.length) {
       continue;
     }
@@ -161,7 +161,10 @@ function createModelCatalogSnapshot(
     }
     orders.set(provider, order);
   }
-  const rankEntry = (entry: ModelCatalogEntry): ModelCatalogEntry => {
+  if (orders.size === 0) {
+    return entries;
+  }
+  return entries.map((entry) => {
     const order = orders.get(normalizeProviderId(entry.provider));
     if (!order) {
       return entry;
@@ -172,15 +175,13 @@ function createModelCatalogSnapshot(
       providerOrder:
         rank ?? (entry.providerOrder === undefined ? undefined : order.size + entry.providerOrder),
     };
-  };
-  const sortRows = (rows: ModelCatalogEntry[]) =>
-    sortModelCatalogEntries(orders.size === 0 ? rows : rows.map(rankEntry));
-  return { entries: sortRows(entries), routeVariants: sortRows(routeVariants.entries) };
+  });
 }
 
 export function loadManifestModelCatalog(params: {
   config: OpenClawConfig;
   workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
   fallbackToMetadataScan?: boolean;
   metadataSnapshot?: PluginMetadataSnapshot;
 }): ModelCatalogEntry[] {
@@ -192,18 +193,20 @@ export function loadManifestModelCatalog(params: {
     (params.fallbackToMetadataScan === false
       ? getCurrentPluginMetadataSnapshot({
           config: params.config,
+          env: params.env,
           ...(params.workspaceDir !== undefined ? { workspaceDir: params.workspaceDir } : {}),
           ...(params.workspaceDir === undefined ? { allowWorkspaceScopedSnapshot: true } : {}),
         })
       : resolvePluginMetadataSnapshot({
           config: params.config,
           ...(params.workspaceDir !== undefined ? { workspaceDir: params.workspaceDir } : {}),
-          env: process.env,
+          env: params.env ?? process.env,
           allowWorkspaceScopedCurrent: params.workspaceDir === undefined,
         }));
   return resolvedSnapshot ? loadManifestModelCatalogRows(params.config, resolvedSnapshot) : [];
 }
 
+/** Overlays configured capabilities on a copy of the captured catalog. */
 export function overlayConfiguredModelCatalog(params: {
   catalog: readonly ModelCatalogEntry[];
   config: OpenClawConfig;
@@ -227,14 +230,13 @@ function loadManifestModelCatalogRows(
   snapshot: PluginMetadataSnapshot,
   preparedPlan?: ReturnType<typeof planEffectiveModelCatalogRows>,
 ): ModelCatalogEntry[] {
+  // Prepared builds also enter here directly; replace must precede cached-row publication.
   if (config.models?.mode === "replace") {
     return [];
   }
-  const source = getActiveRemoteModelCatalog(config) ?? snapshot;
   const cached = manifestModelCatalogCache.get(config);
-  const cachedRows = cached?.snapshot === snapshot ? cached.rowsBySource.get(source) : undefined;
-  if (cachedRows) {
-    return cachedRows;
+  if (cached?.snapshot === snapshot) {
+    return cached.rows;
   }
   const plugins = resolveEligibleManifestCatalogPlugins(snapshot, config);
   const plan =
@@ -264,12 +266,25 @@ function loadManifestModelCatalogRows(
     }
     return entry;
   });
-  manifestModelCatalogCache.set(config, { snapshot, rowsBySource: new WeakMap([[source, rows]]) });
+  manifestModelCatalogCache.set(config, { snapshot, rows });
   return rows;
 }
 
 function sortModelCatalogEntries(entries: ModelCatalogEntry[]): ModelCatalogEntry[] {
   return entries.map(normalizeCatalogEntryContract).toSorted(compareModelCatalogEntries);
+}
+
+/** Builds the catalog once for a lifecycle generation. No request-time discovery or cache IO. */
+// Fork: overlay the live-discovery snapshot (auto-populate new models, hide
+// deprecated) onto an assembled catalog. Best-effort: a state-DB issue leaves
+// the catalog as-is.
+async function applyDiscoveredOverlay(models: ModelCatalogEntry[]): Promise<ModelCatalogEntry[]> {
+  try {
+    const { applyDiscoveredCatalogFromState } = await discoveredCatalogLoader.load();
+    return applyDiscoveredCatalogFromState(models);
+  } catch {
+    return models;
+  }
 }
 
 export async function buildPreparedModelCatalogSnapshot(
@@ -288,226 +303,252 @@ export async function buildPreparedModelCatalogSnapshot(
     const suffix = extra ? ` ${extra}` : "";
     log.info(`model-catalog stage=${stage} elapsedMs=${Date.now() - startMs}${suffix}`);
   };
-  const workspaceDir = params.workspaceDir;
-  const manifestMetadataSnapshot = params.metadataSnapshot;
-  const normalizeModelId = createConfiguredProviderCatalogModelIdNormalizer({
-    manifestPlugins: manifestMetadataSnapshot,
-  });
-  const normalizeProvider = createPreparedModelCatalogProviderNormalizer(
-    manifestMetadataSnapshot,
-    cfg,
-    env,
-  );
-  const observedProviders = new Set(
-    params.providerOutcomes?.map((outcome) => normalizeProvider(outcome.provider)),
-  );
-  const { buildShouldSuppressBuiltInModelCore } = await loadModelSuppression();
-  await prepareProviderModelPolicySurfaces();
-  logStage("catalog-deps-ready");
-  const entries = params.models;
-  const manifestPlan = planEffectiveModelCatalogRows({
-    registry: {
-      plugins: resolveEligibleManifestCatalogPlugins(manifestMetadataSnapshot, cfg),
-    },
-    config: cfg,
-  });
-  const declaredManifestModels = loadManifestModelCatalogRows(
-    cfg,
-    manifestMetadataSnapshot,
-    manifestPlan,
-  );
-  logStage("registry-read", `entries=${entries.length}`);
-
-  const shouldSuppressBuiltInModel = buildShouldSuppressBuiltInModelCore({
-    config: cfg,
-    metadataSnapshot: manifestMetadataSnapshot,
-  });
-  logStage("suppress-resolver-ready");
-
-  for (const entry of entries) {
-    const id = entry.id.trim();
-    if (!id) {
-      continue;
-    }
-    const rawProvider = entry.provider.trim();
-    if (!rawProvider) {
-      continue;
-    }
-    const provider = normalizeProvider(rawProvider);
-    const baseUrl = entry.baseUrl?.trim();
-    if (shouldSuppressBuiltInModel({ provider, id, baseUrl })) {
-      continue;
-    }
-    const model = modelCatalogRowToEntry({
-      ...entry,
-      id,
-      name: entry.name.trim() || id,
-      provider,
-      baseUrl,
+  try {
+    const workspaceDir = params.workspaceDir;
+    const manifestMetadataSnapshot = params.metadataSnapshot;
+    const normalizeModelId = createConfiguredProviderCatalogModelIdNormalizer({
+      manifestPlugins: manifestMetadataSnapshot,
     });
-    models.push(model);
-  }
-  const orderedRegistryModels = assignProviderModelOrder(models, declaredManifestModels, {
-    appendUnknown: false,
-  });
-  models.splice(0, models.length, ...orderedRegistryModels);
-  mergeCatalogEntries(routeVariants.entries, orderedRegistryModels, {
-    routeVariantIndex: routeVariants.indexByKey,
-  });
-  const dynamicManifestKeys = new Set(
-    manifestPlan.entries.flatMap((entry) =>
-      entry.discovery === "runtime" || entry.discovery === "refreshable"
-        ? entry.rows.map((row) => buildModelCatalogMergeKey(row.provider, row.id))
-        : [],
-    ),
-  );
-  const runtimeDiscoveryProviders = new Set([
-    ...observedProviders,
-    ...manifestPlan.entries.flatMap((entry) =>
-      entry.discovery === "runtime" || entry.discovery === "refreshable"
-        ? [normalizeProviderId(entry.provider)]
-        : [],
-    ),
-  ]);
-  // already carries their catalog details (readGeneratedPluginModelCatalogProviders).
-  const manifestKeyOf = createModelCatalogIdentityKeyResolver();
-  const discoveredKeys = new Set(models.map(manifestKeyOf));
-  const discoveredByRoute = new Map(
-    orderedRegistryModels.map((entry) => [
-      catalogRouteVariantKey(entry, manifestKeyOf(entry)),
-      entry,
-    ]),
-  );
-  const manifestModels = declaredManifestModels.filter(
-    (entry) =>
-      (params.includeProviderPluginAugmentation === false ||
-        !dynamicManifestKeys.has(buildModelCatalogMergeKey(entry.provider, entry.id))) &&
-      (!observedProviders.has(entry.provider) || discoveredKeys.has(manifestKeyOf(entry))),
-  );
-  const enrichedManifestModels = manifestModels.map((entry) => {
-    const discovered = discoveredByRoute.get(catalogRouteVariantKey(entry, manifestKeyOf(entry)));
-    return discovered?.inference
-      ? Object.assign({}, entry, { inference: discovered.inference })
-      : entry;
-  });
-  mergeCatalogEntries(routeVariants.entries, enrichedManifestModels, {
-    routeVariantIndex: routeVariants.indexByKey,
-  });
-  mergeCatalogEntries(models, enrichedManifestModels);
-  logStage("manifest-models-merged", `entries=${models.length}`);
-  const configuredCatalogParams = {
-    cfg,
-    catalog: orderedRegistryModels,
-    manifestPlugins: manifestMetadataSnapshot,
-  };
-  const configuredModels = buildConfiguredModelCatalog(configuredCatalogParams);
-  logStage("configured-models-prepared", `entries=${models.length}`);
+    const normalizeProvider = createPreparedModelCatalogProviderNormalizer(
+      manifestMetadataSnapshot,
+      cfg,
+      env,
+    );
+    const observedProviders = new Set(
+      params.providerOutcomes?.map((outcome) => normalizeProvider(outcome.provider)),
+    );
+    const { buildShouldSuppressBuiltInModelCore } = await loadModelSuppression();
+    logStage("catalog-deps-ready");
+    const entries = params.models;
+    const manifestPlan = planEffectiveModelCatalogRows({
+      registry: {
+        plugins: resolveEligibleManifestCatalogPlugins(manifestMetadataSnapshot, cfg),
+      },
+      config: cfg,
+    });
+    const declaredManifestModels = loadManifestModelCatalogRows(
+      cfg,
+      manifestMetadataSnapshot,
+      manifestPlan,
+    );
+    logStage("registry-read", `entries=${entries.length}`);
 
-  if (
-    cfg.models?.mode !== "replace" &&
-    !params.readOnly &&
-    params.includeProviderPluginAugmentation !== false
-  ) {
-    const augmentEntries = [...models];
+    const shouldSuppressBuiltInModel = buildShouldSuppressBuiltInModelCore({ config: cfg });
+    logStage("suppress-resolver-ready");
+
+    for (const entry of entries) {
+      // Registry IDs name executable models. Reinterpreting them as input
+      // aliases would move their capabilities onto another model.
+      const id = entry.id.trim();
+      if (!id) {
+        continue;
+      }
+      const rawProvider = entry.provider.trim();
+      if (!rawProvider) {
+        continue;
+      }
+      const provider = normalizeProvider(rawProvider);
+      const baseUrl = entry.baseUrl?.trim();
+      if (shouldSuppressBuiltInModel({ provider, id, baseUrl })) {
+        continue;
+      }
+      const model = modelCatalogRowToEntry({
+        ...entry,
+        id,
+        name: entry.name.trim() || id,
+        provider,
+        baseUrl,
+      });
+      models.push(model);
+    }
+    // Gateway startup may publish registry rows without runtime augmentation.
+    // Rank them here so both static startup and later live enrichment preserve
+    // provider-owned order instead of falling back to model-id sorting.
+    const orderedRegistryModels = assignProviderModelOrder(models, declaredManifestModels, {
+      appendUnknown: false,
+    });
+    models.splice(0, models.length, ...orderedRegistryModels);
+    mergeCatalogEntries(routeVariants.entries, orderedRegistryModels, {
+      routeVariantIndex: routeVariants.indexByKey,
+    });
+    const dynamicManifestKeys = new Set(
+      manifestPlan.entries.flatMap((entry) =>
+        entry.discovery === "runtime" || entry.discovery === "refreshable"
+          ? entry.rows.map((row) => buildModelCatalogMergeKey(row.provider, row.id))
+          : [],
+      ),
+    );
+    const runtimeDiscoveryProviders = new Set([
+      ...observedProviders,
+      ...manifestPlan.entries.flatMap((entry) =>
+        entry.discovery === "runtime" || entry.discovery === "refreshable"
+          ? [normalizeProviderId(entry.provider)]
+          : [],
+      ),
+    ]);
+    // Runtime declarations describe possible models, not account entitlement.
+    // Only live registry or refreshed rows may publish those provider models.
+    const manifestKeyOf = createModelCatalogIdentityKeyResolver();
+    const discoveredKeys = new Set(models.map(manifestKeyOf));
+    const manifestModels = declaredManifestModels.filter(
+      (entry) =>
+        (params.includeProviderPluginAugmentation === false ||
+          !dynamicManifestKeys.has(buildModelCatalogMergeKey(entry.provider, entry.id))) &&
+        (!observedProviders.has(entry.provider) || discoveredKeys.has(manifestKeyOf(entry))),
+    );
+    mergeCatalogEntries(routeVariants.entries, manifestModels, {
+      routeVariantIndex: routeVariants.indexByKey,
+    });
+    mergeCatalogEntries(models, manifestModels);
+    logStage("manifest-models-merged", `entries=${models.length}`);
+    const configuredCatalogParams = {
+      cfg,
+      catalog: orderedRegistryModels,
+      manifestPlugins: manifestMetadataSnapshot,
+    };
+    const configuredModels = buildConfiguredModelCatalog(configuredCatalogParams);
+    logStage("configured-models-prepared", `entries=${models.length}`);
+
+    if (
+      cfg.models?.mode !== "replace" &&
+      !params.readOnly &&
+      params.includeProviderPluginAugmentation !== false
+    ) {
+      const augmentEntries = [...models];
+      if (configuredModels.length > 0) {
+        mergeCatalogEntries(augmentEntries, configuredModels, {
+          catalogRoutes: routeVariants,
+          preserveBaseCompat: true,
+        });
+      }
+      const { createProviderApiKeyResolverFromPreparedCredentials } =
+        await loadProviderApiKeyResolver();
+      const resolveProviderApiKeyForProvider = createProviderApiKeyResolverFromPreparedCredentials(
+        env,
+        params.authCredentials,
+        cfg,
+        workspaceDir,
+      );
+      const resolveProviderApiKey = (providerId?: string) =>
+        providerId?.trim()
+          ? resolveProviderApiKeyForProvider(providerId)
+          : { apiKey: undefined, discoveryApiKey: undefined };
+      const supplemental = await augmentModelCatalogWithProviderPlugins({
+        providerIds: params.providerIds,
+        config: cfg,
+        workspaceDir,
+        env,
+        metadataSnapshot: manifestMetadataSnapshot,
+        context: {
+          config: cfg,
+          agentDir: params.agentDir,
+          workspaceDir,
+          env,
+          resolveProviderApiKey,
+          entries: augmentEntries,
+        },
+      });
+      if (supplemental.length > 0) {
+        // Explicitly configured rows are user-authorized even when live
+        // discovery omits them; compare emitted identities to preserve their routes.
+        const keyOf = createModelCatalogIdentityKeyResolver();
+        const accountVisibleModelKeys = new Set([...models, ...configuredModels].map(keyOf));
+        const normalizedSupplemental: ModelCatalogEntry[] = [];
+        for (const entry of supplemental) {
+          const provider = normalizeProvider(entry.provider);
+          const owners = manifestMetadataSnapshot.owners;
+          const pluginIds =
+            owners.modelCatalogProviders.get(provider) ?? owners.providers.get(provider);
+          const pluginId = pluginIds?.length === 1 ? pluginIds[0] : undefined;
+          const plugin = pluginId ? manifestMetadataSnapshot.byPluginId.get(pluginId) : undefined;
+          if (!isProviderCatalogSourceAllowed({ provider, config: cfg, plugin })) {
+            continue;
+          }
+          const id = normalizeModelId(provider, entry.id);
+          // Account-discovered providers own the visible model set. Synthetic
+          // metadata can enrich an available or explicitly configured model,
+          // but must never advertise a model the account did not discover.
+          if (
+            runtimeDiscoveryProviders.has(normalizeProviderId(provider)) &&
+            !accountVisibleModelKeys.has(keyOf({ provider, id }))
+          ) {
+            continue;
+          }
+          normalizedSupplemental.push({
+            ...entry,
+            provider,
+            id,
+          });
+        }
+        // Manifest ranks are provider-owned policy. Live discovery enriches
+        // those rows and appends unknown models without replacing the ranking.
+        const orderedSupplemental = assignProviderModelOrder(normalizedSupplemental, [
+          ...declaredManifestModels,
+          ...models,
+        ]);
+        mergeCatalogEntries(routeVariants.entries, orderedSupplemental, {
+          routeVariantIndex: routeVariants.indexByKey,
+        });
+        mergeCatalogEntries(models, orderedSupplemental);
+      }
+    }
+    logStage("plugin-models-merged", `entries=${models.length}`);
+
     if (configuredModels.length > 0) {
-      mergeCatalogEntries(augmentEntries, configuredModels, {
+      const configuredOverrides = buildConfiguredModelCatalog(configuredCatalogParams);
+      // Augmentation may mutate borrowed rows. Reindex before configured overlays so
+      // route lookup keeps the first current donor, including duplicate keys.
+      routeVariants.indexByKey.clear();
+      const keyOf = createModelCatalogIdentityKeyResolver();
+      routeVariants.entries.forEach((entry, index) => {
+        const key = catalogRouteVariantKey(entry, keyOf(entry));
+        if (!routeVariants.indexByKey.has(key)) {
+          routeVariants.indexByKey.set(key, index);
+        }
+      });
+      mergeCatalogEntries(models, configuredOverrides, {
         catalogRoutes: routeVariants,
         preserveBaseCompat: true,
       });
-    }
-    const { createProviderApiKeyResolverFromPreparedCredentials } =
-      await loadProviderApiKeyResolver();
-    const resolveProviderApiKeyForProvider = createProviderApiKeyResolverFromPreparedCredentials(
-      env,
-      params.authCredentials,
-      cfg,
-      workspaceDir,
-    );
-    const resolveProviderApiKey = (providerId?: string) =>
-      providerId?.trim()
-        ? resolveProviderApiKeyForProvider(providerId)
-        : { apiKey: undefined, discoveryApiKey: undefined };
-    const supplemental = await augmentModelCatalogWithProviderPlugins({
-      providerIds: params.providerIds,
-      config: cfg,
-      workspaceDir,
-      env,
-      metadataSnapshot: manifestMetadataSnapshot,
-      context: {
-        config: cfg,
-        agentDir: params.agentDir,
-        workspaceDir,
-        env,
-        resolveProviderApiKey,
-        entries: augmentEntries,
-      },
-    });
-    if (supplemental.length > 0) {
-      const keyOf = createModelCatalogIdentityKeyResolver();
-      const accountVisibleModelKeys = new Set([...models, ...configuredModels].map(keyOf));
-      const normalizedSupplemental: ModelCatalogEntry[] = [];
-      for (const entry of supplemental) {
-        const provider = normalizeProvider(entry.provider);
-        const owners = manifestMetadataSnapshot.owners;
-        const pluginIds =
-          owners.modelCatalogProviders.get(provider) ?? owners.providers.get(provider);
-        const pluginId = pluginIds?.length === 1 ? pluginIds[0] : undefined;
-        const plugin = pluginId ? manifestMetadataSnapshot.byPluginId.get(pluginId) : undefined;
-        if (!isProviderCatalogSourceAllowed({ provider, config: cfg, plugin })) {
-          continue;
-        }
-        const id = normalizeModelId(provider, entry.id);
-        if (
-          runtimeDiscoveryProviders.has(normalizeProviderId(provider)) &&
-          !accountVisibleModelKeys.has(keyOf({ provider, id }))
-        ) {
-          continue;
-        }
-        normalizedSupplemental.push({
-          ...entry,
-          provider,
-          id,
-        });
-      }
-      const orderedSupplemental = assignProviderModelOrder(normalizedSupplemental, [
-        ...declaredManifestModels,
-        ...models,
-      ]);
-      mergeCatalogEntries(routeVariants.entries, orderedSupplemental, {
+      mergeCatalogEntries(routeVariants.entries, configuredOverrides, {
         routeVariantIndex: routeVariants.indexByKey,
+        preserveBaseCompat: true,
       });
-      mergeCatalogEntries(models, orderedSupplemental, { matchSupplementalRoutes: true });
     }
-  }
-  logStage("plugin-models-merged", `entries=${models.length}`);
+    logStage("configured-models-finalized", `entries=${models.length}`);
 
-  if (configuredModels.length > 0) {
-    const configuredOverrides = buildConfiguredModelCatalog(configuredCatalogParams);
-    routeVariants.indexByKey.clear();
-    const keyOf = createModelCatalogIdentityKeyResolver();
-    routeVariants.entries.forEach((entry, index) => {
-      const key = catalogRouteVariantKey(entry, keyOf(entry));
-      if (!routeVariants.indexByKey.has(key)) {
-        routeVariants.indexByKey.set(key, index);
-      }
-    });
-    mergeCatalogEntries(models, configuredOverrides, {
-      catalogRoutes: routeVariants,
-      preserveBaseCompat: true,
-    });
-    mergeCatalogEntries(routeVariants.entries, configuredOverrides, {
+    // Fork: overlay the live-discovery snapshot (auto-populate new models, hide
+    // deprecated) onto the assembled catalog before snapshotting. Best-effort:
+    // a state-DB issue leaves the catalog as-is. Deprecated-hidden entries stay
+    // in routeVariants so existing pins keep resolving.
+    const overlaidModels = await applyDiscoveredOverlay(models);
+    mergeCatalogEntries(routeVariants.entries, overlaidModels, {
       routeVariantIndex: routeVariants.indexByKey,
-      preserveBaseCompat: true,
     });
+    const snapshot = createModelCatalogSnapshot(
+      overlaidModels,
+      routeVariants,
+      params.providerOutcomes,
+    );
+    logStage("complete", `entries=${snapshot.entries.length}`);
+    return params.providerOutcomes
+      ? {
+          ...snapshot,
+          authoritative: params.providerOutcomes.every((outcome) => outcome.status === "ready"),
+        }
+      : snapshot;
+  } catch (error) {
+    if (!hasLoggedModelCatalogError) {
+      hasLoggedModelCatalogError = true;
+      log.warn(`Failed to load model catalog: ${String(error)}`);
+    }
+    throw error;
   }
-  logStage("configured-models-finalized", `entries=${models.length}`);
+}
 
-  const snapshot = createModelCatalogSnapshot(models, routeVariants, params.providerOutcomes);
-  logStage("complete", `entries=${snapshot.entries.length}`);
-  return params.providerOutcomes
-    ? {
-        ...snapshot,
-        authoritative: params.providerOutcomes.every((outcome) => outcome.status === "ready"),
-      }
-    : snapshot;
+/**
+ * Check if a model supports image input based on its catalog entry.
+ */
+export function modelSupportsVision(entry: ModelCatalogEntry | undefined): boolean {
+  return modelCatalogEntrySupportsInput(entry, "image");
 }

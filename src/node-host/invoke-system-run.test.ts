@@ -146,14 +146,16 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
 
   function bindCurrentPolicyToPlan(plan: SystemRunApprovalPlan): SystemRunApprovalPlan {
     const agentId = plan.agentId ?? "main";
+    const snapshot = createExecApprovalPolicySnapshot({
+      file: loadExecApprovals(),
+      agentId,
+    });
     return {
       ...plan,
       agentId,
       sessionKey: plan.sessionKey ?? "agent:main:main",
-      policySnapshot: createExecApprovalPolicySnapshot({
-        file: loadExecApprovals(),
-        agentId,
-      }),
+      // Wire plan uses a mutable allowlistRules array; the snapshot returns a readonly one.
+      policySnapshot: { ...snapshot, allowlistRules: [...snapshot.allowlistRules] },
     };
   }
 

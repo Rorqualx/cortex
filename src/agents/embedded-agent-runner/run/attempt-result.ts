@@ -1,23 +1,17 @@
-import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
-import { classifyPlainTextToolCall } from "../../../../packages/tool-call-repair/src/index.js";
+import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../../../auto-reply/tokens.js";
 import { freezeDiagnosticTraceContext } from "../../../infra/diagnostic-trace-context.js";
 import { isTransientNetworkError } from "../../../infra/retryable-network-errors.js";
-import {
-  extractAssistantTextForPhase,
-  extractAssistantTranscriptSourceText,
-} from "../../../shared/chat-message-content.js";
-import { findCodeRegions, isInsideCode } from "../../../shared/text/code-regions.js";
-import { readAccessProgramFallback } from "../../access-program-fallback.js";
 import { projectAgentRunAttemptTerminal } from "../../agent-run-terminal-outcome.js";
-import { prepareTerminalAssistantReply } from "../../assistant-terminal-reply.js";
-import type { CompletedAssistantAnswer } from "../../embedded-agent-subscribe.handlers.types.js";
-import type { subscribeEmbeddedAgentSession } from "../../embedded-agent-subscribe.js";
-import { isCloudCodeAssistFormatError } from "../../failover/classify-core.js";
+import { isCloudCodeAssistFormatError } from "../../embedded-agent-helpers.js";
+import type {
+  CompletedAssistantAnswer,
+  EmbeddedAgentSubscribeState,
+} from "../../embedded-agent-subscribe.handlers.types.js";
+import { extractEmbeddedAssistantText } from "../../embedded-agent-utils.js";
 import {
   INCOMPLETE_ASSISTANT_STREAM_RE,
   TERMINATED_TRANSPORT_MESSAGE_RE,
 } from "../../failover/message-patterns.js";
-import { captureAgentPluginRuntimeRefresh } from "../../plugin-runtime-refresh.js";
 import { resolveReplyExpectation } from "../../reply-completion.js";
 import type { AgentRuntimeModelAttempt } from "../../runtime-plan/types.js";
 import { markCoreTtsAttemptResult } from "../../tools/tts-tool-result-provenance.js";
@@ -32,28 +26,27 @@ import type { settleEmbeddedAttemptStream } from "./attempt-stream-settle.js";
 import {
   buildAttemptReplayMetadata,
   hasAttemptTerminalState,
-  resolveCurrentAttemptAssistant,
 } from "./attempt-terminal-evidence.js";
-import { isRunnerToolCallBlock } from "./attempt-tool-call-block-type.js";
-import { resolveToolCallName } from "./attempt-tool-call-name-resolution.js";
 import { hasComposedVisibleAnswerAfterSettledTools } from "./incomplete-turn-classification.js";
 import { shouldTreatEmptyAssistantReplyAsSilent } from "./incomplete-turn-recovery.js";
+import { resolveSilentToolResultReplyPayload } from "./incomplete-turn-resolution.js";
 import { readSubscriptionCompletionEvidence } from "./subscription-completion-evidence.js";
-import { shouldDeferHooksForSupersededPreparedRuntime } from "./superseded-runtime-recovery.js";
 import type { EmbeddedRunAttemptResult } from "./types.js";
-
-type EmbeddedAttemptSubscription = ReturnType<typeof subscribeEmbeddedAgentSession>;
 
 /** Keeps attempt-owned state available while retry attempts replace their result object. */
 export function createAttemptCarryover() {
   let latestMcpAppChannelView: EmbeddedRunAttemptResult["latestMcpAppChannelView"];
   let latestMcpConnectAction: EmbeddedRunAttemptResult["latestMcpConnectAction"];
+  let heartbeatToolResponse: EmbeddedRunAttemptResult["heartbeatToolResponse"];
   let modelAttempt: AgentRuntimeModelAttempt | undefined;
   return {
     apply(
       attempt: Pick<
         EmbeddedRunAttemptResult,
-        "latestMcpAppChannelView" | "latestMcpConnectAction" | "modelAttempt"
+        | "latestMcpAppChannelView"
+        | "latestMcpConnectAction"
+        | "heartbeatToolResponse"
+        | "modelAttempt"
       >,
     ): void {
       modelAttempt = attempt.modelAttempt;
@@ -61,6 +54,8 @@ export function createAttemptCarryover() {
       attempt.latestMcpAppChannelView = latestMcpAppChannelView;
       latestMcpConnectAction = attempt.latestMcpConnectAction ?? latestMcpConnectAction;
       attempt.latestMcpConnectAction = latestMcpConnectAction;
+      heartbeatToolResponse = attempt.heartbeatToolResponse ?? heartbeatToolResponse;
+      attempt.heartbeatToolResponse = heartbeatToolResponse;
     },
     get modelAttempt() {
       return modelAttempt;
@@ -69,7 +64,9 @@ export function createAttemptCarryover() {
 }
 
 export type EmbeddedRunAttemptWithReceiptEvidence = EmbeddedRunAttemptResult & {
-  answerSegments?: EmbeddedAttemptSubscription["answerSegments"];
+  // Fork: the frozen subscriber never populates answer segments (only the kept
+  // answer); the optional field keeps upstream's recovery code and tests shared.
+  answerSegments?: EmbeddedAgentSubscribeState["answerSegments"];
   keptAnswer?: CompletedAssistantAnswer;
   successfulNestedToolNames?: string[];
 };
@@ -83,7 +80,6 @@ export type EmbeddedRunAttemptWithReceiptEvidence = EmbeddedRunAttemptResult & {
 function resolveSettledTurnFinalizationContext(params: {
   assistant: EmbeddedRunAttemptResult["currentAttemptCompletedAssistant"];
   assistantTexts: readonly string[];
-  answerSegments?: EmbeddedAttemptSubscription["answerSegments"];
   messagesSnapshot: EmbeddedRunAttemptResult["messagesSnapshot"];
   terminal: EmbeddedRunAttemptResult["terminal"];
 }): EmbeddedRunAttemptResult["settledTurnFinalizationContext"] {
@@ -145,11 +141,7 @@ export function completeEmbeddedAttemptResult(
   prompt: EmbeddedAttemptPromptState &
     Pick<
       EmbeddedRunAttemptResult,
-      | "messagesSnapshot"
-      | "sessionIdUsed"
-      | "sessionFileUsed"
-      | "beforeAgentFinalizeRevisionReason"
-      | "promptTimeoutOutcome"
+      "messagesSnapshot" | "sessionIdUsed" | "sessionFileUsed" | "beforeAgentFinalizeRevisionReason"
     >,
 ): EmbeddedRunAttemptWithReceiptEvidence {
   const { attempt } = input;
@@ -163,10 +155,8 @@ export function completeEmbeddedAttemptResult(
   const hookAgentId = input.setup.sessionAgentId;
   // Output hooks can reenter the runtime; project only the state settled before they run.
   const state = {
-    agentTerminal: input.state.agentTerminal,
     terminal: input.state.terminal,
-    requestBoundaryCompacted: prompt.requestBoundaryCompacted,
-    engineCompactionRequested: prompt.engineCompactionRequested,
+    preflightRecovery: prompt.preflightRecovery,
     sessionIdUsed: prompt.sessionIdUsed,
     sessionFileUsed: prompt.sessionFileUsed,
     diagnosticTrace: input.diagnostics.diagnosticTrace,
@@ -187,32 +177,16 @@ export function completeEmbeddedAttemptResult(
     yieldDetected: input.lifecycle.readYieldState().yieldDetected,
     yieldAcknowledgment: input.lifecycle.readYieldState().yieldAcknowledgment,
     yieldMessageWaitRegistered: input.lifecycle.readYieldState().yieldMessageWaitRegistered,
-    yieldExecWakeArmed: input.lifecycle.readYieldState().yieldExecWakeArmed,
     didDeliverSourceReplyViaMessageTool: hasDeliveredSourceReply(),
   };
   const terminal = projectAgentRunAttemptTerminal(state.terminal);
   const { assistantTexts, setTerminalLifecycleMeta } = subscription;
   const evidence = readSubscriptionCompletionEvidence(subscription);
 
-  const deferCompletionHooksForSupersededRuntime = shouldDeferHooksForSupersededPreparedRuntime({
-    attempt,
-    terminal: state.terminal,
-    currentAttemptAssistant: state.currentAttemptAssistant,
-    currentAttemptCompletedAssistant: state.currentAttemptCompletedAssistant,
-    messagesSnapshot: state.messagesSnapshot,
-    subscription,
-    yieldDetected: state.yieldDetected,
-    hasClientToolCalls: clientToolCallSlots.some((slot) => slot.completed && Boolean(slot.params)),
-  });
-
   if (
-    !attempt.inputAlreadyDelivered &&
     attempt.operation !== "settled-tool-finalization" &&
     hookRunner?.hasHooks("llm_output") &&
-    terminal.promptErrorSource !== "hook:before_agent_run" &&
-    !deferCompletionHooksForSupersededRuntime &&
-    // A refresh continues this logical turn; its final attempt reports the output.
-    !(state.terminal.kind === "ok" && captureAgentPluginRuntimeRefresh().continuesAfterAttempt())
+    terminal.promptErrorSource !== "hook:before_agent_run"
   ) {
     const contextWindow = {
       ...(attempt.contextWindowInfo?.tokens
@@ -274,109 +248,51 @@ export function completeEmbeddedAttemptResult(
   );
   const clientToolCalls =
     completedClientToolCalls.length > 0 ? completedClientToolCalls : undefined;
-  const terminalAssistant = state.currentAttemptCompletedAssistant ?? state.currentAttemptAssistant;
-  const closingReply = prepareTerminalAssistantReply(terminalAssistant);
+  // The runtime has settled. Progress sent as the last tool batch was written
+  // after every other tool result; an empty stop after it is the reply.
+  const terminalAssistant = state.currentAttemptAssistant;
+  const closingText = terminalAssistant
+    ? extractEmbeddedAssistantText(terminalAssistant).trim()
+    : "";
+  const progressIsReply =
+    subscription.endsWithSourceProgress() &&
+    state.terminal.kind === "ok" &&
+    terminalAssistant?.stopReason === "stop" &&
+    (!closingText || isSilentReplyText(closingText, SILENT_REPLY_TOKEN));
+  const completeLastProgress = <T extends { sourceReplyFinal?: boolean }>(sends: T[]): T[] => {
+    const index = sends.findLastIndex((send) => send.sourceReplyFinal === false);
+    return progressIsReply && index >= 0
+      ? sends.with(index, Object.assign({}, sends[index], { sourceReplyFinal: true }))
+      : sends;
+  };
+  const messagingToolSourceReplyPayloads = completeLastProgress(
+    evidence.messagingToolSourceReplyPayloads,
+  );
   const settledTurnFinalizationContext = resolveSettledTurnFinalizationContext({
     assistant: state.currentAttemptCompletedAssistant ?? state.currentAttemptAssistant,
     assistantTexts,
-    answerSegments: subscription.answerSegments,
     messagesSnapshot: state.messagesSnapshot,
     terminal: state.terminal,
   });
-  const keptAnswer = evidence.keptAnswer;
-  const keptReply = keptAnswer ? prepareTerminalAssistantReply(keptAnswer.assistant) : closingReply;
-  const finalPresentation = input.preparedStreamRuntime.stream.getFinalPresentation(
-    keptAnswer?.assistant ?? terminalAssistant,
-  );
-  const assistant = resolveCurrentAttemptAssistant(state);
-  let textToolCall: ReturnType<typeof classifyPlainTextToolCall>;
-  if (
-    state.terminal.kind === "ok" &&
-    assistant?.stopReason === "stop" &&
-    !assistant.content.some(isRunnerToolCallBlock)
-  ) {
-    const { liveAllowedToolNames, capabilityToolNames } =
-      input.prepared.toolCatalog.toolSearchRunPlan;
-    // Deferred names need native correction too; detection never executes text.
-    const allowedToolNames = new Set([...liveAllowedToolNames, ...capabilityToolNames]);
-    const classify = (text: string) =>
-      classifyPlainTextToolCall(text, allowedToolNames, (name) =>
-        resolveToolCallName(name, allowedToolNames, undefined, true),
-      );
-    const sourceText = extractAssistantTranscriptSourceText(assistant) ?? "";
-    const renderedText =
-      assistant === terminalAssistant
-        ? closingReply.text
-        : prepareTerminalAssistantReply(assistant).text;
-    const commentary = extractAssistantTextForPhase(assistant, { phase: "commentary" });
-    const renderedSource = commentary ? `${commentary}\n${renderedText}` : renderedText;
-    textToolCall =
-      classify(sourceText) ??
-      (renderedSource !== sourceText ? classify(renderedSource) : undefined);
-    if (!textToolCall && allowedToolNames.size > 0) {
-      // A reply can also stop inside, or right after, a call written in the middle of a line.
-      // A bare opening tag with nothing else is prose that names the tag.
-      const inlineStart = sourceText.lastIndexOf("<function=");
-      const inlineTail = sourceText.slice(Math.max(inlineStart, 0));
-      const inlineOpen = inlineTail.replace(/<\/function>\s*(?:<\/tool_calls?>\s*)?$/i, "");
-      const inlineCall =
-        /^<function=([^<>\s]+)>\s*(<parameter=(?![\s\S]*<\/function>)[\s\S]*)?$/.exec(inlineOpen);
-      const name =
-        input.preparedStreamRuntime.lastReplyScrubbedEndingToolName?.() ??
-        (inlineCall !== null &&
-        (inlineCall[2] !== undefined ||
-          inlineOpen !== inlineTail ||
-          /<tool_calls?>\s*$/i.test(sourceText.slice(0, inlineStart))) &&
-        !isInsideCode(inlineStart, findCodeRegions(sourceText))
-          ? inlineCall[1]
-          : undefined);
-      const tagged = sourceText.trim();
-      const taggedCall =
-        (tagged.endsWith("</tool_call>") ||
-          !tagged.slice(tagged.lastIndexOf("<tool_call>")).includes("</tool_call>")) &&
-        /^<tool_call>\s*\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"arguments"\s*:/.exec(tagged);
-      const allowed = resolveToolCallName(
-        name ?? (taggedCall ? taggedCall[1]! : ""),
-        allowedToolNames,
-        undefined,
-        true,
-      );
-      if (allowed) {
-        textToolCall = { name: allowed };
-      }
-    }
-  }
-  const accessProgram = asOptionalRecord(
-    sessionRuntime.transport.effectiveExtraParams.accessPrograms,
-  )?.cyber;
   const result: EmbeddedRunAttemptWithReceiptEvidence = {
-    cyberAccessProgramFallback: readAccessProgramFallback(
-      sessionRuntime.transport.effectiveExtraParams,
-    ),
-    ...(accessProgram === "standard" ||
-    accessProgram === "daybreak_blue" ||
-    accessProgram === "daybreak_red"
-      ? { cyberAccessProgram: accessProgram }
-      : {}),
-    ...(textToolCall ? { textToolCallAttempt: true, textToolCallName: textToolCall.name } : {}),
     ...state,
     ...evidence,
-    ...(prompt.promptTimeoutOutcome ? { promptTimeoutOutcome: prompt.promptTimeoutOutcome } : {}),
-    ...(attempt.inputAlreadyDelivered ? { inputAlreadyDelivered: true as const } : {}),
-    preparedTerminalReply: keptReply,
-    ...(finalPresentation ? { finalPresentation } : {}),
     sandboxRuntime: input.setup.sandboxRuntime,
     ...(settledTurnFinalizationContext ? { settledTurnFinalizationContext } : {}),
     replayMetadata,
     currentAttemptReplayMetadata,
     assistantTurns: subscription.getAssistantTurnCount(),
+    answerSegments: subscription.answerSegments,
+    keptAnswer: subscription.getKeptAnswer(),
     setTerminalLifecycleMeta,
     bootstrapPromptWarningSignaturesSeen: bootstrapPromptWarning.warningSignaturesSeen,
     bootstrapPromptWarningSignature: bootstrapPromptWarning.signature,
-    answerSegments: subscription.answerSegments,
     latestMcpAppChannelView: subscription.getLatestMcpAppChannelView(),
     latestMcpConnectAction: subscription.getLatestMcpConnectAction(),
     lastAssistantTextMessageIndex: subscription.getLastAssistantTextMessageIndex(),
+    messagingToolSentTargets: completeLastProgress(evidence.messagingToolSentTargets),
+    messagingToolSourceReplyPayloads,
+    sourceReplyDeliveryState: progressIsReply ? "delivered" : evidence.sourceReplyDeliveryState,
     cloudCodeAssistFormatError: Boolean(
       state.lastAssistant?.errorMessage &&
       isCloudCodeAssistFormatError(state.lastAssistant.errorMessage),
@@ -396,10 +312,18 @@ export function completeEmbeddedAttemptResult(
       ? 1
       : 0;
   const visibleBlockReplyCount = subscription.getVisibleBlockReplyCount();
+  const silentToolResultReplyPayload = resolveSilentToolResultReplyPayload({
+    isCronTrigger: attempt.trigger === "cron",
+    payloadCount: pendingToolMediaPayloadCount,
+    aborted: terminal.aborted,
+    timedOut: terminal.timedOut,
+    attempt: resultEvidence,
+  });
   const synthesizedPayloadCount =
     visibleBlockReplyCount +
     pendingToolMediaPayloadCount +
-    evidence.messagingToolSourceReplyPayloads.length;
+    messagingToolSourceReplyPayloads.length +
+    (silentToolResultReplyPayload ? 1 : 0);
   const emptyAssistantReplyIsSilent = shouldTreatEmptyAssistantReplyAsSilent({
     terminalReplyExpectation: resolveReplyExpectation(attempt),
     payloadCount: 0,

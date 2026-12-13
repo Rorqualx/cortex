@@ -1,13 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { formatErrorStackWithMessage } from "@openclaw/normalization-core/error-coercion";
 import { safeParseJson } from "@openclaw/normalization-core/json-coercion";
 import { asOptionalObjectRecord } from "@openclaw/normalization-core/record-coerce";
 import { normalizeTrimmedStringList } from "@openclaw/normalization-core/string-normalization";
 import { parseFrontmatterBlockResult } from "../../packages/markdown-core/src/frontmatter.js";
 import { MANIFEST_KEY } from "../compat/legacy-names.js";
 import { openRootFileSync, readFileDescriptorBoundedSync } from "../infra/boundary-file-read.js";
-import { INSTALL_TRANSACTION_DIR_PREFIX } from "../infra/install-safe-path.js";
 import { isPathInsideWithRealpath } from "../security/scan-paths.js";
 import { resolveHookManifestMetadata } from "./frontmatter.js";
 import type { Hook, HookEntry, HookSource } from "./types.js";
@@ -126,7 +124,7 @@ function loadHookFromDir(
       metadata: resolveHookManifestMetadata(frontmatter),
     };
   } catch (err) {
-    const message = err instanceof Error ? formatErrorStackWithMessage(err) : String(err);
+    const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
     warn?.(`Failed to load hook from ${params.hookDir}: ${message}`);
     return null;
   }
@@ -186,15 +184,22 @@ export function loadHookEntriesFromDir(
   // falling back to children would execute code its manifest did not select.
   return (
     rootHooks ??
-    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-      if (!entry.isDirectory() || entry.name.startsWith(INSTALL_TRANSACTION_DIR_PREFIX)) {
-        return [];
-      }
-      return (
-        loadHooksFromCandidate({ hookDir: path.join(dir, entry.name), source, pluginId }, warn) ??
-        []
-      );
-    })
+    // Sort by name so sibling hooks register — and therefore dispatch — in a
+    // stable cross-machine order. Raw readdir order is filesystem-dependent,
+    // and hooks mutate event.messages / prompt content, so unsorted order
+    // would defeat prompt-cache determinism.
+    fs
+      .readdirSync(dir, { withFileTypes: true })
+      .toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .flatMap((entry) => {
+        if (!entry.isDirectory()) {
+          return [];
+        }
+        return (
+          loadHooksFromCandidate({ hookDir: path.join(dir, entry.name), source, pluginId }, warn) ??
+          []
+        );
+      })
   );
 }
 
@@ -209,10 +214,6 @@ function readRootFileUtf8(
       if (err instanceof RangeError) {
         warn?.(
           `Ignoring oversized hook metadata ${params.absolutePath}: file exceeds the ${params.maxBytes}-byte limit`,
-        );
-      } else {
-        warn?.(
-          `Failed to read hook metadata ${params.absolutePath}; check file permissions and disk health.`,
         );
       }
       return null;

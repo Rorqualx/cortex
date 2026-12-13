@@ -115,6 +115,8 @@ type CreateAgentParams = {
   model?: string;
   emoji?: unknown;
   avatar?: unknown;
+  /** Human-readable agent description persisted on the agent entry. */
+  description?: unknown;
   agentDir?: string;
   skipBootstrap?: boolean;
   skipOptionalBootstrapFiles?: OptionalBootstrapFileName[];
@@ -291,13 +293,19 @@ export async function createAgent(params: CreateAgentParams): Promise<CreateAgen
   const template = params.role ? await loadAgentRole(params.role) : undefined;
   const safeName = sanitizeAgentIdentityLine(rawName);
   const model = normalizeOptionalString(params.model);
-  const identity = (template ? { ...template.identity, ...params.entry?.identity } : undefined) ??
+  const role = normalizeOptionalString(params.role);
+  const description = normalizeOptionalString(params.description);
+  const baseIdentity =
+    (template ? { ...template.identity, ...params.entry?.identity } : undefined) ??
     params.entry?.identity ??
     createAgentIdentityConfig({
       name: safeName,
       emoji: params.emoji,
       avatar: params.avatar,
     }) ?? { name: safeName };
+  // Role is a display-only identity label the shared helper does not model;
+  // layer it on top so creation persists it alongside the other identity fields.
+  const identity = role ? { ...baseIdentity, role: sanitizeAgentIdentityLine(role) } : baseIdentity;
   const requestedWorkspace = params.entry?.workspace ?? params.workspace;
   const explicitWorkspace = requestedWorkspace?.trim()
     ? resolveUserPath(requestedWorkspace.trim())
@@ -492,6 +500,7 @@ export async function createAgent(params: CreateAgentParams): Promise<CreateAgen
             workspace: workspaceDir,
             agentDir,
             model,
+            ...(description !== undefined ? { description } : {}),
             identity,
           });
           if (params.entry || template) {

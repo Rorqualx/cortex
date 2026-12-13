@@ -1,5 +1,10 @@
+// Core command registry that lazily imports command groups based on parsed argv.
 import type { Command } from "commander";
 import { resolveCliArgvInvocation } from "../argv-invocation.js";
+import {
+  buildCommandGroupEntries,
+  type CommandGroupDescriptorSpec,
+} from "./command-group-descriptors.js";
 import type { ProgramContext } from "./context.js";
 import {
   getCoreCliCommandDescriptors,
@@ -12,10 +17,10 @@ import {
   type CommandGroupEntry,
 } from "./register-command-groups.js";
 
-const coreEntrySpecs: readonly (readonly [
-  commandNames: readonly string[],
-  register: (program: Command, ctx: ProgramContext) => Promise<void> | void,
-])[] = [
+// Note for humans and agents:
+// If you update the list of commands, also check whether they have subcommands
+// and set the flag accordingly.
+const coreEntrySpecs: readonly CommandGroupDescriptorSpec<[ctx: ProgramContext]>[] = [
   [
     ["setup", "crestodian"],
     async (program) => (await import("./register.setup.js")).registerSetupCommand(program),
@@ -29,10 +34,7 @@ const coreEntrySpecs: readonly (readonly [
     async (program) => (await import("./register.configure.js")).registerConfigureCommand(program),
   ],
   [["config"], async (program) => (await import("../config-cli.js")).registerConfigCli(program)],
-  [
-    ["templates"],
-    async (program) => (await import("../templates-cli.js")).registerTemplatesCli(program),
-  ],
+  [["claws"], async (program) => (await import("../claws-cli.js")).registerClawsCli(program)],
   [
     ["backup"],
     async (program) => (await import("./register.backup.js")).registerBackupCommand(program),
@@ -86,17 +88,16 @@ const coreEntrySpecs: readonly (readonly [
         program,
       ),
   ],
+  // Fork: Workboard LLM-loop CLI (cards + worker dispatch).
+  [
+    ["workboard"],
+    async (program) => (await import("./register.workboard.js")).registerWorkboardCli(program),
+  ],
 ];
 
 function resolveCoreCommandGroups(ctx: ProgramContext): CommandGroupEntry[] {
-  // Core registration order differs from descriptor order (audit precedes maintenance).
-  const descriptors = getCoreCliCommandDescriptors();
-  return coreEntrySpecs.flatMap(([names, register]) => {
-    const placeholders = descriptors.filter((descriptor) => names.includes(descriptor.name));
-    return placeholders.length === names.length
-      ? [{ names, placeholders, register: (program: Command) => register(program, ctx) }]
-      : [];
-  });
+  // Descriptor metadata and import specs stay separate so help can stay cheap.
+  return buildCommandGroupEntries(getCoreCliCommandDescriptors(), coreEntrySpecs, ctx);
 }
 
 export function getCoreCliCompletionGroups(ctx: ProgramContext): CommandGroupEntry[] {

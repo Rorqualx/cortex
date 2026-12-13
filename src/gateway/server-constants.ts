@@ -6,5 +6,8 @@ export const WEBSOCKET_CLOSE_GRACE_MS = 1_000;
 export const MAX_QUEUED_GATEWAY_PREAUTH_FRAMES = 16;
 export const TICK_INTERVAL_MS = 30_000;
 export const HEALTH_REFRESH_INTERVAL_MS = 60_000;
+// Workboard dispatcher cadence: advance card lifecycle and spawn worker/
+// orchestrator subagents for boards that opted into autonomous orchestration.
+export const WORKBOARD_DISPATCH_INTERVAL_MS = 60_000;
 export const DEDUPE_TTL_MS = 5 * 60_000;
 export const DEDUPE_MAX = 1000;

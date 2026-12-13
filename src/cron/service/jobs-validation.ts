@@ -314,7 +314,7 @@ export function assertDeliverySupport(
   if (!job.delivery) {
     return;
   }
-  // No primary delivery and no completion webhook -- nothing to validate.
+  // No primary delivery and no completion destination -- nothing to validate.
   if (job.delivery.mode === "none" && !job.delivery.completionDestination) {
     return;
   }
@@ -325,6 +325,20 @@ export function assertDeliverySupport(
       throw new Error("cron webhook delivery requires delivery.to to be a valid http(s) URL");
     }
     job.delivery.to = target;
+  }
+  // Fork: announce completion destinations deliver to a channel, so they need a
+  // channel target and an announce primary delivery to ride on.
+  if (job.delivery.completionDestination?.mode === "announce") {
+    if (job.delivery.mode !== "announce") {
+      throw new Error(
+        'cron completion destination announce is only supported with delivery.mode="announce"',
+      );
+    }
+    if (!job.delivery.completionDestination.to && !job.delivery.completionDestination.channel) {
+      throw new Error(
+        "cron completion destination announce requires delivery.completionDestination.to or .channel",
+      );
+    }
   }
   if (job.delivery.completionDestination?.mode === "webhook") {
     if (job.delivery.mode !== "announce") {

@@ -7,6 +7,9 @@ export type ChannelConfigUiHint = Pick<
   | "label"
   | "help"
   | "tags"
+  /** Form display order (lower sorts first; unset = 0, then alphabetical).
+      Lets a channel surface primary fields above the optional long tail. */
+  | "order"
   | "advanced"
   | "sensitive"
   | "placeholder"

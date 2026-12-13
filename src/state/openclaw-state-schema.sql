@@ -1893,6 +1893,164 @@ CREATE TABLE IF NOT EXISTS backup_runs (
 CREATE INDEX IF NOT EXISTS idx_backup_runs_created
   ON backup_runs(created_at DESC, id);
 
+-- Workboard tables (core-native, migrated from extensions/workboard/)
+
+CREATE TABLE IF NOT EXISTS workboard_cards (
+  id TEXT NOT NULL PRIMARY KEY,
+  version INTEGER NOT NULL DEFAULT 1,
+  data TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS workboard_boards (
+  id TEXT NOT NULL PRIMARY KEY,
+  version INTEGER NOT NULL DEFAULT 1,
+  data TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS workboard_notification_subscriptions (
+  id TEXT NOT NULL PRIMARY KEY,
+  version INTEGER NOT NULL DEFAULT 1,
+  data TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS workboard_card_attachments (
+  id TEXT NOT NULL PRIMARY KEY,
+  card_id TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  data TEXT NOT NULL,
+  content BLOB DEFAULT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_workboard_card_attachments_card_id
+  ON workboard_card_attachments(card_id);
+
+-- Live model discovery snapshot. Records the per-install result of polling a
+-- refreshable provider's /models endpoint so the runtime catalog can auto-populate
+-- new models and flag vanished ones deprecated WITHOUT rewriting openclaw.json.
+-- Status is install-scoped: it reflects what THIS install's configured endpoint +
+-- credentials can actually reach, and is only flipped to 'deprecated' after a
+-- successful, non-empty fetch (an outage never wipes the catalog).
+CREATE TABLE IF NOT EXISTS model_catalog_discovered (
+  provider TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  merge_key TEXT NOT NULL,
+  name TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  -- How the model was discovered: 'models' (endpoint GET /models list) or 'probe'
+  -- (served model id observed from a completion response, e.g. an unlisted/upgraded
+  -- model). Probe rows have an independent lifecycle: the /models reconcile never
+  -- deprecates them, since they are expected to be absent from the /models list.
+  source TEXT NOT NULL DEFAULT 'models',
+  created_remote_ms INTEGER,
+  first_seen_at_ms INTEGER NOT NULL,
+  last_seen_at_ms INTEGER NOT NULL,
+  deprecated_at_ms INTEGER,
+  raw_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (provider, model_id)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_model_catalog_discovered_provider_status
+  ON model_catalog_discovered(provider, status, model_id);
+
+-- User-saved API credentials brokered to the agent at egress. The plaintext
+-- value is AES-256-GCM encrypted (value_iv/value_cipher/value_tag); the key
+-- never lives here. host_allowlist_json bounds where the runtime may inject the
+-- secret so a saved key cannot be aimed at an arbitrary host. approval_policy is
+-- 'auto' (inject silently) or 'ask' (prompt on first use per host).
+CREATE TABLE IF NOT EXISTS vault_secret (
+  name TEXT NOT NULL PRIMARY KEY,
+  host_allowlist_json TEXT NOT NULL,
+  -- Retired: header_template/credential_type predate auth_kind. Kept NOT NULL
+  -- DEFAULT '' so pre-migration DBs (where header_template is NOT NULL) still
+  -- accept inserts; canonical readers ignore them. backfillVaultAuthKinds and
+  -- doctor own normalization.
+  header_template TEXT NOT NULL DEFAULT '',
+  -- value_* is the AES-256-GCM-encrypted JSON secret material (token / user+pass
+  -- / header values); the key never lives here.
+  value_iv TEXT NOT NULL,
+  value_cipher TEXT NOT NULL,
+  value_tag TEXT NOT NULL,
+  approval_policy TEXT NOT NULL DEFAULT 'ask',
+  -- auth_kind drives injection: bearer | basic | header | login. auth_config_json
+  -- holds the non-secret config (ordered header names; for login the endpoint,
+  -- token extract, and placement). description is free-text shown to the operator
+  -- and surfaced (without the value) so the model knows what it is.
+  auth_kind TEXT NOT NULL DEFAULT 'bearer',
+  auth_config_json TEXT NOT NULL DEFAULT '{}',
+  credential_type TEXT,
+  description TEXT,
+  -- Credential revision (2026-11-30, consumer-time validity): bumped on every
+  -- save/replace so cached vault_session grants recorded against an older
+  -- revision are treated as stale (re-auth instead of replay).
+  cred_revision INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT;
+
+-- Persisted "allow always" decisions for an (entry, host) pair so an approved
+-- secret use does not re-prompt on every subsequent same-host call.
+CREATE TABLE IF NOT EXISTS vault_secret_grant (
+  name TEXT NOT NULL,
+  host TEXT NOT NULL,
+  decision TEXT NOT NULL,
+  granted_at INTEGER NOT NULL,
+  PRIMARY KEY (name, host)
+) STRICT;
+
+-- Cached session tokens for the stateful 'login' auth kind. The gateway logs in
+-- once, encrypts the captured token here (token_*, same AES-256-GCM scheme as
+-- value_*), and replays it until expires_at. Pure cache: a missing/cleared row
+-- just triggers a re-login, so it carries no migration and is dropped with its
+-- vault_secret on delete.
+CREATE TABLE IF NOT EXISTS vault_session (
+  name TEXT NOT NULL,
+  host TEXT NOT NULL,
+  token_iv TEXT NOT NULL,
+  token_cipher TEXT NOT NULL,
+  token_tag TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  -- The vault_secret.cred_revision this token was captured against (2026-11-30).
+  -- A mismatch with the secret's current revision invalidates the cached
+  -- grant exactly like time expiry (the credential changed underneath it).
+  secret_revision INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (name, host)
+) STRICT;
+
+-- Cross-agent activity feed for the Control UI. A curated, retention-capped
+-- projection of agent events (lifecycle/tool/approval/plan/patch/usage and
+-- subagent + media completions) so the Activity view survives reload/restart
+-- and spans every agent rather than the live, single-session tool stream.
+-- This is steady-state runtime state (not a transcript), so it lives in the
+-- shared state DB, not a JSON sidecar. The recorder prunes old rows on write.
+CREATE TABLE IF NOT EXISTS activity_events (
+  event_id TEXT NOT NULL PRIMARY KEY,
+  ts INTEGER NOT NULL,
+  agent_id TEXT,
+  session_key TEXT,
+  run_id TEXT,
+  -- group_key collapses steps under one run card in the UI (usually the run id).
+  group_key TEXT,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL,
+  title TEXT NOT NULL,
+  -- detail_json / metrics_json hold the redacted step detail and token/cost
+  -- rollup; both are optional JSON blobs the UI renders on expand.
+  detail_json TEXT,
+  metrics_json TEXT,
+  created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_activity_events_ts
+  ON activity_events(ts DESC, event_id);
+
+CREATE INDEX IF NOT EXISTS idx_activity_events_agent_ts
+  ON activity_events(agent_id, ts DESC, event_id);
+
+-- Worktree registry (upstream): tracks git worktrees created for manual,
+-- workboard, or session owners so the runtime can reuse and reap them.
 CREATE TABLE IF NOT EXISTS worktrees (
   id TEXT NOT NULL PRIMARY KEY,
   repo_fingerprint TEXT NOT NULL,

@@ -342,3 +342,28 @@ export function resolveEmbeddedRuntimeModelPolicy(params: {
     effectiveModel,
   };
 }
+
+/**
+ * Fork adapter for the pre-harness contract used by the fork-owned run.ts path.
+ * Resolves context-window policy for the selected runtime model; configured
+ * context caps are reflected in `effectiveModel.contextWindow` so auto-compaction
+ * uses the same limit as the guard.
+ */
+export function resolveEffectiveRuntimeModel(params: {
+  cfg: OpenClawConfig | undefined;
+  provider: string;
+  contextConfigProvider?: string;
+  modelId: string;
+  runtimeModel: ProviderRuntimeModel;
+  contextWindow?: string;
+}): {
+  ctxInfo: ContextWindowInfo;
+  effectiveModel: ProviderRuntimeModel;
+} {
+  const resolved = resolveEmbeddedRuntimeModelPolicy({ ...params, nativeModelOwned: false });
+  if (!resolved.contextWindowInfo) {
+    // Unreachable: nativeModelOwned=false always resolves context info.
+    throw new Error("resolveEmbeddedRuntimeModelPolicy returned no contextWindowInfo");
+  }
+  return { ctxInfo: resolved.contextWindowInfo, effectiveModel: resolved.effectiveModel };
+}

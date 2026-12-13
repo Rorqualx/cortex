@@ -966,6 +966,68 @@ describe("legacy model compat migrate", () => {
   });
 });
 
+describe("legacy skills workshop migrate", () => {
+  it("moves workshop settings to skills.forge and drops retired workshop keys", () => {
+    const res = migrateLegacyConfigForTest({
+      skills: {
+        workshop: {
+          approvalPolicy: "auto",
+          autonomous: { mode: "propose" },
+          maxPending: 10,
+          maxSkillBytes: 2048,
+        },
+      },
+    });
+
+    expect(res.config?.skills).toEqual({
+      forge: {
+        approvalPolicy: "auto",
+        maxSkillBytes: 2048,
+        autonomous: { mode: "off" },
+      },
+    });
+    expect(res.changes).toEqual(
+      expect.arrayContaining([
+        "Moved skills.workshop settings → skills.forge.",
+        "Removed retired skills.workshop config (Skill Workshop was replaced by Skill Forge).",
+      ]),
+    );
+  });
+
+  it("keeps an explicit skills.forge.approvalPolicy over the legacy value", () => {
+    const res = migrateLegacyConfigForTest({
+      skills: {
+        workshop: { approvalPolicy: "auto" },
+        forge: { approvalPolicy: "pending" },
+      },
+    });
+
+    expect(res.config?.skills).toEqual({
+      forge: { approvalPolicy: "pending" },
+    });
+    expect(res.changes).toStrictEqual([
+      "Removed retired skills.workshop config (Skill Workshop was replaced by Skill Forge).",
+    ]);
+  });
+
+  it("maps a legacy autonomous.enabled flag to forge mode off", () => {
+    const res = migrateLegacyConfigForTest({
+      skills: {
+        workshop: { autonomous: { enabled: false } },
+        entries: { demo: { enabled: true } },
+      },
+    });
+
+    expect(res.config?.skills).toEqual({
+      entries: { demo: { enabled: true } },
+      forge: { autonomous: { mode: "off" } },
+    });
+    expect(res.changes).toContain(
+      "Removed retired skills.workshop config (Skill Workshop was replaced by Skill Forge).",
+    );
+  });
+});
+
 describe("legacy memory search config migrate", () => {
   it("merges legacy defaults before normalizing memory search fields", () => {
     const raw = configAt({

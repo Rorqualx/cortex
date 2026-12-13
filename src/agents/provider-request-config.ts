@@ -192,12 +192,20 @@ export function sanitizeConfiguredModelProviderRequest(
   const sanitized = sanitizeConfiguredProviderRequest(request);
   const rawAllow = request?.allowPrivateNetwork;
   const allowPrivateNetwork = rawAllow === true ? true : rawAllow === false ? false : undefined;
-  if (!sanitized && allowPrivateNetwork === undefined) {
+  const rawMaxConcurrent = request?.maxConcurrentRequests;
+  const maxConcurrentRequests =
+    typeof rawMaxConcurrent === "number" &&
+    Number.isInteger(rawMaxConcurrent) &&
+    rawMaxConcurrent > 0
+      ? rawMaxConcurrent
+      : undefined;
+  if (!sanitized && allowPrivateNetwork === undefined && maxConcurrentRequests === undefined) {
     return undefined;
   }
   return {
     ...sanitized,
     ...(allowPrivateNetwork !== undefined ? { allowPrivateNetwork } : {}),
+    ...(maxConcurrentRequests !== undefined ? { maxConcurrentRequests } : {}),
   };
 }
 
@@ -226,6 +234,9 @@ export function mergeModelProviderRequestOverrides(
     }
     if (current.allowPrivateNetwork !== undefined) {
       merged.allowPrivateNetwork = current.allowPrivateNetwork;
+    }
+    if (current?.maxConcurrentRequests !== undefined) {
+      merged.maxConcurrentRequests = current.maxConcurrentRequests;
     }
   }
   return hasMerged ? merged : undefined;
@@ -582,6 +593,7 @@ export function resolveProviderRequestPolicyConfig(
     trustConfiguredBaseUrlOrigin:
       (allowPrivateNetwork === undefined || allowPrivateNetwork) &&
       (capabilities.endpointClass === "custom" || capabilities.endpointClass === "local"),
+    maxConcurrentRequests: params.request?.maxConcurrentRequests,
   };
 }
 

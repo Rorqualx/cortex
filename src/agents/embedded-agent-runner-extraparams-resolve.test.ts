@@ -2,27 +2,96 @@ import { describe, expect, it } from "vitest";
 import { resolveExtraParams } from "./embedded-agent-runner/extra-params.js";
 
 describe("resolveExtraParams", () => {
-  it("does not apply OpenAI GPT-5 defaults to OpenRouter models", () => {
-    expect(
-      resolveExtraParams({ cfg: undefined, provider: "openrouter", modelId: "gpt-5.4" }),
-    ).toBeUndefined();
+  it("returns undefined with no model config", () => {
+    const result = resolveExtraParams({
+      cfg: undefined,
+      provider: "zai",
+      modelId: "glm-4.7",
+    });
+
+    expect(result).toBeUndefined();
+  });
+
+  it("applies default runtime params for OpenAI GPT-5 models", () => {
+    const result = resolveExtraParams({
+      cfg: undefined,
+      provider: "openai",
+      modelId: "gpt-5.4",
+    });
+
+    expect(result).toEqual({
+      parallel_tool_calls: true,
+      text_verbosity: "low",
+      transport: "sse",
+    });
+  });
+
+  it("returns params for exact provider/model key", () => {
+    const result = resolveExtraParams({
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openai/gpt-4": {
+                params: {
+                  temperature: 0.7,
+                  maxTokens: 2048,
+                },
+              },
+            },
+          },
+        },
+      },
+      provider: "openai",
+      modelId: "gpt-4",
+    });
+
+    expect(result).toEqual({
+      temperature: 0.7,
+      maxTokens: 2048,
+    });
   });
 
   it("ignores unrelated model entries", () => {
-    expect(
-      resolveExtraParams({
-        cfg: {
-          agents: { defaults: { models: { "openai/gpt-4": { params: { temperature: 0.7 } } } } },
+    const result = resolveExtraParams({
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openai/gpt-4": {
+                params: {
+                  temperature: 0.7,
+                },
+              },
+            },
+          },
         },
-        provider: "openai",
-        modelId: "gpt-4.1-mini",
-      }),
-    ).toBeUndefined();
+      },
+      provider: "openai",
+      modelId: "gpt-4.1-mini",
+    });
+
+    expect(result).toBeUndefined();
+  });
+
+  it("returns per-agent params when agentId matches", () => {
+    const result = resolveExtraParams({
+      cfg: {
+        agents: {
+          entries: {
+            "risk-reviewer": { params: { cacheRetention: "none" } },
+          },
+        },
+      },
+      provider: "anthropic",
+      modelId: "claude-opus-4-6",
+      agentId: "risk-reviewer",
+    });
+
+    expect(result).toEqual({ cacheRetention: "none" });
   });
 
   it("merges per-agent params over global model defaults", () => {
-    // Agent-specific params are narrower than model defaults and must win on
-    // overlapping keys.
     const result = resolveExtraParams({
       cfg: {
         agents: {
@@ -50,43 +119,119 @@ describe("resolveExtraParams", () => {
     });
   });
 
-  it.each([
-    ["gpt-4.1", "parallel_tool_calls", "parallelToolCalls", true, false],
-    ["gpt-5.4", "text_verbosity", "textVerbosity", "high", "low"],
-    ["gpt-5.4", "response_format", "responseFormat", { type: "text" }, { type: "json_object" }],
-  ] as const)(
-    "canonicalizes agent overrides for %s: %s",
-    (modelId, canonical, alias, modelValue, agentValue) => {
-      expect(
-        resolveExtraParams({
-          cfg: {
-            agents: {
-              defaults: {
-                models: { [`openai/${modelId}`]: { params: { [canonical]: modelValue } } },
+  it("preserves higher-precedence agent parallelToolCalls override across alias styles", () => {
+    const result = resolveExtraParams({
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openai/gpt-4.1": {
+                params: {
+                  parallel_tool_calls: true,
+                },
               },
-              entries: { main: { params: { [alias]: agentValue } } },
             },
           },
-          provider: "openai",
-          modelId,
-          agentId: "main",
-        }),
-      ).toEqual({ [canonical]: agentValue });
-    },
-  );
-
-  it("ignores per-agent params when agentId does not match", () => {
-    expect(
-      resolveExtraParams({
-        cfg: {
-          agents: {
-            entries: { "risk-reviewer": { params: { cacheRetention: "none" } } },
+          entries: {
+            main: {
+              params: {
+                parallelToolCalls: false,
+              },
+            },
           },
         },
-        provider: "anthropic",
-        modelId: "claude-opus-4-6",
-        agentId: "main",
-      }),
-    ).toBeUndefined();
+      },
+      provider: "openai",
+      modelId: "gpt-4.1",
+      agentId: "main",
+    });
+
+    expect(result).toEqual({
+      parallel_tool_calls: false,
+    });
+  });
+
+  it("canonicalizes text verbosity alias styles with agent override precedence", () => {
+    const result = resolveExtraParams({
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openai/gpt-5.4": {
+                params: {
+                  text_verbosity: "high",
+                },
+              },
+            },
+          },
+          entries: {
+            main: {
+              params: {
+                textVerbosity: "low",
+              },
+            },
+          },
+        },
+      },
+      provider: "openai",
+      modelId: "gpt-5.4",
+      agentId: "main",
+    });
+
+    expect(result).toEqual({
+      parallel_tool_calls: true,
+      text_verbosity: "low",
+      transport: "sse",
+    });
+  });
+
+  it("canonicalizes response format alias styles with agent override precedence", () => {
+    const result = resolveExtraParams({
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openai/gpt-5.4": {
+                params: {
+                  response_format: { type: "text" },
+                },
+              },
+            },
+          },
+          entries: {
+            main: {
+              params: {
+                responseFormat: { type: "json_object" },
+              },
+            },
+          },
+        },
+      },
+      provider: "openai",
+      modelId: "gpt-5.4",
+      agentId: "main",
+    });
+
+    expect(result).toEqual({
+      parallel_tool_calls: true,
+      response_format: { type: "json_object" },
+      text_verbosity: "low",
+      transport: "sse",
+    });
+  });
+
+  it("ignores per-agent params when agentId does not match", () => {
+    const result = resolveExtraParams({
+      cfg: {
+        agents: {
+          entries: { "risk-reviewer": { params: { cacheRetention: "none" } } },
+        },
+      },
+      provider: "anthropic",
+      modelId: "claude-opus-4-6",
+      agentId: "main",
+    });
+
+    expect(result).toBeUndefined();
   });
 });

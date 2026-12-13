@@ -563,3 +563,18 @@ export function prepareFileEdit(content: string, edits: Edit[], path: string): F
   }
   return { changed: true, content: bom + finalContent, editCount: realEdits.length, receipt };
 }
+
+// Fork receipt-era edit machinery kept for the frozen fork edit.ts/write.ts tool
+// implementations (deferred upstream diff-receipt port). Upstream's prepareFileEdit
+// API above stays canonical for the planning worker; the shared types are
+// structurally identical, so the fork helpers re-export cleanly against them.
+export {
+  applyEditsPreservingLineEndings,
+  computeEditsDiff,
+  EditNoChangeError,
+  generateDiffString,
+  generateUnifiedPatch,
+  splitNoOpEdits,
+  stripBom,
+  validateNoOpEditTargets,
+} from "./edit-diff-fork.js";

@@ -184,17 +184,19 @@ export function createGatewayChatUserTurnController(params: {
       })
     : undefined;
   let inputPromise = replyContextFieldsPromise
-    ? replyContextFieldsPromise.then((fields): UserTurnInput => ({
-        ...baseInput,
-        ...(fields.ReplyToBody
-          ? {
-              replyToPreview: {
-                text: fields.ReplyToBody,
-                ...(fields.ReplyToSender ? { senderLabel: fields.ReplyToSender } : {}),
-              },
-            }
-          : {}),
-      }))
+    ? replyContextFieldsPromise.then(
+        (fields): UserTurnInput => ({
+          ...baseInput,
+          ...(fields.ReplyToBody
+            ? {
+                replyToPreview: {
+                  text: fields.ReplyToBody,
+                  ...(fields.ReplyToSender ? { senderLabel: fields.ReplyToSender } : {}),
+                },
+              }
+            : {}),
+        }),
+      )
     : Promise.resolve(baseInput);
   let contextFreeCommand = false;
   let mentionCommit: Promise<void> | undefined;

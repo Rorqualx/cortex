@@ -1,6 +1,9 @@
-import { isDeepStrictEqual } from "node:util";
+// Import the guard from its defining package, not the src/utils.js barrel: the
+// Control UI imports this module, and the barrel pulls src/infra/home-dir.js,
+// which throws at module-eval in a browser (no HOME/OPENCLAW_HOME) and aborts
+// the app bundle before openclaw-app registers.
+import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { isPlainObject } from "../infra/plain-object.js";
-import { isRecord } from "../utils.js";
 import { formatConfigPatchPath, isMergePatchObjectKeyAllowed } from "./patch-replace-paths.js";
 
 type PlainObject = Record<string, unknown>;
@@ -10,6 +13,43 @@ type MergePatchOptions = {
   replaceArrayPaths?: ReadonlySet<string>;
   path?: string;
 };
+
+function cloneUnknown<T>(value: T): T {
+  return structuredClone(value);
+}
+
+/**
+ * Structural equality for config values.
+ *
+ * Replaces `node:util`'s `isDeepStrictEqual`: the Control UI imports this
+ * module, and Vite externalizes node builtins for the browser, so touching that
+ * binding throws at import time and takes the whole dashboard down with it.
+ *
+ * Config values are JSON-shaped (primitives, arrays, plain objects, null), so a
+ * structural walk suffices — but it keeps the semantics createMergePatch relies
+ * on: NaN equals NaN, 0 and -0 differ, arrays compare by order and length, and
+ * objects compare by exact key set. Non-JSON values (Date, Map, class
+ * instances) never reach config, and would compare unequal here.
+ */
+function isDeepEqualConfigValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) {
+    return true;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    return a.every((item, index) => isDeepEqualConfigValue(item, b[index]));
+  }
+  if (!isRecord(a) || !isRecord(b)) {
+    return false;
+  }
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) {
+    return false;
+  }
+  return aKeys.every((key) => Object.hasOwn(b, key) && isDeepEqualConfigValue(a[key], b[key]));
+}
 
 /** Builds a merge patch; ID-keyed array mode emits changed fields for upserts. */
 export function createMergePatch(
@@ -59,8 +99,8 @@ export function createMergePatch(
       patch[key] = childPatch;
       continue;
     }
-    if (!isDeepStrictEqual(baseValue, targetValue)) {
-      patch[key] = structuredClone(targetValue);
+    if (!isDeepEqualConfigValue(baseValue, targetValue)) {
+      patch[key] = cloneUnknown(targetValue);
     }
   }
   return patch;
@@ -86,14 +126,14 @@ export function mergePatchConflicts(
     );
   }
   if (!isRecord(patch)) {
-    return !isDeepStrictEqual(base, current);
+    return !isDeepEqualConfigValue(base, current);
   }
   const baseIsObject = isRecord(base);
   const currentIsObject = isRecord(current);
   if (baseIsObject !== currentIsObject && base !== undefined) {
     return true;
   }
-  if (!baseIsObject && !currentIsObject && !isDeepStrictEqual(base, current)) {
+  if (!baseIsObject && !currentIsObject && !isDeepEqualConfigValue(base, current)) {
     return true;
   }
   const baseRecord = baseIsObject ? base : {};

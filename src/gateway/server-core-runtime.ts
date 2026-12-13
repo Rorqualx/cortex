@@ -513,6 +513,12 @@ export async function startGatewayCoreRuntime(input: {
     getPluginNodeCapabilities,
     prepareAttachedPluginRuntime,
     refreshAttachedGatewayDiscovery,
+    // Model catalog loaders pass through UNWRAPPED on purpose. Prepared-owner private
+    // access (server-model-catalog-auth.ts) is keyed by loader function identity, and the
+    // kernel registers exactly the instances it receives here. Wrapping them stranded the
+    // request context with unregistered clones, failing closed every models.authStatus /
+    // models.list prepared read (2026-08-21 outage). The gateway ownership flag is stamped
+    // on the kernel loaders themselves, so pass-through preserves both the flag and identity.
     loadGatewayModelCatalog,
     loadGatewayModelCatalogSnapshot,
     readPreparedGatewayModelCatalog,

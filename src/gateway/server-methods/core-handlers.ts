@@ -16,11 +16,12 @@ const CORE_GATEWAY_HANDLER_MODULES = {
   "agent-identity": () =>
     import("./agent-identity.js").then((module) => module.agentIdentityHandlers),
   agents: () => import("./agents.js").then((module) => module.agentsHandlers),
-  "agents-list": () => import("./agents-list.js").then((module) => module.agentListHandlers),
-  templates: () => import("./templates.js").then((module) => module.templatesHandlers),
-  "templates-drafts": () =>
-    import("./templates-drafts.js").then((module) => module.templatesDraftsHandlers),
-  "templates-add": () => import("./templates-add.js").then((module) => module.templatesAddHandlers),
+  "claws-monitors": () =>
+    import("./claws-monitors.js").then((module) => module.clawsMonitorHandlers),
+  "claws-packages": () =>
+    import("./claws-packages.js").then((module) => module.clawsPackageHandlers),
+  "claws-removal-journal": () =>
+    import("./claws-removal-journal.js").then((module) => module.clawsRemovalJournalHandlers),
   "agents-workspace": () =>
     import("./agents-workspace.js").then((module) => module.agentsWorkspaceHandlers),
   artifacts: () => import("./artifacts.js").then((module) => module.artifactsHandlers),
@@ -44,6 +45,10 @@ const CORE_GATEWAY_HANDLER_MODULES = {
       "chat.abort": module.handleChatAbortRequest,
     })),
   commands: () => import("./commands.js").then((module) => module.commandsHandlers),
+  // Fork (cortex) handler groups kept as first-class families.
+  activity: () => import("./activity.js").then((module) => module.activityHandlers),
+  "chat-branch": () => import("./chat-branch.js").then((module) => module.chatBranchHandlers),
+  vault: () => import("./vault.js").then((module) => module.vaultHandlers),
   computer: () => import("./computer.js").then((module) => module.computerHandlers),
   config: () => import("./config.js").then((module) => module.configHandlers),
   conversations: () => import("./conversations.js").then((module) => module.conversationHandlers),
@@ -53,8 +58,6 @@ const CORE_GATEWAY_HANDLER_MODULES = {
     import("./plugins-control-ui.js").then((module) => module.pluginsControlUiHandlers),
   cron: () => import("./cron.js").then((module) => module.cronHandlers),
   devices: () => import("./devices.js").then((module) => module.deviceHandlers),
-  "device-pair-code": () =>
-    import("./device-pair-code.js").then((module) => module.devicePairCodeHandlers),
   "device-pair-setup": () =>
     import("./device-pair-setup.js").then((module) => module.devicePairSetupHandlers),
   diagnostics: () => import("./diagnostics.js").then((module) => module.diagnosticsHandlers),
@@ -70,7 +73,6 @@ const CORE_GATEWAY_HANDLER_MODULES = {
   "memory-search": () => import("./memory-search.js").then((module) => module.memorySearchHandlers),
   mentions: () => import("./mentions.js").then((module) => module.mentionHandlers),
   terminal: () => import("./terminal.js").then((module) => module.terminalHandlers),
-  "openclaw-id": () => import("./openclaw-id.js").then((module) => module.openclawIdHandlers),
   transcripts: () => import("./transcripts.js").then((module) => module.transcriptsHandlers),
   "ui-command": () => import("./ui-command.js").then((module) => module.uiCommandHandlers),
   themes: () => import("./themes.js").then((module) => module.themeHandlers),
@@ -78,13 +80,8 @@ const CORE_GATEWAY_HANDLER_MODULES = {
     import("./models-auth-status.js").then((module) => module.modelsAuthStatusHandlers),
   "models-auth-login": () =>
     import("./models-auth-login.js").then((module) => module.modelsAuthLoginHandlers),
-  "mcp-events": () => import("./mcp-events.js").then((module) => module.mcpEventsHandlers),
   "mcp-auth-login": () =>
     import("./mcp-auth-login.js").then((module) => module.mcpAuthLoginHandlers),
-  "mcp-auth-logout": () =>
-    import("./mcp-auth-logout.js").then((module) => module.mcpAuthLogoutHandlers),
-  "mcp-auth-status": () =>
-    import("./mcp-auth-status.js").then((module) => module.mcpAuthStatusHandlers),
   "models-auth-order": () =>
     import("./models-auth-order.js").then((module) => module.modelsAuthOrderHandlers),
   models: () => import("./models.js").then((module) => module.modelsHandlers),
@@ -101,8 +98,6 @@ const CORE_GATEWAY_HANDLER_MODULES = {
   "plugins-mutations": () =>
     import("./plugins-mutations.js").then((module) => module.pluginMutationHandlers),
   projects: () => import("./projects.js").then((module) => module.projectsHandlers),
-  "projects-session-move": () =>
-    import("./projects-session-move.js").then((module) => module.projectsSessionMoveHandlers),
   portals: () => import("./portals.js").then((module) => module.portalHandlers),
   "progress-card": () => import("./progress-card.js").then((module) => module.progressCardHandlers),
   migrations: () => import("./migrations.js").then((module) => module.migrationsHandlers),
@@ -114,8 +109,6 @@ const CORE_GATEWAY_HANDLER_MODULES = {
   send: () => import("./send.js").then((module) => module.sendHandlers),
   "sessions-files": () =>
     import("./sessions-files.js").then((module) => module.sessionsFilesHandlers),
-  "factory-github-proof": () =>
-    import("./factory-github-proof.js").then((module) => module.factoryGitHubProofHandlers),
   "sessions-github": () =>
     import("./sessions-github.js").then((module) => module.sessionsGitHubHandlers),
   "sessions-diff": () => import("./sessions-diff.js").then((module) => module.sessionsDiffHandlers),
@@ -123,12 +116,20 @@ const CORE_GATEWAY_HANDLER_MODULES = {
     import("./sessions-abort.js").then((module) => module.sessionAbortHandlers),
   "sessions-compact": () =>
     import("./sessions-compact.js").then((module) => module.sessionCompactHandlers),
-  "sessions-trajectory-archive": () =>
-    import("./sessions-trajectory-archive.js").then((module) => module.trajectoryArchiveHandlers),
+  "sessions-compaction-checkpoints": () =>
+    import("./sessions-compaction-checkpoints.js").then(
+      (module) => module.sessionCheckpointHandlers,
+    ),
+  "sessions-compaction-queries": () =>
+    import("./sessions-compaction-queries.js").then(
+      (module) => module.sessionCheckpointQueryHandlers,
+    ),
   "sessions-create": () =>
     import("./sessions-create.js").then((module) => module.sessionCreateHandlers),
   "sessions-title": () =>
     import("./sessions-title.js").then((module) => module.sessionTitleHandlers),
+  "sessions-recover": () =>
+    import("./sessions-recover.js").then((module) => module.sessionRecoverHandlers),
   "sessions-delete": () =>
     import("./sessions-delete.js").then((module) => module.sessionDeleteHandlers),
   "sessions-dispatch": () =>
@@ -174,7 +175,6 @@ const CORE_GATEWAY_HANDLER_MODULES = {
   "talk-mode": () => import("../talk/handlers/mode.js").then((module) => module.talkModeHandlers),
   "task-suggestions": () =>
     import("./task-suggestions.js").then((module) => module.taskSuggestionsHandlers),
-  "tool-usage": () => import("./tool-usage.js").then((module) => module.toolUsageHandlers),
   "tools-catalog": () => import("./tools-catalog.js").then((module) => module.toolsCatalogHandlers),
   "tools-github": () => import("./tools-github.js").then((module) => module.toolsGitHubHandlers),
   "tools-effective": () =>
@@ -187,9 +187,7 @@ const CORE_GATEWAY_HANDLER_MODULES = {
     import("./mcp-app-extensions.js").then((module) => module.mcpAppExtensionHandlers),
   canvas: () => import("./canvas.js").then((module) => module.canvasHandlers),
   tts: () => import("./tts.js").then((module) => module.ttsHandlers),
-  update: () => import("./update-run.js").then((module) => module.routedUpdateHandlers),
-  "update-handoff-sentinel": () =>
-    import("./update-handoff-sentinel.js").then((module) => module.updateHandoffSentinelHandlers),
+  update: () => import("./update.js").then((module) => module.updateHandlers),
   usage: () => import("./usage.js").then((module) => module.usageHandlers),
   "voicewake-routing": () =>
     import("./voicewake-routing.js").then((module) => module.voicewakeRoutingHandlers),

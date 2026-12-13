@@ -212,7 +212,7 @@ See [MCP](/cli/mcp#openclaw-as-an-mcp-client-registry) and
 - `entries.<skillKey>.enabled: false` disables a skill even if bundled/installed.
 - `entries.<skillKey>.apiKey`: convenience for skills declaring a primary env var (plaintext string or SecretRef object).
 - `limits.maxCandidatesPerRoot`, `limits.maxSkillsLoadedPerSource`, `limits.maxSkillsInPrompt`, `limits.maxSkillsPromptChars`, `limits.maxSkillFileBytes`: bound skill discovery and the model-facing skills prompt.
-- Skill Workshop settings (`workshop.autonomous.mode`, `workshop.maxSkillBytes`) are documented in [Skills configuration](/tools/skills-config).
+- Skill Workshop and Skill Forge settings share the `forge` block (`forge.autonomous.mode`, `forge.maxSkillBytes`, `forge.approvalPolicy`, `forge.autoInvoke`) and are documented in [Skills configuration](/tools/skills-config). `workshop` is a retired key that `openclaw doctor --fix` moves to `forge`.
 
 ---
 
@@ -387,7 +387,7 @@ cannot be read, account-wide exposure is blocked.
   - `plugins.entries.memory-core.config.dreaming`
 - Enabled Claude bundle plugins can also contribute embedded OpenClaw defaults from `settings.json`; OpenClaw applies those as sanitized agent settings, not as raw OpenClaw config patches.
 - `plugins.slots.memory`: pick the active memory plugin id, or `"none"` to disable memory plugins.
-- `plugins.slots.contextEngine`: pick the active context engine plugin id; defaults to `"legacy"` unless you install and select another engine.
+- `plugins.slots.contextEngine`: pick the active context engine plugin id. An unset slot defaults to the bundled `memory-l3` engine; set `"legacy"` to use the built-in engine, or another installed engine id. Resolution falls back to `"legacy"` if the selected engine is unavailable.
 
 See [Plugins](/tools/plugin).
 

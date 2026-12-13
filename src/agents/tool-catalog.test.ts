@@ -21,6 +21,14 @@ function expectAccess(
   expect(isToolAllowedByPolicies(tool, policies), tool).toBe(allowed);
 }
 
+function requirePolicyAllow(profile: Parameters<typeof resolveCoreToolProfilePolicy>[0]) {
+  const allow = requireCoreToolProfilePolicy(profile).allow;
+  if (!allow) {
+    throw new Error(`expected ${profile} tool profile allow list`);
+  }
+  return allow;
+}
+
 describe("tool-catalog", () => {
   it("keeps exact catalog membership separate from runtime-only facts", () => {
     for (const id of [
@@ -124,6 +132,125 @@ describe("tool-catalog", () => {
       expect(filterToolsByPolicy(tools, { allow, deny: [group] })).toEqual([transcript]);
     }
     expect(filterToolsByPolicy(tools, { allow: ["*"], deny: ["transcripts"] })).toEqual([pdf]);
+  });
+
+  it("includes code execution, web tools, and progress_card in the coding profile policy", () => {
+    const policy = requireCoreToolProfilePolicy("coding");
+    expect(policy.allow).toEqual([
+      "decision_evaluate",
+      "ls",
+      "read",
+      "write",
+      "edit",
+      "apply_patch",
+      "exec",
+      "process",
+      "code_execution",
+      "secrets",
+      "web_search",
+      "web_fetch",
+      "x_search",
+      "memory_search",
+      "memory_get",
+      "memory_reports",
+      "personal_instructions",
+      "presence",
+      "sessions",
+      "sessions_list",
+      "sessions_history",
+      "sessions_search",
+      "conversations_list",
+      "conversations_send",
+      "conversations_turn",
+      "sessions_send",
+      "sessions_spawn",
+      "agents_wait",
+      "sessions_yield",
+      "subagents",
+      "session_status",
+      "spawn_task",
+      "dismiss_task",
+      "session_awareness",
+      "screen",
+      "theme",
+      "dashboard",
+      "terminal",
+      "automations",
+      "workboard_list",
+      "workboard_read",
+      "workboard_specify",
+      "workboard_decompose",
+      "workboard_heartbeat",
+      "workboard_complete",
+      "workboard_block",
+      "workboard_research_sync",
+      "workboard_research_stage",
+      "gateway",
+      "plugins",
+      "get_goal",
+      "create_goal",
+      "update_goal",
+      "progress_card",
+      "ask_user",
+      "skill_forge",
+      "skill_workshop",
+      "skills_search",
+      "skills_read",
+      "view_image",
+      "image_generate",
+      "music_generate",
+      "video_generate",
+      "delegate_code",
+      "delegate_review",
+      "delegate_research",
+      "delegate_generic",
+      "delegate_plan",
+      "delegate_vision",
+      "delegate_explore",
+      "delegate_swarm",
+      "delegate_academic",
+      "bundle-mcp",
+    ]);
+  });
+
+  it("includes bundle MCP tools in coding and messaging profile policies", () => {
+    expect(requirePolicyAllow("coding").at(-1)).toBe("bundle-mcp");
+    expect(requirePolicyAllow("messaging")).toEqual([
+      "decision_evaluate",
+      "secrets",
+      "personal_instructions",
+      "presence",
+      "sessions",
+      "sessions_list",
+      "sessions_history",
+      "sessions_search",
+      "conversations_list",
+      "conversations_send",
+      "conversations_turn",
+      "sessions_send",
+      "session_status",
+      "theme",
+      "message",
+      "workboard_list",
+      "workboard_read",
+      "workboard_specify",
+      "workboard_decompose",
+      "workboard_heartbeat",
+      "workboard_complete",
+      "workboard_block",
+      "gateway",
+      "ask_user",
+      "bundle-mcp",
+    ]);
+    expect(requirePolicyAllow("minimal")).toEqual(["presence", "session_status", "gateway"]);
+  });
+
+  it("treats pdf as a known media core tool, not a plugin id", () => {
+    const mediaIds = listCoreToolSections()
+      .find((section) => section.id === "media")
+      ?.tools.map((tool) => tool.id);
+    expect(mediaIds).toContain("pdf");
+    expect(mediaIds).toContain("tts");
   });
 
   it.each([

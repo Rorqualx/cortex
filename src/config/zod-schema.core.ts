@@ -12,7 +12,6 @@ import { DmConfigSchema } from "./zod-schema.messages.js";
 import { ModelCompatSchema } from "./zod-schema.model-compat.js";
 import { SecretInputSchema } from "./zod-schema.secret-input.js";
 import { sensitive } from "./zod-schema.sensitive.js";
-import { TtsAutoSchema } from "./zod-schema.tts-auto.js";
 
 export {
   DmConfigSchema,
@@ -21,7 +20,6 @@ export {
   ProviderCommandsSchema,
 } from "./zod-schema.messages.js";
 export { SecretInputSchema, SecretRefSchema } from "./zod-schema.secret-input.js";
-export { TtsAutoSchema } from "./zod-schema.tts-auto.js";
 
 const WINDOWS_ABS_PATH_PATTERN = /^[A-Za-z]:[\\/]/;
 const WINDOWS_UNC_PATH_PATTERN = /^\\\\[^\\]+\\[^\\]+/;
@@ -217,6 +215,7 @@ const ConfiguredModelProviderRequestSchema = z
   .strictObject({
     ...ConfiguredProviderRequestFields,
     allowPrivateNetwork: z.boolean().optional(),
+    maxConcurrentRequests: z.number().int().positive().optional(),
   })
   .optional();
 
@@ -320,30 +319,7 @@ const ModelProviderLocalServiceSchema = z
   })
   .optional();
 
-const ModelProviderIconSchema = z.discriminatedUnion("source", [
-  z.strictObject({ source: z.literal("file"), path: z.string().trim().min(1).max(4096) }),
-  z.strictObject({
-    source: z.literal("url"),
-    url: z
-      .string()
-      .url()
-      .max(4096)
-      .refine((value) => {
-        try {
-          const url = new URL(value);
-          return url.protocol === "https:" && !url.username && !url.password && !url.hash;
-        } catch {
-          return false;
-        }
-      }, "Provider icon URL must use HTTPS without credentials or a fragment"),
-  }),
-  z.strictObject({ source: z.literal("builtin"), name: z.string().trim().min(1).max(100) }),
-]);
-
 const ModelProviderSchema = z.strictObject({
-  /** Display-only metadata; never changes provider identity or model routing. */
-  name: z.string().trim().min(1).max(100).optional(),
-  icon: ModelProviderIconSchema.optional(),
   // Bundled provider overlays are materialized with an empty-string sentinel.
   // ModelProvidersSchema below still rejects empty baseUrl values for custom providers.
   baseUrl: z.string().optional(),
@@ -351,14 +327,7 @@ const ModelProviderSchema = z.strictObject({
   apiKey: SecretInputSchema.optional().register(sensitive),
   /** Authentication mode used when resolving credentials for this provider. */
   auth: z
-    .union([
-      z.literal("api-key"),
-      z.literal("aws-sdk"),
-      z.literal("oauth"),
-      z.literal("token"),
-      z.literal("none"),
-      z.literal("native-command"),
-    ])
+    .union([z.literal("api-key"), z.literal("aws-sdk"), z.literal("oauth"), z.literal("token")])
     .optional(),
   /** Default API adapter for models under this provider. */
   api: ModelApiSchema.optional(),
@@ -372,11 +341,8 @@ const ModelProviderSchema = z.strictObject({
   params: z.record(z.string(), z.unknown()).optional(),
   /** Optional default agent execution runtime for models under this provider. */
   agentRuntime: AgentRuntimePolicySchema,
-  nativeCodexRouting: z.boolean().optional(),
   /** Optional local service to start before calling this provider. */
   localService: ModelProviderLocalServiceSchema,
-  /** Override locality for watchdog timing only, including localService-managed relays. */
-  remote: z.boolean().optional(),
   /** Secret-bearing headers merged into provider requests. */
   headers: z.record(z.string(), SecretInputSchema.register(sensitive)).optional(),
   /** Whether default Authorization header injection is enabled. */
@@ -384,6 +350,8 @@ const ModelProviderSchema = z.strictObject({
   /** Provider request transport/retry overrides. */
   request: ConfiguredModelProviderRequestSchema,
   models: z.array(ModelDefinitionSchema).optional(),
+  // Opts a configured provider into live /models discovery (default static).
+  discovery: z.union([z.literal("static"), z.literal("refreshable")]).optional(),
 });
 
 const ModelProvidersSchema = z
@@ -437,16 +405,16 @@ const ModelCatalogRefreshConfigSchema = z
   })
   .optional();
 
-const ModelsConfigObjectSchema = z.strictObject({
-  /** Merge provider config with bundled catalogs or replace bundled catalogs entirely. */
-  mode: z.union([z.literal("merge"), z.literal("replace")]).optional(),
-  providers: ModelProvidersSchema.optional(),
-  catalogRefresh: ModelCatalogRefreshConfigSchema,
-  usage: z.strictObject({ cacheTtlMs: z.number().int().nonnegative().optional() }).optional(),
-});
-
-export type OptionalModelsConfigSchema = z.ZodOptional<typeof ModelsConfigObjectSchema>;
-export const ModelsConfigSchema: OptionalModelsConfigSchema = ModelsConfigObjectSchema.optional();
+export const ModelsConfigSchema = z
+  .strictObject({
+    /** Merge provider config with bundled catalogs or replace bundled catalogs entirely. */
+    mode: z.union([z.literal("merge"), z.literal("replace")]).optional(),
+    providers: ModelProvidersSchema.optional(),
+    catalogRefresh: ModelCatalogRefreshConfigSchema,
+    // Gateway background model-discovery cadence in hours (default 24, 0 = off).
+    refreshIntervalHours: z.number().min(0).optional(),
+  })
+  .optional();
 
 export const IdentitySchema = z
   .strictObject({
@@ -454,6 +422,9 @@ export const IdentitySchema = z
     theme: z.string().optional(),
     emoji: z.string().optional(),
     avatar: z.string().optional(),
+    // Display-only role label (e.g. "Commander"); surfaced in the UI agent
+    // profile, never written into IDENTITY.md.
+    role: z.string().optional(),
   })
   .optional();
 
@@ -521,6 +492,7 @@ export const MarkdownConfigSchema = z
 
 export const TtsProviderSchema = z.string().min(1);
 export const TtsModeSchema = z.enum(["final", "all"]);
+export const TtsAutoSchema = z.enum(["off", "always", "inbound", "tagged"]);
 const TtsProviderConfigSchema = z
   .object({
     apiKey: SecretInputSchema.optional().register(sensitive),
@@ -654,10 +626,7 @@ const MediaUnderstandingAttachmentsSchema = z
   .optional();
 
 const ProviderOptionsSchema = z
-  .record(
-    z.string(),
-    z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())])),
-  )
+  .record(z.string(), z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])))
   .optional();
 
 const MediaUnderstandingRuntimeFields = {

@@ -71,6 +71,41 @@ type LoggingConfig = OpenClawConfig["logging"];
 
 const DEFAULT_REDACT_MODE: RedactSensitiveMode = "tools";
 const backendPatterns = createBackendRedactPatterns();
+
+// Live plaintext secret values registered at runtime (e.g. a vault credential
+// the egress tool just injected). These are scrubbed unconditionally — even when
+// pattern redaction is "off" — because an active credential must never reach a
+// log line or transcript regardless of its surrounding text shape.
+const MIN_DYNAMIC_SECRET_LENGTH = 6;
+const DYNAMIC_SECRET_PLACEHOLDER = "[redacted secret]";
+const dynamicSecretValues = new Set<string>();
+
+/** Register a live plaintext value to be scrubbed from all redacted output. */
+export function registerDynamicSecret(value: string): void {
+  if (value.length >= MIN_DYNAMIC_SECRET_LENGTH) {
+    dynamicSecretValues.add(value);
+  }
+}
+
+/** Drop all registered dynamic secrets (test reset / explicit teardown). */
+export function clearDynamicSecrets(): void {
+  dynamicSecretValues.clear();
+}
+
+/** Replace any registered live secret value found in `text` with a placeholder. */
+export function scrubDynamicSecrets(text: string): string {
+  if (!text || dynamicSecretValues.size === 0) {
+    return text;
+  }
+  let out = text;
+  for (const value of dynamicSecretValues) {
+    if (out.includes(value)) {
+      out = out.split(value).join(DYNAMIC_SECRET_PLACEHOLDER);
+    }
+  }
+  return out;
+}
+
 const shellReferencePreservingPatterns = new WeakSet<ResolvedRedactPattern>();
 // Built-in resolved patterns scan whole text; only operator-configured regexes use the
 // bounded chunked scan, whose cost on operator expressions is the measured safeguard.
@@ -654,7 +689,10 @@ export function redactSensitiveText(text: string, options?: RedactOptions): stri
   if (!text) {
     return text;
   }
-  const exactRedacted = redactRegisteredSecretValues(text, maskToken);
+  // Scrub fork-registered live dynamic secrets first and unconditionally, before
+  // any mode/pattern short-circuit can return the text untouched; then apply the
+  // upstream registered-secret exact redaction on the scrubbed view.
+  const exactRedacted = redactRegisteredSecretValues(scrubDynamicSecrets(text), maskToken);
   return redactSensitiveTextWithOptions(exactRedacted, options ?? resolveConfigRedaction());
 }
 

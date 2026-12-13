@@ -148,6 +148,8 @@ type GatewayRequestContextRuntime = Pick<
       GatewayCoreRuntime["sessionEventSubscribers"],
       "subscribe" | "unsubscribe" | "getAll"
     >;
+    // Fork: cross-agent activity feed registry (same shape as session events).
+    activitySubscribers: GatewayCoreRuntime["activitySubscribers"];
     sessionMessageSubscribers: Pick<
       GatewayCoreRuntime["sessionMessageSubscribers"],
       "get" | "unsubscribeAll"
@@ -247,6 +249,9 @@ export function createGatewayRequestContext(
     sessionEventSubscribers,
     sessionMessageSubscribers,
     sessionObserver,
+    // Fork: cross-agent activity feed subscriber registry (server-lifecycle wires
+    // the same registry into node-session broadcast fan-out).
+    activitySubscribers,
     sessionActivitySummaries,
   } = runtime;
   const { getPortalService } = runtime.transportBridge;
@@ -593,6 +598,11 @@ export function createGatewayRequestContext(
     removeChatRun: runtime.removeChatRun,
     subscribeSessionEvents: sessionEventSubscribers.subscribe,
     unsubscribeSessionEvents: sessionEventSubscribers.unsubscribe,
+    // Activity feed (Control UI cross-agent panel): shares the same subscriber
+    // registry server-lifecycle.ts wires into node-session broadcast fan-out,
+    // so a client subscribed via either request path sees the same feed.
+    subscribeActivityEvents: activitySubscribers.subscribe,
+    unsubscribeActivityEvents: activitySubscribers.unsubscribe,
     forgetConnectionAncestors: runtime.forgetConnectionAncestors,
     subscribeSessionMessageEvents: runtime.subscribeSessionMessageEvents,
     unsubscribeSessionMessageEvents: runtime.unsubscribeSessionMessageEvents,

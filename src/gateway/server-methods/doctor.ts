@@ -2,18 +2,10 @@ import { expectDefined } from "@openclaw/normalization-core";
 import { parseDateStringTimestampMs } from "@openclaw/normalization-core/number-coercion";
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
-import type {
-  DoctorMemoryDreamingConfig,
-  DoctorMemoryEmbeddingRuntimePayload,
-  DoctorMemoryStatusPayload,
-} from "../../../packages/gateway-protocol/src/doctor-memory.js";
+import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import type { CronJob } from "../../cron/types.js";
 import { formatErrorMessage as formatError } from "../../infra/errors.js";
-import type {
-  ShortTermDreamingStats,
-  ShortTermDreamingStatsEntry,
-} from "../../memory-host-sdk/dreaming-report-types.js";
 import {
   MANAGED_MEMORY_DREAMING_CRON_NAME,
   MANAGED_MEMORY_DREAMING_CRON_TAG,
@@ -22,13 +14,16 @@ import {
   resolveMemoryDreamingConfig,
   resolveMemoryDreamingWorkspaces,
   resolveMemoryRemDreamingConfig,
+  type ShortTermDreamingStats,
+  type ShortTermDreamingStatsEntry,
 } from "../../memory-host-sdk/dreaming.js";
-import { readMemorySearchManagerStatus } from "../../memory-host-sdk/host/types.js";
-import * as memoryCoreRuntime from "../../plugin-sdk/memory-core-bundled-runtime.js";
+import * as defaultMemoryCoreRuntime from "../../plugin-sdk/memory-core-bundled-runtime.js";
+import type { MemoryHealth } from "../../plugins/memory-provider-types.js";
 import {
   getActiveMemorySearchManagerCore,
   resolveActiveMemoryBackendConfig,
 } from "../../plugins/memory-runtime.js";
+import { normalizeAgentId } from "../../routing/session-key.js";
 import { sortAndLimitBy } from "../../shared/sort-and-limit.js";
 import {
   listWorkspaceDailyFiles,
@@ -44,19 +39,61 @@ import {
   resolveDoctorMemoryAgent,
   resolveDoctorMemoryTarget,
 } from "./doctor-memory-target.js";
+import {
+  L3_LAYERS,
+  isL3LayerId,
+  renderL3Layer,
+  renderL3LayerForAllAgents,
+} from "./doctor.memory-l3-layers.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
 
-export type {
-  DoctorMemoryStatusPayload,
-  DoctorMemoryEmbeddingRuntimePayload,
-} from "../../../packages/gateway-protocol/src/doctor-memory.js";
-
 export type { DoctorMemoryDreamDiaryPayload } from "./doctor-memory-files.js";
+
+type DoctorMemoryCoreRuntime = Pick<
+  typeof defaultMemoryCoreRuntime,
+  | "dedupeDreamDiaryEntries"
+  | "loadShortTermPromotionDreamingStats"
+  | "previewGroundedRemMarkdown"
+  | "removeBackfillDiaryEntries"
+  | "removeGroundedShortTermCandidates"
+  | "repairDreamingArtifacts"
+  | "writeBackfillDiaryEntries"
+>;
 
 type DreamingStoreStats = Omit<ShortTermDreamingStats, "storePath" | "phaseSignalPath"> & {
   storePath?: string;
   phaseSignalPath?: string;
   storeError?: string;
+};
+
+type DoctorMemoryDreamingPayload = ReturnType<typeof resolveDreamingConfig> & DreamingStoreStats;
+
+export type DoctorMemoryStatusPayload = {
+  agentId: string;
+  searchRuntimeRegistered?: boolean;
+  provider?: string;
+  health?: MemoryHealth;
+  embedding: {
+    ok: boolean;
+    error?: string;
+    checked?: boolean;
+    cached?: boolean;
+    checkedAtMs?: number;
+    cacheExpiresAtMs?: number;
+  };
+  embeddingRuntime?: DoctorMemoryEmbeddingRuntimePayload;
+  dreaming?: DoctorMemoryDreamingPayload;
+};
+
+export type DoctorMemoryEmbeddingRuntimePayload = {
+  engine: "llama.cpp";
+  state: "ready" | "failed";
+  backend?: "metal" | "cpu";
+  buildInfo?: string;
+  model?: { id: string; path?: string };
+  capabilities?: { vision: boolean; draft: boolean };
+  endpoints?: Record<string, "ready" | "unavailable">;
+  loadError?: string;
 };
 
 export type { DoctorMemoryDreamActionPayload } from "./doctor-memory-target.js";
@@ -77,7 +114,7 @@ function groundedMarkdownToDiaryLines(markdown: string): string[] {
     );
 }
 
-function resolveDreamingConfig(cfg: OpenClawConfig): DoctorMemoryDreamingConfig {
+function resolveDreamingConfig(cfg: OpenClawConfig) {
   const resolved = resolveMemoryDreamingConfig({
     pluginConfig: resolveMemoryDreamingPluginConfig(cfg),
     cfg,
@@ -125,54 +162,58 @@ const DREAMING_ENTRY_LIST_LIMIT = 8;
 
 // Keep malformed persisted timestamps behind valid entries; returning NaN here
 // makes Array.sort preserve arbitrary input order and can hide valid diagnostics.
-function compareDreamingTimestamp(a: string | undefined, b: string | undefined): number {
-  const aMs = parseDateStringTimestampMs(a) ?? Number.NEGATIVE_INFINITY;
-  const bMs = parseDateStringTimestampMs(b) ?? Number.NEGATIVE_INFINITY;
-  return aMs === bMs ? 0 : bMs > aMs ? 1 : -1;
+function parseDreamingTimestampMs(value: string | undefined): number {
+  return parseDateStringTimestampMs(value) ?? Number.NEGATIVE_INFINITY;
 }
 
 function compareDreamingEntryByRecency(
   a: ShortTermDreamingStatsEntry,
   b: ShortTermDreamingStatsEntry,
 ): number {
-  return (
-    compareDreamingTimestamp(a.lastRecalledAt, b.lastRecalledAt) ||
-    b.totalSignalCount - a.totalSignalCount ||
-    a.path.localeCompare(b.path)
-  );
+  const aMs = parseDreamingTimestampMs(a.lastRecalledAt);
+  const bMs = parseDreamingTimestampMs(b.lastRecalledAt);
+  if (bMs !== aMs) {
+    return bMs > aMs ? 1 : -1;
+  }
+  if (b.totalSignalCount !== a.totalSignalCount) {
+    return b.totalSignalCount - a.totalSignalCount;
+  }
+  return a.path.localeCompare(b.path);
 }
 
 function compareDreamingEntryBySignals(
   a: ShortTermDreamingStatsEntry,
   b: ShortTermDreamingStatsEntry,
 ): number {
-  return (
-    b.totalSignalCount - a.totalSignalCount ||
-    b.phaseHitCount - a.phaseHitCount ||
-    compareDreamingEntryByRecency(a, b)
-  );
+  if (b.totalSignalCount !== a.totalSignalCount) {
+    return b.totalSignalCount - a.totalSignalCount;
+  }
+  if (b.phaseHitCount !== a.phaseHitCount) {
+    return b.phaseHitCount - a.phaseHitCount;
+  }
+  return compareDreamingEntryByRecency(a, b);
 }
 
 function compareDreamingEntryByPromotion(
   a: ShortTermDreamingStatsEntry,
   b: ShortTermDreamingStatsEntry,
 ): number {
-  return (
-    compareDreamingTimestamp(a.promotedAt, b.promotedAt) || compareDreamingEntryBySignals(a, b)
-  );
+  const aMs = parseDreamingTimestampMs(a.promotedAt);
+  const bMs = parseDreamingTimestampMs(b.promotedAt);
+  if (bMs !== aMs) {
+    return bMs > aMs ? 1 : -1;
+  }
+  return compareDreamingEntryBySignals(a, b);
 }
 
 async function loadDreamingStoreStats(
   workspaceDir: string,
   nowMs: number,
+  loadShortTermPromotionDreamingStats: DoctorMemoryCoreRuntime["loadShortTermPromotionDreamingStats"],
   timezone?: string,
 ): Promise<DreamingStoreStats> {
   try {
-    return await memoryCoreRuntime.loadShortTermPromotionDreamingStats({
-      workspaceDir,
-      nowMs,
-      timezone,
-    });
+    return await loadShortTermPromotionDreamingStats({ workspaceDir, nowMs, timezone });
   } catch (err) {
     return {
       ...mergeDreamingStoreStats([]),
@@ -196,6 +237,9 @@ function mergeDreamingStoreStats(stats: DreamingStoreStats[]): DreamingStoreStat
   };
   let latestPromotedAtMs = Number.NEGATIVE_INFINITY;
   let lastPromotedAt: string | undefined;
+  // Tracks the latest run's count from whichever agent promoted most recently,
+  // so merged (all-agents) status reports that run rather than a cross-sum.
+  let lastPromotedCount = 0;
   const storePaths = new Set(stats.flatMap((stat) => (stat.storePath ? [stat.storePath] : [])));
   const phaseSignalPaths = new Set(
     stats.flatMap((stat) => (stat.phaseSignalPath ? [stat.phaseSignalPath] : [])),
@@ -220,11 +264,13 @@ function mergeDreamingStoreStats(stats: DreamingStoreStats[]): DreamingStoreStat
     if (Number.isFinite(promotedAtMs) && promotedAtMs > latestPromotedAtMs) {
       latestPromotedAtMs = promotedAtMs;
       lastPromotedAt = stat.lastPromotedAt;
+      lastPromotedCount = stat.lastPromotedCount;
     }
   }
 
   return {
     ...totals,
+    lastPromotedCount,
     shortTermEntries: sortAndLimitBy(
       stats.flatMap((stat) => stat.shortTermEntries),
       DREAMING_ENTRY_LIST_LIMIT,
@@ -303,7 +349,48 @@ async function resolveManagedDreamingCronStatus(
   }
 }
 
-export const createDoctorHandlers = (): GatewayRequestHandlers => ({
+export const createDoctorHandlers = (
+  memoryCoreRuntime: DoctorMemoryCoreRuntime = defaultMemoryCoreRuntime,
+): GatewayRequestHandlers => ({
+  // Memory-l3 "ZenBrain" layer viewer: list the 7 layers, or (with `layer`)
+  // return that layer rendered as human-readable markdown for the Control UI.
+  "doctor.memory.l3Layers": async ({ respond, context, params }) => {
+    const cfg = context.getRuntimeConfig();
+    const requestedAgentId =
+      typeof params?.agentId === "string" ? normalizeAgentId(params.agentId) : null;
+    const agentId = requestedAgentId || resolveDefaultAgentId(cfg);
+    const allAgents = params?.allAgents === true;
+    const layer = isL3LayerId(params?.layer) ? params.layer : null;
+    if (!layer) {
+      respond(
+        true,
+        { agentId: allAgents ? "all" : agentId, allAgents, layers: L3_LAYERS },
+        undefined,
+      );
+      return;
+    }
+    try {
+      const markdown = allAgents
+        ? await renderL3LayerForAllAgents(cfg, layer)
+        : await renderL3Layer(cfg, agentId, layer);
+      respond(
+        true,
+        { agentId: allAgents ? "all" : agentId, allAgents, layer, markdown },
+        undefined,
+      );
+    } catch (err) {
+      respond(
+        true,
+        {
+          agentId,
+          layer,
+          markdown: `_Failed to read layer: ${formatError(err)}_`,
+          error: formatError(err),
+        },
+        undefined,
+      );
+    }
+  },
   "doctor.memory.status": async ({
     respond,
     context,
@@ -312,7 +399,7 @@ export const createDoctorHandlers = (): GatewayRequestHandlers => ({
     signal,
     hasCurrentClientAuthority,
   }) => {
-    const resolved = resolveDoctorMemoryAgent(context, params, respond, client);
+    const resolved = resolveDoctorMemoryAgent(context, params, respond);
     if (!resolved) {
       return;
     }
@@ -350,13 +437,13 @@ export const createDoctorHandlers = (): GatewayRequestHandlers => ({
     }
 
     try {
-      let status = await readMemorySearchManagerStatus(manager);
+      let status = manager.status();
       const shouldProbe = params.probe === true || params.deep === true;
       let embedding = shouldProbe
         ? await manager.probeEmbeddingAvailability()
         : (manager.getCachedEmbeddingAvailability?.() ?? SKIPPED_MEMORY_EMBEDDING_PROBE);
       if (shouldProbe) {
-        status = await readMemorySearchManagerStatus(manager);
+        status = manager.status();
       }
       if (!embedding.ok && !embedding.error) {
         embedding = { ok: false, error: "memory embeddings unavailable" };
@@ -379,7 +466,12 @@ export const createDoctorHandlers = (): GatewayRequestHandlers => ({
           ? []
           : await Promise.all(
               allWorkspaces.map((entry) =>
-                loadDreamingStoreStats(entry, nowMs, dreamingConfig.timezone),
+                loadDreamingStoreStats(
+                  entry,
+                  nowMs,
+                  memoryCoreRuntime.loadShortTermPromotionDreamingStats,
+                  dreamingConfig.timezone,
+                ),
               ),
             ),
       );
@@ -416,8 +508,8 @@ export const createDoctorHandlers = (): GatewayRequestHandlers => ({
       await manager.close?.().catch(() => {});
     }
   },
-  "doctor.memory.dreamDiary": async ({ respond, context, params, client }) => {
-    const target = resolveDoctorMemoryTarget(context, params, respond, client);
+  "doctor.memory.dreamDiary": async ({ respond, context, params }) => {
+    const target = resolveDoctorMemoryTarget(context, params, respond);
     if (!target) {
       return;
     }

@@ -68,6 +68,8 @@ export type McpAppViewLease = {
   runtime: SessionMcpRuntime;
   agentId: string;
   sessionId: string;
+  /** Owning requester profile id, when the view was created under an explicit requester. */
+  requesterId?: string;
   serverName: string;
   toolName: string;
   uiResourceUri: string;
@@ -83,7 +85,6 @@ export type McpAppViewLease = {
   uploadResources?: McpFormResourceUpload;
   authorizeAppInteraction?: () => boolean | Promise<boolean>;
   readOnly?: true;
-  requesterId?: string;
   hostFile?: McpAppHostFile;
   richModelContextSupported?: boolean;
   deepLink?: { url: string };

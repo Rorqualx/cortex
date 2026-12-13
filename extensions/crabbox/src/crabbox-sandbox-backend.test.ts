@@ -105,6 +105,12 @@ function params(
       browser: createSandboxBrowserConfig(),
       tools: context.tools,
       prune: createSandboxPruneConfig(),
+      osSandbox: {
+        enabled: false,
+        extraWritableRoots: [],
+        extraProtectedMetadata: [],
+        network: "allow-loopback",
+      },
     },
     ...overrides,
   };

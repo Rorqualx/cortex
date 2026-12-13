@@ -1,11 +1,14 @@
-import { it } from "vitest";
-import * as S from "./logs-chat.js";
-import { schemaValidation } from "./protocol-validation.test-support.js";
+import { Value } from "typebox/value";
+import { describe, expect, it } from "vitest";
+import {
+  ChatEventSchema,
+  ChatHistoryCursorResultSchema,
+  ChatHistoryParamsSchema,
+  ChatStartupParamsSchema,
+  ChatSendParamsSchema,
+  ChatStatusEventSchema,
+} from "./logs-chat.js";
 
-const startup = schemaValidation(S.ChatStartupParamsSchema);
-const history = schemaValidation(S.ChatHistoryCursorResultSchema);
-const chat = schemaValidation(S.ChatEventSchema);
-const send = schemaValidation(S.ChatSendParamsSchema);
 const statusEvent = {
   runId: "run-1",
   sessionKey: "agent:main:main",
@@ -14,74 +17,128 @@ const statusEvent = {
   phase: "preparing_context",
 } as const;
 
-it("ChatStartupParamsSchema: accepts one canonical or short selector while history remains canonical", () => {
-  const short = { shortId: "12345678", agentId: "main", slugHint: "selected-chat" };
-  const canonical = { sessionKey: "agent:main:main", cursor: "cursor" };
-  startup.accepts(short, canonical, {
-    ...canonical,
-    knownState: { pendingInputs: "pending-revision", sessionInfo: "session-revision" },
+describe("ChatHistoryParamsSchema", () => {
+  it("accepts the history boundary and rejects larger requests", () => {
+    const request = { sessionKey: "agent:main:main" };
+
+    // Fork: the validation ceiling is 10_000 because the fork's Control UI
+    // requests its whole transcript window in one call; the handler still
+    // clamps delivery to CHAT_HISTORY_MAX_ENTRIES (1000).
+    expect(Value.Check(ChatHistoryParamsSchema, { ...request, limit: 1000 })).toBe(true);
+    expect(Value.Check(ChatHistoryParamsSchema, { ...request, limit: 10_000 })).toBe(true);
+    expect(Value.Check(ChatHistoryParamsSchema, { ...request, limit: 10_001 })).toBe(false);
+    // Fork: the cursor-based history request param was removed in favor of
+    // offset/pendingBefore paging; the closed object rejects it outright.
+    expect(Value.Check(ChatHistoryParamsSchema, { ...request, cursor: "" })).toBe(false);
   });
-  schemaValidation(S.ChatHistoryParamsSchema).rejects(short);
-  startup.rejects(
-    { ...short, sessionKey: canonical.sessionKey },
-    { ...short, cursor: "cursor" },
-    { shortId: "12345678" },
-    { sessionKey: canonical.sessionKey, knownState: { pendingInputs: "x".repeat(65) } },
-  );
 });
 
-it("ChatHistoryCursorResultSchema: accepts only the closed delta and reset outcomes", () => {
-  const delta = { kind: "delta", messages: [], deltaCursor: "cursor-2" };
-  history.accepts(delta, {
-    ...delta,
-    sessionInfo: { key: "agent:main:main" },
-    stateRevision: { pendingInputs: "pending-revision", sessionInfo: "session-revision" },
-    inFlightRun: { runId: "run-live", text: "still working" },
-    inputReceipts: [{ runId: "retained-run", state: "pending" }],
-    inputConsumptions: [{ runId: "consumed-run", consumedByEventId: "event-1" }],
+describe("ChatStartupParamsSchema", () => {
+  it("accepts one canonical or short selector while history remains canonical", () => {
+    const short = { shortId: "12345678", agentId: "main", slugHint: "selected-chat" };
+    expect(Value.Check(ChatStartupParamsSchema, short)).toBe(true);
+    expect(
+      Value.Check(ChatStartupParamsSchema, { sessionKey: "agent:main:main", cursor: "cursor" }),
+    ).toBe(true);
+    expect(Value.Check(ChatHistoryParamsSchema, short)).toBe(false);
+    for (const invalid of [
+      { ...short, sessionKey: "agent:main:main" },
+      { ...short, cursor: "cursor" },
+      { shortId: "12345678" },
+    ]) {
+      expect(Value.Check(ChatStartupParamsSchema, invalid)).toBe(false);
+    }
   });
-  const item = { itemId: "tool:work", kind: "tool", phase: "end", title: "Read" };
-  const statuses = ["running", "completed", "failed", "blocked", "skipped"];
-  const items = [item, ...statuses.map((status) => Object.assign({}, item, { status }))];
-  history.accepts({
-    ...delta,
-    activity: [
-      { messageId: "quiet", items: [] },
-      { messageId: "work", items },
-    ],
-  });
-  history.rejects(
-    ...[
+});
+
+describe("ChatHistoryCursorResultSchema", () => {
+  const sessionInfo = { key: "agent:main:main" };
+
+  it("accepts only the closed delta and reset outcomes", () => {
+    const delta = {
+      kind: "delta",
+      messages: [],
+      deltaCursor: "cursor-2",
+      sessionInfo,
+    };
+    expect(Value.Check(ChatHistoryCursorResultSchema, delta)).toBe(true);
+    expect(
+      Value.Check(ChatHistoryCursorResultSchema, {
+        ...delta,
+        inFlightRun: { runId: "run-live", text: "still working" },
+        inputReceipts: [{ runId: "retained-run", state: "pending" }],
+        inputConsumptions: [{ runId: "consumed-run", consumedByEventId: "event-1" }],
+      }),
+    ).toBe(true);
+    for (const status of [undefined, "running", "completed", "failed", "blocked", "skipped"]) {
+      const activity = [
+        { messageId: "quiet", items: [] },
+        {
+          messageId: "work",
+          items: [
+            {
+              itemId: "tool:work",
+              kind: "tool",
+              phase: "end",
+              title: "Read",
+              ...(status ? { status } : {}),
+            },
+          ],
+        },
+      ];
+      const response = { ...delta, activity };
+      const serialized = JSON.stringify(response);
+      const decoded = JSON.parse(serialized);
+      expect(Value.Check(ChatHistoryCursorResultSchema, decoded)).toBe(true);
+      expect(decoded).toEqual(response);
+    }
+    for (const activity of [
       [{ items: [] }],
-      [{ messageId: "work", items: [{ ...item, itemId: "work", status: "unknown" }] }],
+      [
+        {
+          messageId: "work",
+          items: [{ itemId: "work", kind: "tool", phase: "end", title: "Read", status: "unknown" }],
+        },
+      ],
       [{ messageId: "work", items: [], raw: "private" }],
-    ].map((activity) => Object.assign({}, delta, { activity })),
-    { ...delta, extra: true },
-    { kind: "reset", messages: [] },
-  );
-  history.accepts({ kind: "reset" });
+    ]) {
+      expect(Value.Check(ChatHistoryCursorResultSchema, { ...delta, activity })).toBe(false);
+    }
+    expect(Value.Check(ChatHistoryCursorResultSchema, { kind: "reset" })).toBe(true);
+    expect(Value.Check(ChatHistoryCursorResultSchema, { ...delta, extra: true })).toBe(false);
+    expect(Value.Check(ChatHistoryCursorResultSchema, { kind: "reset", messages: [] })).toBe(false);
+  });
 });
 
-it("ChatStatusEventSchema: accepts optional local model wait reasons and rejects unsupported claims", () => {
-  schemaValidation(S.ChatStatusEventSchema).accepts(statusEvent);
-  chat.accepts(statusEvent);
-  const event = { ...statusEvent, phase: "waiting_for_model" };
-  chat.accepts(event, { ...event, waitReason: "response" }, { ...event, waitReason: "slot" });
-  chat.rejects({ ...event, waitReason: "busy" });
-});
+describe("ChatStatusEventSchema", () => {
+  it("accepts closed startup phases through the chat event union", () => {
+    expect(Value.Check(ChatStatusEventSchema, statusEvent)).toBe(true);
+    expect(Value.Check(ChatEventSchema, statusEvent)).toBe(true);
+  });
 
-it("ChatStatusEventSchema: accepts bounded retry details while preserving the required coarse phase", () => {
-  const event = { ...statusEvent, sessionKey: "session-1", seq: 2, phase: "starting_model" };
-  const retry = { attempt: 2, maxAttempts: 10, reason: "rate_limit" };
-  const withRetry = (override: object) => ({ ...event, retry: { ...retry, ...override } });
-  chat.accepts(
-    ...["rate_limit", "overloaded", "server_error", "timeout", "output_limit"].map((reason) =>
-      withRetry({ reason, retryAt: 1_800_000_000_000 }),
-    ),
-    ...[2, 10].map((maxAttempts) => withRetry({ maxAttempts })),
-  );
-  chat.rejects(
-    ...[
+  it("accepts bounded retry details while preserving the required coarse phase", () => {
+    const event = {
+      runId: "run-1",
+      sessionKey: "session-1",
+      seq: 2,
+      state: "status",
+      phase: "starting_model",
+    };
+    const retry = { attempt: 2, maxAttempts: 10, reason: "rate_limit" };
+    for (const reason of ["rate_limit", "overloaded", "server_error", "timeout", "output_limit"]) {
+      expect(
+        Value.Check(ChatEventSchema, {
+          ...event,
+          retry: { ...retry, reason, retryAt: 1_800_000_000_000 },
+        }),
+      ).toBe(true);
+    }
+    for (const maxAttempts of [2, 10]) {
+      expect(Value.Check(ChatEventSchema, { ...event, retry: { ...retry, maxAttempts } })).toBe(
+        true,
+      );
+    }
+    for (const invalid of [
       { attempt: 0 },
       { attempt: 11 },
       { attempt: 1.5 },
@@ -92,43 +149,76 @@ it("ChatStatusEventSchema: accepts bounded retry details while preserving the re
       { retryAt: -1 },
       { retryAt: Infinity },
       { errorBody: "provider data" },
-    ].map(withRetry),
-    { ...event, phase: undefined, retry },
-  );
+    ]) {
+      expect(Value.Check(ChatEventSchema, { ...event, retry: { ...retry, ...invalid } })).toBe(
+        false,
+      );
+    }
+    expect(Value.Check(ChatEventSchema, { ...event, phase: undefined, retry })).toBe(false);
+  });
 });
 
-it("ChatErrorEventSchema: accepts optional closed provider error details", () => {
+describe("ChatErrorEventSchema", () => {
   const event = { runId: "run-1", sessionKey: "agent:main:main", seq: 1, state: "error" };
   const detail = {
     provider: "openai",
     model: "gpt-5.6-luna",
     failoverReason: "server_error",
     providerRuntimeFailureKind: "timeout",
-    providerErrorCode: "server_error",
     providerErrorType: "server_error",
     httpStatus: 502,
     providerErrorMessagePreview: "Upstream unavailable",
   };
-  chat.accepts(event, { ...event, errorDetail: {} }, { ...event, errorDetail: detail });
-  chat.rejects(
-    { ...event, errorDetail: { ...detail, rawErrorPreview: "raw" } },
-    { ...event, state: "final", errorDetail: detail },
-  );
+
+  it("round-trips optional closed provider error details", () => {
+    for (const errorDetail of [
+      undefined,
+      {},
+      ...Object.entries(detail).map(([key, value]) => ({ [key]: value })),
+      detail,
+    ]) {
+      const serialized = JSON.stringify({ ...event, errorDetail });
+      const wire = JSON.parse(serialized);
+      expect(Value.Check(ChatEventSchema, wire)).toBe(true);
+    }
+    expect(
+      Value.Check(ChatEventSchema, {
+        ...event,
+        errorDetail: { ...detail, rawErrorPreview: "raw" },
+      }),
+    ).toBe(false);
+    expect(Value.Check(ChatEventSchema, { ...event, state: "final", errorDetail: detail })).toBe(
+      false,
+    );
+  });
 });
 
-it("ChatSendParamsSchema: admits bounded plugin page details while keeping ambient context closed", () => {
-  const request = { sessionKey: "agent:main:main", message: "hello", idempotencyKey: "run-1" };
-  const withContext = (override: object) => ({
-    ...request,
-    workContext: { page: "plugin:example:sessions", ...override },
-  });
-  send.accepts(
-    withContext({ detail: { board: "board-1", view: "stuck sessions" } }),
-    withContext({ detail: { "line\nbreak": "reference" } }),
-    withContext({ detail: { ["x".repeat(32)]: "x".repeat(128) } }),
-  );
-  send.rejects(
-    ...[
+describe("ChatSendParamsSchema", () => {
+  const send = {
+    sessionKey: "agent:main:main",
+    message: "hello",
+    idempotencyKey: "run-1",
+  };
+
+  it("admits bounded plugin page details while keeping ambient context closed", () => {
+    const context = {
+      page: "plugin:example:sessions",
+      detail: { board: "board-1", view: "stuck sessions" },
+    };
+    expect(Value.Check(ChatSendParamsSchema, { ...send, workContext: context })).toBe(true);
+    expect(
+      Value.Check(ChatSendParamsSchema, {
+        ...send,
+        workContext: { ...context, detail: { "line\nbreak": "reference" } },
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(ChatSendParamsSchema, {
+        ...send,
+        workContext: { ...context, detail: { ["x".repeat(32)]: "x".repeat(128) } },
+      }),
+    ).toBe(true);
+    for (const detail of [
       null,
       [],
       { board: 42 },
@@ -138,7 +228,16 @@ it("ChatSendParamsSchema: admits bounded plugin page details while keeping ambie
       { ["x".repeat(33)]: "long key" },
       { board: "x".repeat(129) },
       { a: "1", b: "2", c: "3", d: "4", e: "5" },
-    ].map((detail) => withContext({ detail })),
-    withContext({ permission: "admin" }),
-  );
+    ]) {
+      expect(
+        Value.Check(ChatSendParamsSchema, { ...send, workContext: { ...context, detail } }),
+      ).toBe(false);
+    }
+    expect(
+      Value.Check(ChatSendParamsSchema, {
+        ...send,
+        workContext: { ...context, permission: "admin" },
+      }),
+    ).toBe(false);
+  });
 });

@@ -9,22 +9,16 @@ import type { PluginManifestRecord } from "./manifest-registry.js";
 import {
   getOfficialExternalPluginCatalogEntry,
   getOfficialExternalPluginCatalogManifest,
-  resolveOfficialExternalPluginId,
   resolveOfficialExternalPluginInstall,
 } from "./official-external-plugin-catalog.js";
-
-type PersistedBundledPluginRecoveryLocation = {
-  pluginId: string;
-  loadPaths: readonly string[];
-};
 
 function buildBridgeFromPersistedBundledRecord(
   record: InstalledPluginIndexRecord,
   manifest?: PluginManifestRecord,
 ): ExternalizedBundledPluginBridge | null {
   // Relocation is derived from the previous persisted registry, not a hardcoded
-  // table. The old registry row proves that this user had the plugin bundled;
-  // official catalog metadata owns the external package id when it was renamed.
+  // table. A plugin moving from bundled to npm keeps the same plugin id; the old
+  // registry row is the proof that this user actually had it bundled/enabled.
   if (record.origin !== "bundled" || !record.enabled) {
     return null;
   }
@@ -32,22 +26,13 @@ function buildBridgeFromPersistedBundledRecord(
   const officialInstall = officialEntry
     ? resolveOfficialExternalPluginInstall(officialEntry)
     : null;
-  const officialNpmSpec = officialInstall?.npmSpec?.trim();
-  const npmSpec = officialNpmSpec ?? record.packageInstall?.npm?.spec;
-  // The catalog integrity pin only covers the catalog's own npm spec, never a
-  // persisted record fallback spec.
-  const expectedIntegrity = officialNpmSpec
-    ? officialInstall?.expectedIntegrity?.trim()
-    : undefined;
+  const npmSpec = officialInstall?.npmSpec?.trim() ?? record.packageInstall?.npm?.spec;
   const clawhubSpec = officialInstall?.clawhubSpec?.trim();
   if (!npmSpec && !clawhubSpec) {
     return null;
   }
   const officialChannelId = officialEntry
     ? getOfficialExternalPluginCatalogManifest(officialEntry)?.channel?.id?.trim()
-    : undefined;
-  const externalPluginId = officialEntry
-    ? resolveOfficialExternalPluginId(officialEntry)?.trim()
     : undefined;
   const channelIds = manifest?.channels.length
     ? manifest.channels
@@ -56,10 +41,15 @@ function buildBridgeFromPersistedBundledRecord(
       : [];
   return {
     bundledPluginId: record.pluginId,
-    pluginId: externalPluginId || record.pluginId,
+    pluginId: record.pluginId,
+    preferredSource:
+      officialInstall?.defaultChoice === "clawhub" && clawhubSpec ? "clawhub" : "npm",
     ...(npmSpec ? { npmSpec } : {}),
-    ...(expectedIntegrity ? { expectedIntegrity } : {}),
     ...(clawhubSpec ? { clawhubSpec } : {}),
+    ...(record.packageVersion ? { packageVersion: record.packageVersion } : {}),
+    ...(officialInstall?.expectedIntegrity
+      ? { expectedIntegrity: officialInstall.expectedIntegrity }
+      : {}),
     ...(record.enabledByDefault ? { enabledByDefault: true } : {}),
     ...(channelIds.length ? { channelIds } : {}),
   };
@@ -91,7 +81,14 @@ export async function listPersistedBundledPluginLocationBridges(options: {
   });
 }
 
-/** List exact previous bundled paths that an explicit plugin reinstall may recover. */
+export type PersistedBundledPluginRecoveryLocation = {
+  pluginId: string;
+  loadPaths: readonly string[];
+};
+
+// Recovers candidate on-disk load paths for previously bundled plugins from the
+// pre-update registry. Used to prune stale owned load paths when a bundled
+// plugin is no longer present in the current build.
 export async function listPersistedBundledPluginRecoveryLocations(options: {
   env?: NodeJS.ProcessEnv;
 }): Promise<readonly PersistedBundledPluginRecoveryLocation[]> {

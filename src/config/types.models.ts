@@ -1,14 +1,11 @@
-import type { ModelInferenceCapabilities } from "@openclaw/model-catalog-core/model-catalog-types";
 import type { z } from "zod";
 import type { ModelDataMediaInputConfig } from "../../packages/llm-core/src/model-data.js";
-import type { RawModelCostConfig } from "../llm/types.js";
+import type { OpenAICompletionsCompat, RawModelCostConfig } from "../llm/types.js";
+import type { ModelApi } from "./model-config-vocabulary.js";
 import type { AgentRuntimePolicyConfig } from "./types.agents-shared.js";
 import type { ConfiguredModelProviderRequest } from "./types.provider-request.js";
 import type { SecretInput } from "./types.secrets.js";
 import type { ModelsConfigSchema } from "./zod-schema.core.js";
-import type { ModelCompatConfig } from "./zod-schema.model-compat.js";
-
-export type { ModelCompatConfig } from "./zod-schema.model-compat.js";
 
 export {
   MODEL_APIS,
@@ -24,13 +21,17 @@ type ModelProviderSchemaInput = NonNullable<ModelsSchemaInput["providers"]>[stri
 
 type ModelDefinitionSchemaInput = NonNullable<ModelProviderSchemaInput["models"]>[number];
 
+/** Provider/model compatibility switches consumed by request builders and tool schema adapters. */
+export type ModelCompatConfig = Omit<
+  NonNullable<ModelDefinitionSchemaInput["compat"]>,
+  "openRouterRouting" | "vercelGatewayRouting"
+> &
+  Pick<OpenAICompletionsCompat, "openRouterRouting" | "vercelGatewayRouting">;
+
 export type ModelMediaInputConfig = ModelDataMediaInputConfig;
 
 /** Authentication mode expected by a configured model provider. */
 export type ModelProviderAuthMode = NonNullable<ModelProviderSchemaInput["auth"]>;
-
-/** Display-only provider artwork, resolved by the Gateway asset owner. */
-export type ModelProviderIconConfig = NonNullable<ModelProviderSchemaInput["icon"]>;
 
 export type ModelProviderLocalServiceConfig = NonNullable<ModelProviderSchemaInput["localService"]>;
 
@@ -38,12 +39,6 @@ export type ModelDefinitionConfig = Omit<
   ModelDefinitionSchemaInput,
   "reasoning" | "input" | "cost" | "maxTokens" | "agentRuntime" | "mediaInput" | "compat"
 > & {
-  /** Route-bound discovery capabilities; not a user config option. */
-  inference?: ModelInferenceCapabilities;
-  /** Internal discovery metadata; not a user config option. */
-  parameterCount?: number;
-  /** Provider/catalog-declared canonical family; internal metadata, not a user config option. */
-  family?: string;
   /** Whether the model supports reasoning/thinking controls. */
   reasoning: boolean;
   /** Supported input modalities for routing and media-tool selection. */
@@ -67,6 +62,31 @@ export type ModelProviderConfig = Omit<
   baseUrl: string;
   /** API key or secret reference for this provider. */
   apiKey?: SecretInput;
+  /** Authentication mode used when resolving credentials for this provider. */
+  auth?: ModelProviderAuthMode;
+  /** Default API adapter for models under this provider. */
+  api?: ModelApi;
+  /**
+   * Live model-list discovery lifecycle. "refreshable" opts this provider into
+   * periodic /models polling that auto-populates new models and flags vanished
+   * ones deprecated; defaults to "static" (no polling). See src/model-catalog.
+   */
+  discovery?: "static" | "refreshable";
+  /** Provider-level default context window. */
+  contextWindow?: number;
+  /** Provider-level effective runtime context cap. */
+  contextTokens?: number;
+  /** Provider-level default max output tokens. */
+  maxTokens?: number;
+  /** Provider request timeout in seconds. */
+  timeoutSeconds?: number;
+  /** Optional provider deployment/API region used by provider plugins that expose regional endpoints. */
+  region?: string;
+  injectNumCtxForOpenAICompat?: boolean;
+  /** Provider-specific runtime parameters interpreted by provider plugins. */
+  params?: Record<string, unknown>;
+  /** Optional local service to start before calling this provider. */
+  localService?: ModelProviderLocalServiceConfig;
   /** Secret-bearing headers merged into provider requests. */
   headers?: Record<string, SecretInput>;
   /** Provider request transport/retry overrides. */
@@ -95,9 +115,20 @@ export type BedrockDiscoveryConfig = {
   defaultMaxTokens?: number;
 };
 
+export type ModelCatalogRefreshConfig = NonNullable<ModelsSchemaInput["catalogRefresh"]>;
+
 export type ModelsConfig = Omit<ModelsSchemaInput, "providers"> & {
   /** Configured provider catalog keyed by provider id. */
   providers?: Record<string, ModelProviderConfig>;
+  /** Hosted model catalog refresh settings. */
+  catalogRefresh?: ModelCatalogRefreshConfig;
+  /**
+   * Cadence (hours) of the gateway background refresh that discovers live models
+   * for `discovery: "refreshable"` providers and reassigns deprecated pins.
+   * Default 24; 0 disables the periodic task (manual `openclaw models refresh`
+   * and `openclaw doctor --fix` still work).
+   */
+  refreshIntervalHours?: number;
 };
 
 /** Top-level models config input before provider entries are normalized. */

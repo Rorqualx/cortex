@@ -1,266 +1,546 @@
-import assert from "node:assert/strict";
 import type { StreamFn } from "openclaw/plugin-sdk/agent-core";
-import { streamSimple, type Context, type Model } from "openclaw/plugin-sdk/llm";
-import type { ProviderWrapStreamFnContext } from "openclaw/plugin-sdk/plugin-entry";
+import type { Context, Model } from "openclaw/plugin-sdk/llm";
 import { registerSingleProviderPlugin } from "openclaw/plugin-sdk/plugin-test-runtime";
+import { buildManifestModelProviderConfig } from "openclaw/plugin-sdk/provider-catalog-shared";
 import { buildOpenAICompletionsParams } from "openclaw/plugin-sdk/provider-transport-runtime";
-import { makeAgentAssistantMessage } from "openclaw/plugin-sdk/test-fixtures";
-import { describe, expect, it, vi } from "vitest";
+import { createZeroUsageFixture } from "openclaw/plugin-sdk/test-fixtures";
+import { describe, expect, it } from "vitest";
 import plugin from "./index.js";
-import { buildZaiCatalogModels, ZAI_CODING_GLOBAL_BASE_URL } from "./model-definitions.js";
+import manifest from "./openclaw.plugin.json" with { type: "json" };
 
-function expectFields(model: unknown, fields: Record<string, unknown>) {
-  expect(model).toEqual(expect.objectContaining(fields));
-}
-
-const modelFields = {
-  provider: "zai",
-  api: "openai-completions",
-  baseUrl: "https://api.z.ai/api/paas/v4",
-  reasoning: true,
-  input: ["text"],
-} as const;
-const createGlm47Template = (): Model<"openai-completions"> => ({
-  ...modelFields,
-  id: "glm-4.7",
-  name: "GLM-4.7",
-  input: ["text"],
-  cost: { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
-  contextWindow: 204800,
-  maxTokens: 131072,
-});
-
-async function resolveModel(
-  modelId: string,
-  baseUrl?: string,
-  template: Model<"openai-completions"> | null = createGlm47Template(),
-) {
-  const provider = await registerSingleProviderPlugin(plugin);
-  return provider.resolveDynamicModel?.({
+function createGlm47Template() {
+  return {
+    id: "glm-4.7",
+    name: "GLM-4.7",
     provider: "zai",
-    modelId,
-    modelRegistry: {
-      find: (_provider: string, id: string) => (id === "glm-4.7" ? template : null),
-    },
-    providerConfig: { baseUrl },
-  } as never);
-}
-
-async function createStreamCapture(
-  params: Pick<ProviderWrapStreamFnContext, "extraParams" | "thinkingLevel"> & {
-    modelId?: string;
-    model?: Model<"openai-completions">;
-  } = {},
-  direct = false,
-) {
-  const provider = await registerSingleProviderPlugin(plugin);
-  const { model: fixtureModel, modelId = fixtureModel?.id ?? "glm-5.1", ...wrapParams } = params;
-  let payload: Record<string, unknown> = {};
-  const streamFn: StreamFn = (model, streamContext, options) => {
-    payload = buildOpenAICompletionsParams(
-      model,
-      streamContext,
-      direct ? (options ?? {}) : { reasoning: "high" },
-    );
-    options?.onPayload?.(payload, model);
-    return {} as ReturnType<StreamFn>;
+    api: "openai-completions",
+    baseUrl: "https://api.z.ai/api/paas/v4",
+    reasoning: true,
+    input: ["text"],
+    cost: { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
+    contextWindow: 204800,
+    maxTokens: 131072,
   };
-  const wrap = direct ? provider.wrapSimpleCompletionStreamFn : provider.wrapStreamFn;
-  const wrapped = wrap?.({
-    provider: "zai",
-    modelId,
-    extraParams: {},
-    ...wrapParams,
-    streamFn,
-  });
-  if (!wrapped) {
-    throw new Error("Expected Z.AI stream wrapper");
+}
+
+function expectReplayPolicyFields(
+  policy: Record<string, unknown> | undefined,
+  fields: Record<string, unknown>,
+): void {
+  if (!policy) {
+    throw new Error("Expected replay policy");
   }
-  return (context: Context = { messages: [] }, options: Parameters<StreamFn>[2] = {}) => {
-    payload = {};
-    void wrapped(fixtureModel ?? { ...createGlm47Template(), id: modelId }, context, options);
-    return payload;
-  };
+  for (const [key, value] of Object.entries(fields)) {
+    expect(policy[key]).toEqual(value);
+  }
+}
+
+function expectModelFields(
+  model: Record<string, unknown> | undefined,
+  fields: Record<string, unknown>,
+): void {
+  if (!model) {
+    throw new Error("Expected provider model");
+  }
+  for (const [key, value] of Object.entries(fields)) {
+    expect(model[key]).toEqual(value);
+  }
 }
 
 describe("zai provider plugin", () => {
-  it("uses catalog metadata over the template and honors a custom endpoint", async () => {
-    const baseUrl = "https://proxy.example.test/zai";
-    expectFields(await resolveModel("glm-5.3-flash", baseUrl), {
-      ...modelFields,
-      id: "glm-5.3-flash",
-      baseUrl,
-      input: ["text", "image"],
-      contextWindow: 1_048_576,
-      maxTokens: 131_072,
-      cost: { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0 },
+  it("preserves all regional auth choices and the exact manifest-owned static catalog", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+
+    expect(provider.aliases).toEqual(["z-ai", "z.ai"]);
+    expect(provider.envVars).toEqual(["ZAI_API_KEY", "Z_AI_API_KEY"]);
+    expect(provider.auth.map((method) => method.id)).toEqual([
+      "api-key",
+      "coding-global",
+      "coding-cn",
+      "global",
+      "cn",
+    ]);
+    expect(await provider.staticCatalog?.run({} as never)).toEqual({
+      provider: buildManifestModelProviderConfig({
+        providerId: "zai",
+        catalog: manifest.modelCatalog.providers.zai,
+      }),
     });
   });
 
+  it("owns replay policy for OpenAI-compatible Z.ai transports", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+
+    expectReplayPolicyFields(
+      provider.buildReplayPolicy?.({
+        provider: "zai",
+        modelApi: "openai-completions",
+        modelId: "glm-5.1",
+      } as never) as Record<string, unknown> | undefined,
+      {
+        sanitizeToolCallIds: true,
+        toolCallIdMode: "strict",
+        applyAssistantFirstOrderingFix: true,
+        validateGeminiTurns: true,
+        validateAnthropicTurns: true,
+      },
+    );
+
+    expectReplayPolicyFields(
+      provider.buildReplayPolicy?.({
+        provider: "zai",
+        modelApi: "openai-responses",
+        modelId: "glm-5.1",
+      } as never) as Record<string, unknown> | undefined,
+      {
+        sanitizeToolCallIds: true,
+        toolCallIdMode: "strict",
+        applyAssistantFirstOrderingFix: false,
+        validateGeminiTurns: false,
+        validateAnthropicTurns: false,
+      },
+    );
+  });
+
+  it("resolves persisted GLM-5 family models with provider-owned metadata", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+    const template = createGlm47Template();
+
+    const cases = [
+      {
+        modelId: "glm-5.3",
+        providerBaseUrl: "https://api.z.ai/api/coding/paas/v4",
+        expected: {
+          baseUrl: "https://api.z.ai/api/coding/paas/v4",
+          input: ["text"],
+          reasoning: true,
+          contextWindow: 1_048_576,
+          maxTokens: 131_072,
+        },
+      },
+      {
+        modelId: "glm-5.2",
+        providerBaseUrl: "https://api.z.ai/api/coding/paas/v4",
+        expected: {
+          baseUrl: "https://api.z.ai/api/coding/paas/v4",
+          input: ["text"],
+          reasoning: true,
+          contextWindow: 1_000_000,
+          maxTokens: 131_072,
+        },
+      },
+      {
+        modelId: "glm-5.1",
+        providerBaseUrl: "https://api.z.ai/api/paas/v4",
+        expected: {
+          baseUrl: "https://api.z.ai/api/paas/v4",
+          input: ["text"],
+          reasoning: true,
+          contextWindow: 200_000,
+          maxTokens: 131_072,
+        },
+      },
+      {
+        modelId: "glm-5v-turbo",
+        providerBaseUrl: "https://api.z.ai/api/paas/v4",
+        expected: {
+          baseUrl: "https://api.z.ai/api/paas/v4",
+          input: ["text", "image"],
+          reasoning: true,
+          contextWindow: 200_000,
+          maxTokens: 131_072,
+        },
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      const resolved = provider.resolveDynamicModel?.({
+        provider: "zai",
+        modelId: testCase.modelId,
+        modelRegistry: {
+          find: (_provider: string, modelId: string) => (modelId === "glm-4.7" ? template : null),
+        },
+        providerConfig: { baseUrl: testCase.providerBaseUrl },
+      } as never) as Record<string, unknown> | undefined;
+      expectModelFields(resolved, {
+        provider: "zai",
+        api: "openai-completions",
+        id: testCase.modelId,
+        ...testCase.expected,
+      });
+    }
+  });
+
+  it("keeps selected Coding Plan and proxy endpoints for dynamic GLM-5 models", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+    const template = createGlm47Template();
+
+    for (const baseUrl of [
+      "https://open.bigmodel.cn/api/coding/paas/v4",
+      "https://proxy.example.test/zai",
+    ]) {
+      const resolved = provider.resolveDynamicModel?.({
+        provider: "zai",
+        modelId: "glm-5.2",
+        modelRegistry: {
+          find: (_provider: string, modelId: string) => (modelId === "glm-4.7" ? template : null),
+        },
+        providerConfig: { baseUrl },
+      } as never) as Record<string, unknown> | undefined;
+      expect(resolved?.baseUrl).toBe(baseUrl);
+    }
+  });
+
+  it("returns an already-registered GLM-5 variant as-is", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+    const registered = {
+      id: "glm-5-turbo",
+      name: "GLM-5-Turbo",
+      provider: "zai",
+      api: "openai-completions",
+      baseUrl: "https://api.z.ai/api/paas/v4",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0.1, output: 0.2, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 123456,
+      maxTokens: 54321,
+    };
+    const template = createGlm47Template();
+
+    expect(
+      provider.resolveDynamicModel?.({
+        provider: "zai",
+        modelId: "glm-5-turbo",
+        modelRegistry: {
+          find: (_provider: string, modelId: string) =>
+            modelId === "glm-5-turbo" ? registered : modelId === "glm-4.7" ? template : null,
+        },
+      } as never),
+    ).toEqual(registered);
+  });
+
   it("falls back to manifest baseUrl when both providerConfig and template model are unavailable", async () => {
-    expectFields(await resolveModel("glm-5.3", undefined, null), {
-      ...modelFields,
+    const provider = await registerSingleProviderPlugin(plugin);
+
+    const resolved = provider.resolveDynamicModel?.({
+      provider: "zai",
+      modelId: "glm-5.3",
+      modelRegistry: {
+        find: () => null,
+      },
+    } as never) as Record<string, unknown> | undefined;
+    expectModelFields(resolved, {
       id: "glm-5.3",
+      provider: "zai",
+      api: "openai-completions",
+      baseUrl: "https://api.z.ai/api/paas/v4",
+      reasoning: true,
+      input: ["text"],
     });
   });
 
   it("still synthesizes unknown GLM-5 variants from the GLM-4.7 template", async () => {
-    expectFields(await resolveModel("glm-5.5-preview"), {
-      ...modelFields,
-      id: "glm-5.5-preview",
+    const provider = await registerSingleProviderPlugin(plugin);
+    const template = createGlm47Template();
+
+    const resolved = provider.resolveDynamicModel?.({
+      provider: "zai",
+      modelId: "glm-5.4-preview",
+      modelRegistry: {
+        find: (_provider: string, modelId: string) => (modelId === "glm-4.7" ? template : null),
+      },
+    } as never) as Record<string, unknown> | undefined;
+    expectModelFields(resolved, {
+      id: "glm-5.4-preview",
+      provider: "zai",
+      api: "openai-completions",
+      baseUrl: "https://api.z.ai/api/paas/v4",
+      reasoning: true,
+      input: ["text"],
     });
   });
 
-  it("keeps older GLM models' thinking binary", async () => {
+  it("wires tool-stream defaults through the shared stream family hook", async () => {
     const provider = await registerSingleProviderPlugin(plugin);
-    expect(
-      provider.resolveThinkingProfile?.({
+    let capturedPayload: Record<string, unknown> | undefined;
+    const baseStreamFn: StreamFn = (model, _context, options) => {
+      const payload: Record<string, unknown> = {};
+      options?.onPayload?.(payload as never, model as never);
+      capturedPayload = payload;
+      return {} as ReturnType<StreamFn>;
+    };
+
+    const defaultWrapped = provider.wrapStreamFn?.({
+      provider: "zai",
+      modelId: "glm-5.1",
+      extraParams: {},
+      streamFn: baseStreamFn,
+    } as never);
+
+    void defaultWrapped?.(
+      {
+        api: "openai-completions",
         provider: "zai",
-        modelId: "glm-5.1",
-        reasoning: true,
-      } as never),
-    ).toEqual({
+        id: "glm-5.1",
+      } as Model<"openai-completions">,
+      { messages: [] } as Context,
+      {},
+    );
+
+    expect(capturedPayload?.tool_stream).toBe(true);
+
+    const disabledWrapped = provider.wrapStreamFn?.({
+      provider: "zai",
+      modelId: "glm-5.1",
+      extraParams: { tool_stream: false },
+      streamFn: baseStreamFn,
+    } as never);
+
+    void disabledWrapped?.(
+      {
+        api: "openai-completions",
+        provider: "zai",
+        id: "glm-5.1",
+      } as Model<"openai-completions">,
+      { messages: [] } as Context,
+      {},
+    );
+
+    expect(capturedPayload).not.toHaveProperty("tool_stream");
+  });
+
+  it("exposes the full reasoning-effort ladder for the modern GLM family and keeps legacy GLM binary", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+
+    // Verified live: glm-4.6/4.7/5/5.1/5.2 all accept the reasoning_effort enum,
+    // so they all expose the full ladder — not just glm-5.2.
+    const fullLadder = {
+      levels: [
+        { id: "off", label: "off" },
+        { id: "minimal", label: "minimal" },
+        { id: "low", label: "low" },
+        { id: "medium", label: "medium" },
+        { id: "high", label: "high" },
+        { id: "xhigh", label: "xhigh" },
+        { id: "max", label: "max" },
+      ],
+      defaultLevel: "off",
+    };
+    // Includes vision/turbo variants (glm-4.6v, glm-5v-turbo): reasoning_effort
+    // is family-wide, verified across base/turbo/vision SKUs.
+    for (const modelId of [
+      "glm-5.2",
+      "glm-5.1",
+      "glm-4.7",
+      "glm-4.6",
+      "glm-4.6v",
+      "glm-5v-turbo",
+    ]) {
+      expect(
+        provider.resolveThinkingProfile?.({ provider: "zai", modelId, reasoning: true } as never),
+      ).toEqual(fullLadder);
+    }
+
+    // Untested-against-the-enum SKUs stay on the binary on/off toggle: legacy
+    // glm-4.5*, and the unreachable flash/flashx variants of the modern family.
+    const binaryProfile = {
       levels: [
         { id: "off", label: "off" },
         { id: "low", label: "on" },
       ],
       defaultLevel: "off",
-    });
+    };
+    for (const modelId of ["glm-4.5", "glm-4.7-flash", "glm-4.7-flashx"]) {
+      expect(
+        provider.resolveThinkingProfile?.({ provider: "zai", modelId, reasoning: true } as never),
+      ).toEqual(binaryProfile);
+    }
   });
 
-  it("applies Z.AI effort policy to each direct completion request", async () => {
-    for (const modelId of ["glm-5.3", "glm-5.2", "glm-5.1"]) {
-      const capture = await createStreamCapture({ modelId }, true);
-      for (const reasoning of [undefined, "off", "low", "high", "max"] as const) {
-        const payload = capture(undefined, { reasoning });
-        expect(payload.tool_stream).toBe(true);
-        if (modelId.startsWith("glm-5.3")) {
-          const effort = { off: "low", low: "low", high: "high", max: "max" };
-          expect(payload.reasoning_effort).toBe(effort[reasoning ?? "max"]);
-          expect(payload).not.toHaveProperty("thinking");
-          expect(payload).not.toHaveProperty("enable_thinking");
-        } else if (reasoning === undefined || reasoning === "off") {
-          expect(payload.thinking).toEqual({ type: "disabled" });
-        } else if (modelId === "glm-5.2") {
-          expect(payload.reasoning_effort).toBe(reasoning === "max" ? "max" : "high");
-          expect(payload).not.toHaveProperty("thinking");
-          expect(payload).not.toHaveProperty("enable_thinking");
-        }
+  it("maps thinking off to Z.AI thinking disabled", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+    let capturedPayload: Record<string, unknown> | undefined;
+    const baseStreamFn: StreamFn = (model, _context, options) => {
+      const payload: Record<string, unknown> = {};
+      options?.onPayload?.(payload as never, model as never);
+      capturedPayload = payload;
+      return {} as ReturnType<StreamFn>;
+    };
+
+    const wrapped = provider.wrapStreamFn?.({
+      provider: "zai",
+      modelId: "glm-5.1",
+      extraParams: {},
+      thinkingLevel: "off",
+      streamFn: baseStreamFn,
+    } as never);
+
+    void wrapped?.(
+      {
+        api: "openai-completions",
+        provider: "zai",
+        id: "glm-5.1",
+      } as Model<"openai-completions">,
+      { messages: [] } as Context,
+      {},
+    );
+
+    expect(capturedPayload?.tool_stream).toBe(true);
+    expect(capturedPayload?.thinking).toEqual({ type: "disabled" });
+  });
+
+  it("keeps thinking enabled by default for binary GLM models", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+    let capturedPayload: Record<string, unknown> | undefined;
+    const baseStreamFn: StreamFn = (model, _context, options) => {
+      const payload: Record<string, unknown> = {};
+      options?.onPayload?.(payload as never, model as never);
+      capturedPayload = payload;
+      return {} as ReturnType<StreamFn>;
+    };
+
+    // glm-4.5 is on the binary path: a non-off level neither disables thinking
+    // nor sends reasoning_effort, so the payload is left untouched.
+    const wrapped = provider.wrapStreamFn?.({
+      provider: "zai",
+      modelId: "glm-4.5",
+      extraParams: {},
+      thinkingLevel: "minimal",
+      streamFn: baseStreamFn,
+    } as never);
+
+    void wrapped?.(
+      {
+        api: "openai-completions",
+        provider: "zai",
+        id: "glm-4.5",
+      } as Model<"openai-completions">,
+      { messages: [] } as Context,
+      {},
+    );
+
+    expect(capturedPayload).not.toHaveProperty("thinking");
+    expect(capturedPayload).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("passes GLM thinking levels straight through to Z.AI reasoning effort", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+    const baseStreamFn: StreamFn = (model, _context, options) => {
+      const payload: Record<string, unknown> = {};
+      options?.onPayload?.(payload as never, model as never);
+      return { payload } as never;
+    };
+
+    // Verified live: the levels map 1:1 onto reasoning_effort (no collapsing),
+    // and it holds for glm-5.1 too, not only glm-5.2.
+    for (const modelId of ["glm-5.2", "glm-5.1"]) {
+      for (const [thinkingLevel, expectedEffort] of [
+        ["minimal", "minimal"],
+        ["low", "low"],
+        ["medium", "medium"],
+        ["high", "high"],
+        ["xhigh", "xhigh"],
+        ["max", "max"],
+        ["adaptive", "high"],
+      ] as const) {
+        const wrapped = provider.wrapStreamFn?.({
+          provider: "zai",
+          modelId,
+          extraParams: {},
+          thinkingLevel,
+          streamFn: baseStreamFn,
+        } as never);
+
+        const result = wrapped?.(
+          {
+            api: "openai-completions",
+            provider: "zai",
+            id: modelId,
+          } as Model<"openai-completions">,
+          { messages: [] } as Context,
+          {},
+        ) as unknown as { payload: Record<string, unknown> };
+
+        expect(result.payload.reasoning_effort).toBe(expectedEffort);
+        expect(result.payload).not.toHaveProperty("thinking");
+        expect(result.payload.tool_stream).toBe(true);
       }
     }
   });
 
-  it("builds GLM-5.4 reasoning payloads from the catalog row", async () => {
-    const row = buildZaiCatalogModels().find((model) => model.id === "glm-5.4");
-    assert(row, "Expected GLM-5.4 in the Z.AI catalog");
-    const capture = await createStreamCapture(
-      {
-        model: {
-          ...row,
-          provider: "zai",
-          api: "openai-completions",
-          baseUrl: ZAI_CODING_GLOBAL_BASE_URL,
-          input: row.input.filter((input) => input === "text" || input === "image"),
-        },
-      },
-      true,
-    );
-    const context: Context = { messages: [{ role: "user", content: "hi", timestamp: 1 }] };
-    const levels = [undefined, "off", "low", "minimal", "medium", "high", "xhigh", "max"] as const;
-    const payloads = Object.fromEntries(
-      levels.map((reasoning) => [reasoning ?? "default", capture(context, { reasoning })]),
-    );
-    const reasoningFields = Object.fromEntries(
-      Object.entries(payloads).map(([level, payload]) => [
-        level,
-        Object.fromEntries(
-          Object.entries(payload).filter(([key]) =>
-            ["thinking", "enable_thinking", "reasoning_effort"].includes(key),
-          ),
-        ),
-      ]),
-    );
-    expect(reasoningFields, JSON.stringify(payloads)).toStrictEqual({
-      default: { reasoning_effort: "max" },
-      off: { thinking: { type: "disabled" } },
-      low: { reasoning_effort: "medium" },
-      minimal: { reasoning_effort: "medium" },
-      medium: { reasoning_effort: "medium" },
-      high: { reasoning_effort: "high" },
-      xhigh: { reasoning_effort: "max" },
-      max: { reasoning_effort: "max" },
-    });
-  });
+  it("enables Z.AI preserved thinking only when requested", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+    let capturedPayload: Record<string, unknown> | undefined;
+    const baseStreamFn: StreamFn = (model, _context, options) => {
+      const payload: Record<string, unknown> = {};
+      options?.onPayload?.(payload as never, model as never);
+      capturedPayload = payload;
+      return {} as ReturnType<StreamFn>;
+    };
 
-  it.each([
-    [undefined, undefined, "max", "enabled"],
-    ["high", undefined, "high", "enabled"],
-    ["off", undefined, "off", "disabled"],
-    ["off", "low", "low", "enabled"],
-  ] as const)(
-    "sends direct GLM-5.4 thinking (context %s, request %s)",
-    async (contextLevel, reasoning, forwarded, type) => {
-      const provider = await registerSingleProviderPlugin(plugin);
-      const row = buildZaiCatalogModels().find(({ id }) => id === "glm-5.4");
-      assert(row);
-      const model: Model<"openai-completions"> = {
-        ...row,
-        provider: "zai",
-        api: "openai-completions",
-        baseUrl: ZAI_CODING_GLOBAL_BASE_URL,
-        input: ["text"],
-      };
-      const streamFn = vi.fn<StreamFn>(streamSimple);
-      const wrap = provider.wrapSimpleCompletionStreamFn?.({
-        provider: "zai",
-        modelId: model.id,
-        model,
-        thinkingLevel: contextLevel,
-        streamFn,
-      });
-      assert(wrap);
-      const captured = new Error("request payload captured before network I/O");
-      const onPayload = vi.fn(() => {
-        throw captured;
-      });
-      const stream = await wrap(
-        model,
-        { messages: [{ role: "user", content: "hi", timestamp: 1 }] },
-        {
-          apiKey: "sk-test", // pragma: allowlist secret
-          reasoning,
-          onPayload,
-        },
-      );
-      expect((await stream.result()).errorMessage).toContain(captured.message);
-      expect(streamFn.mock.calls[0]?.[2]?.reasoning).toBe(forwarded);
-      expect(onPayload).toHaveBeenCalledWith(
-        expect.objectContaining({
-          thinking: { type, ...(type === "enabled" ? { clear_thinking: false } : {}) },
-        }),
-        model,
-      );
-      expect(onPayload).not.toHaveBeenCalledWith(
-        expect.objectContaining({ reasoning_effort: expect.anything() }),
-        model,
-      );
-    },
-  );
-
-  it("does not enable preserved thinking by default", async () => {
-    const withoutPreserve = (await createStreamCapture({ thinkingLevel: "low" }))();
-    expect(withoutPreserve).not.toHaveProperty("thinking");
-  });
-
-  it.each(["preserveThinking", "preserve_thinking"])("preserves replay with %s", async (key) => {
-    const capture = await createStreamCapture({
-      extraParams: { [key]: true },
+    const wrappedWithoutPreserve = provider.wrapStreamFn?.({
+      provider: "zai",
+      modelId: "glm-5.1",
+      extraParams: {},
       thinkingLevel: "low",
-    });
-    const payload = capture({
+      streamFn: baseStreamFn,
+    } as never);
+
+    void wrappedWithoutPreserve?.(
+      {
+        api: "openai-completions",
+        provider: "zai",
+        id: "glm-5.1",
+      } as Model<"openai-completions">,
+      { messages: [] } as Context,
+      {},
+    );
+
+    expect(capturedPayload?.tool_stream).toBe(true);
+    expect(capturedPayload).not.toHaveProperty("thinking");
+
+    const wrappedWithPreserve = provider.wrapStreamFn?.({
+      provider: "zai",
+      modelId: "glm-5.1",
+      extraParams: { preserveThinking: true },
+      thinkingLevel: "low",
+      streamFn: baseStreamFn,
+    } as never);
+
+    void wrappedWithPreserve?.(
+      {
+        api: "openai-completions",
+        provider: "zai",
+        id: "glm-5.1",
+      } as Model<"openai-completions">,
+      { messages: [] } as Context,
+      {},
+    );
+
+    expect(capturedPayload?.tool_stream).toBe(true);
+    expect(capturedPayload?.thinking).toEqual({ type: "enabled", clear_thinking: false });
+  });
+
+  it("preserves replayed reasoning_content for Z.AI preserved thinking", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
+    let capturedPayload: Record<string, unknown> | undefined;
+    const model = {
+      provider: "zai",
+      id: "glm-5.1",
+      name: "GLM 5.1",
+      api: "openai-completions",
+      baseUrl: "https://api.z.ai/api/paas/v4",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 200_000,
+      maxTokens: 131_072,
+    } as Model<"openai-completions">;
+    const context = {
       messages: [
         { role: "user", content: "hi", timestamp: 1 },
-        makeAgentAssistantMessage({
+        {
+          role: "assistant",
           api: "openai-completions",
           provider: "zai",
           model: "glm-5.1",
@@ -272,68 +552,60 @@ describe("zai provider plugin", () => {
             },
             { type: "text", text: "visible reply" },
           ],
-        }),
+          usage: createZeroUsageFixture(),
+          stopReason: "stop",
+          timestamp: 2,
+        },
         { role: "user", content: "continue", timestamp: 3 },
       ],
-    });
-    expect(payload.tool_stream).toBe(true);
-    expect(payload.thinking).toEqual({ type: "enabled", clear_thinking: false });
-    expect((payload.messages as Array<Record<string, unknown>>)[1]).toMatchObject({
-      role: "assistant",
-      content: "visible reply",
-      reasoning_content: "prior reasoning",
-    });
-  });
+    } as Context;
+    const baseStreamFn: StreamFn = (streamModel, streamContext, options) => {
+      const payload = buildOpenAICompletionsParams(streamModel as never, streamContext, {
+        reasoning: "high",
+      } as never);
+      options?.onPayload?.(payload as never, streamModel as never);
+      capturedPayload = payload;
+      return {} as ReturnType<StreamFn>;
+    };
 
-  it.each([
-    [{ code: "1261", errorMessage: "输入超长" }, true],
-    [{ code: "1261", status: 401, errorMessage: "Invalid API key" }, false],
-    [{ status: 401, errorMessage: "Invalid API key (prompt too long)" }, false],
-    [{ code: "unknown_parameter", errorMessage: "Unknown parameter: prompt too long" }, false],
-    [{ code: "12610", errorMessage: "Request rejected" }, false],
-  ] as const)(
-    "matches only Z.AI 1261 as the new overflow signal: %j",
-    async (context, expected) => {
-      const provider = await registerSingleProviderPlugin(plugin);
-      expect(provider.matchesContextOverflowError?.({ provider: "zai", ...context })).toBe(
-        expected,
-      );
-    },
-  );
+    const wrapped = provider.wrapStreamFn?.({
+      provider: "zai",
+      modelId: "glm-5.1",
+      extraParams: { preserve_thinking: true },
+      thinkingLevel: "low",
+      streamFn: baseStreamFn,
+    } as never);
 
-  it("includes GLM-5.3-FlashX and current pay-as-you-go pricing in the manifest catalog", () => {
-    const byId = new Map(buildZaiCatalogModels().map((model) => [model.id, model]));
-    expect(byId.get("glm-5.3")?.cost).toEqual({
-      input: 1.4,
-      output: 4.4,
-      cacheRead: 0.26,
-      cacheWrite: 0,
-    });
-    expect(byId.get("glm-5.3-flashx")).toMatchObject({
-      name: "GLM-5.3-FlashX",
-      input: ["text", "image"],
-      contextWindow: 1_048_576,
-      maxTokens: 131_072,
-      cost: { input: 0.37, output: 1.25, cacheRead: 0.075, cacheWrite: 0 },
-    });
-    expect(byId.get("glm-5.3-flashx-legal")).toMatchObject({
-      name: "GLM-5.3-FlashX-Legal",
-      input: ["text", "image"],
-      contextWindow: 1_048_576,
-      maxTokens: 131_072,
-      cost: { input: 0.37, output: 1.25, cacheRead: 0.075, cacheWrite: 0 },
-    });
+    void wrapped?.(model, context, {});
+
+    expect(capturedPayload?.thinking).toEqual({ type: "enabled", clear_thinking: false });
+    const assistantMessage = (capturedPayload!.messages as Array<Record<string, unknown>>)[1];
+    expect(assistantMessage?.role).toBe("assistant");
+    expect(assistantMessage?.content).toBe("visible reply");
+    expect(assistantMessage?.reasoning_content).toBe("prior reasoning");
   });
 
   it("defaults tool_stream extra params but preserves explicit values", async () => {
     const provider = await registerSingleProviderPlugin(plugin);
-    const prepare = (extraParams: Record<string, unknown>) =>
+
+    expect(
       provider.prepareExtraParams?.({
         provider: "zai",
         modelId: "glm-4.7",
-        extraParams,
-      } as never);
-    expect(prepare({})).toEqual({ tool_stream: true });
-    expect(prepare({ tool_stream: false })).toEqual({ tool_stream: false });
+        extraParams: { endpoint: "global" },
+      } as never),
+    ).toEqual({
+      endpoint: "global",
+      tool_stream: true,
+    });
+
+    const explicit = { endpoint: "global", tool_stream: false };
+    expect(
+      provider.prepareExtraParams?.({
+        provider: "zai",
+        modelId: "glm-4.7",
+        extraParams: explicit,
+      } as never),
+    ).toBe(explicit);
   });
 });

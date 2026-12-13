@@ -1,11 +1,11 @@
 ---
 title: "Skills config"
 sidebarTitle: "Skills config"
-summary: "Full reference for the skills.* config schema, agent allowlists, workshop settings, and sandbox env var handling."
+summary: "Full reference for the skills.* config schema, agent allowlists, Skill Workshop and Skill Forge settings, and sandbox env var handling."
 read_when:
   - Configuring skill loading, install, or gating behavior
   - Setting per-agent skill visibility
-  - Adjusting Skill Workshop learning mode or size limits
+  - Adjusting Skill Workshop learning mode or size limits, or Skill Forge approvals
 ---
 
 Most skills configuration lives under `skills` in
@@ -25,6 +25,10 @@ Most skills configuration lives under `skills` in
       preferBrew: true,
       nodeManager: "npm",
       allowUploadedArchives: false,
+    },
+    forge: {
+      autonomous: { mode: "auto" },
+      maxSkillBytes: 40000,
     },
     entries: {
       "image-lab": {
@@ -61,13 +65,11 @@ Most skills configuration lives under `skills` in
 </ParamField>
 
 <ParamField path="skills.load.watch" type="boolean" default="true">
-  Enable automatic skill discovery from filesystem events, including nested files
-  under grouped roots. A safety rescan every 30 minutes catches missed events.
-  Set to `false` to disable automatic observation. Explicit OpenClaw skill changes,
+  Enable passive automatic skill discovery. One background worker checks local
+  skill roots about once per minute, including nested files under grouped roots.
+  Set to `false` to disable passive rescans. Explicit OpenClaw skill changes,
   relevant configuration changes, and Gateway startup still request an immediate
   rescan. Existing sessions use changed snapshots on their next agent turn.
-  To reload an externally installed or replaced skill immediately, open Skills
-  and choose Refresh. Wait for the refresh to finish, then retry the request.
 </ParamField>
 
 ## Install (`skills.install`)
@@ -78,7 +80,7 @@ Most skills configuration lives under `skills` in
 
 <ParamField path="skills.install.nodeManager" type='"npm" | "pnpm" | "yarn" | "bun"' default='"npm"'>
   Node package manager preference for skill installs. This only affects skill
-  installs. Node remains the primary and recommended OpenClaw runtime; Bun 1.4.4+
+  installs. Node remains the primary and recommended OpenClaw runtime; Bun 1.4+
   with WAL-reset-safe `node:sqlite` is supported as an explicit runtime opt-in.
   `openclaw setup --node-manager` and `openclaw onboard --node-manager` accept
   `npm`, `pnpm`, or `bun`; set `"yarn"` directly in config for Yarn-backed skill
@@ -281,8 +283,8 @@ process.stdin.on("end", () => {
 
 <ParamField path="skills.allowBundled" type="string[]">
   Optional allowlist for **bundled** skills only. When set, only bundled
-  skills in the list are eligible; an empty list disables all bundled skills.
-  Managed, agent-level, and workspace skills are unaffected.
+  skills in the list are eligible. Managed, agent-level, and workspace
+  skills are unaffected.
 </ParamField>
 
 ## Per-skill entries (`skills.entries`)
@@ -323,6 +325,7 @@ different visible skill set per agent.
     ownership: "explicit",
     defaults: {
       skills: ["github", "weather"], // shared baseline
+      heartbeat: { agentId: "writer" },
       systemAgent: { agentId: "writer" },
       authInheritance: { agentId: "writer" },
     },
@@ -360,30 +363,22 @@ different visible skill set per agent.
   credentials at the MCP server.
 </Warning>
 
-<a id="workshop-skills-workshop" />
+## Skill Forge (`skills.forge`)
 
-## Workshop settings
+In this fork, Skill Workshop learning and Skill Forge lifecycle settings share
+the `skills.forge` block. `skills.workshop` is a retired key: strict validation
+rejects it and `openclaw doctor --fix` moves its settings to `skills.forge`.
 
-Skill Workshop is a bundled plugin, so its settings live under
-`plugins.entries.skill-workshop.config`. Older configs kept them in
-`skills.workshop`; `openclaw doctor --fix` moves them, and `openclaw update`
-runs that repair for you.
-
-<ParamField path="plugins.entries.skill-workshop.config.autonomous.mode" type='"off" | "propose" | "auto"' default='"auto"'>
+<ParamField path="skills.forge.autonomous.mode" type='"off" | "auto"' default='"auto"'>
   `auto` lets agents save and update Workshop skills: a background review runs
-  after substantial work, learned skills unused for 30 days are archived, and
-  one oversized learned skill a day is [dieted](/tools/skill-workshop#skill-diet).
-  Review changes appear as a **Learned** row in the Control UI chat, separately
-  from the assistant’s answer and collapsed **Worked** activity. Older plain-text
-  review notices also stay separate. Every change can be undone. `propose` runs
-  the background review but saves its changes as
-  [drafts](/tools/skill-workshop#drafts) to review with `/learn drafts`; it does
-  not archive or diet skills. `off` disables the background review,
-  unused-skill cleanup, and the skill diet. User-prompted skill creation, `/learn`, and manual
-  learning sessions work in every mode.
+  after substantial work, and learned skills unused for 30 days are archived.
+  Review changes appear as a **Learned** row in the Control UI chat, and every
+  change can be undone. `off` disables the background review and unused-skill cleanup.
+  User-prompted skill creation, `/learn`, and manual learning sessions work in
+  both modes.
 </ParamField>
 
-<ParamField path="plugins.entries.skill-workshop.config.autonomous.channelNotices" type="boolean" default="false">
+<ParamField path="skills.workshop.autonomous.channelNotices" type="boolean" default="false">
   When `true`, background review notices are posted to channel conversations
   (except Slack) with an **Undo** button; the Control UI shows that message as
   plain text. When `false`, they appear only as the **Learned** row in the
@@ -393,16 +388,30 @@ runs that repair for you.
 See [Self-learning](/tools/self-learning) for eligibility, privacy, cost,
 and troubleshooting.
 
-<ParamField path="plugins.entries.skill-workshop.config.maxSkillBytes" type="number" default="40000">
+<ParamField path="skills.forge.maxSkillBytes" type="number" default="40000">
   Maximum `SKILL.md` size in bytes for Workshop skills (allowed range:
   1024-200000). Skill descriptions are capped at 1024 bytes separately; keep
   them near 160 bytes because they appear in discovery and listing output.
 </ParamField>
 
-`openclaw doctor --fix` also migrates configs from the removed proposal queue:
-it maps `skills.workshop.autonomous.enabled: true` to `mode: "propose"`
-(`false` to `"off"`) and deletes `skills.workshop.approvalPolicy` and
-`skills.workshop.maxPending` before moving the remaining settings.
+<ParamField path="skills.forge.approvalPolicy" type='"pending" | "auto"' default='"pending"'>
+  Skill Forge only. `pending` requires operator approval before an agent
+  promotes or retires a forged skill; `auto` lets the agent perform those
+  lifecycle actions without a prompt. It does not affect Skill Workshop edits.
+</ParamField>
+
+<ParamField path="skills.forge.autoInvoke" type="boolean" default="true">
+  Skill Forge only. Inlines a promoted recovery skill's guidance into a
+  matching failed tool result and records the use. Set `false` to stop the
+  runtime nudge without unloading the skills.
+</ParamField>
+
+`openclaw doctor --fix` migrates configs from the removed proposal flow: it
+moves `skills.workshop` to `skills.forge`, changes `autonomous.mode: "propose"`
+to `"off"`, and deletes the retired `maxPending` and
+`allowSymlinkTargetWrites` settings. Run
+`openclaw config set skills.forge.autonomous.mode auto` to turn automatic
+learning back on.
 
 See [Skill Workshop](/tools/skill-workshop) for the skill lifecycle, CLI
 commands, agent tool parameters, and Gateway methods this config controls.

@@ -1,4 +1,3 @@
-import type { ModelFetchOptions } from "@openclaw/ai";
 import {
   emitModelTransportDebug,
   emitModelTransportError,
@@ -11,36 +10,22 @@ import {
   parseStrictFiniteNumber,
 } from "@openclaw/normalization-core/number-coercion";
 import {
-  isManagedProxyActive,
+  fetchWithSsrFGuard,
   withTrustedEnvProxyGuardedFetchMode,
 } from "../infra/net/fetch-guard.js";
 import { wrapGuardedBodyStream } from "../infra/net/guarded-body-stream.js";
 import { shouldUseEnvHttpProxyForUrl } from "../infra/net/proxy-env.js";
 import { formatModelTransportContext } from "../llm/model-transport-context.js";
-import {
-  claimTargetedProbeFetch,
-  waitForOrdinaryProviderSend,
-} from "../llm/provider-rate-limit.js";
 import type { Model } from "../llm/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { getProviderAuthAuthority } from "../plugins/provider-auth-authority.js";
-import {
-  readDebugProxyChildUpstreamEnv,
-  resolveEnabledDebugProxySettings,
-} from "../proxy-capture/env.js";
+import { resolveDebugProxySettings } from "../proxy-capture/env.js";
 import { isRetryableProviderHttpStatus } from "./failover/retry-evidence.js";
+import { acquireProviderRequestSlot } from "./provider-concurrency-gate.js";
 import {
-  formatProviderErrorPayload,
   ProviderHttpError,
   readResponseTextLimited,
   summarizeProviderTransportError,
-  truncateErrorDetail,
 } from "./provider-http-errors.js";
-import {
-  attachLocalServiceDiagnostics,
-  getLocalServiceDiagnosticTail,
-} from "./provider-local-service-diagnostics.js";
-import { withLocalServiceResponseDiagnostics } from "./provider-local-service-response.js";
 import type { ProviderLocalServiceLease } from "./provider-local-service-target.js";
 import { ensureModelProviderLocalService } from "./provider-local-service.js";
 import {
@@ -54,13 +39,12 @@ import {
   mergeModelProviderRequestOverrides,
   resolveProviderRequestPolicyConfig,
 } from "./provider-request-config.js";
-import { redactProviderResponseErrorText } from "./provider-request-header-redaction.js";
-import { fetchWithProviderHttpGuard } from "./provider-transport-dispatcher-pool.js";
+import { getProviderTransportDispatcherPool } from "./provider-transport-dispatcher-pool.js";
 import { requestBodyHasStreamTrue } from "./provider-transport-request-body.js";
 import { swapSecretSentinelsForEgress } from "./provider-transport-secret-egress.js";
 import {
   cancelReaderBestEffort,
-  findSseEventEnd,
+  findSseEventBoundary,
   hasReadableSseData,
   isProviderJsonContentType,
   prepareOpenAISdkSseResponse,
@@ -95,8 +79,8 @@ function classifyOpenAISdkStreamBodyPrefix(text: string): OpenAISdkStreamBodyKin
   if (/^(?::|(?:data|event|id|retry)(?::|\r?\n|\r))/u.test(trimmed)) {
     return "sse";
   }
-  const end = findSseEventEnd(text);
-  if (end !== -1 && hasReadableSseData(text.slice(0, end))) {
+  const boundary = findSseEventBoundary(text);
+  if (boundary && hasReadableSseData(text.slice(0, boundary.index))) {
     return "sse";
   }
   return "unknown";
@@ -221,7 +205,7 @@ function shouldBypassLongSdkRetry(response: Response): boolean {
     return false;
   }
 
-  const retryAfterSeconds = parseRetryAfterSeconds(response.headers, Date.now(), status);
+  const retryAfterSeconds = parseRetryAfterSeconds(response.headers);
   if (retryAfterSeconds !== undefined) {
     return retryAfterSeconds > maxWaitSeconds;
   }
@@ -234,7 +218,6 @@ function buildManagedResponse(
   release: () => Promise<void>,
   refreshTimeout?: () => void,
   localServiceLease?: ProviderLocalServiceLease,
-  signal?: AbortSignal,
 ): Response {
   const finalizeLocalServiceLease = () => {
     localServiceLease?.release();
@@ -245,27 +228,25 @@ function buildManagedResponse(
   }
   const wrappedBody = wrapGuardedBodyStream({
     body: response.body,
-    task: "http:provider:body",
     // Lease release must survive a failed guard release so local services do not leak.
-    cleanup: () => release().finally(finalizeLocalServiceLease),
+    cleanup: async () => {
+      try {
+        await release().catch(() => undefined);
+      } finally {
+        finalizeLocalServiceLease();
+      }
+    },
     refreshTimeout,
-    mapError: localServiceLease
-      ? (error) => attachLocalServiceDiagnostics(error, localServiceLease, signal)
-      : undefined,
   });
   return new Response(wrappedBody, response);
 }
 
 function resolveModelRequestPolicy(model: Model) {
-  const debugProxy = resolveEnabledDebugProxySettings();
-  const usesHttps = URL.parse(model.baseUrl)?.protocol === "https:";
-  // Guarded HTTPS already forwards captures to the parent. Keep that relay
-  // out of destination routing rather than granting a loopback proxy exception.
-  const proxyEnv =
-    usesHttps && debugProxy?.required && !isManagedProxyActive()
-      ? readDebugProxyChildUpstreamEnv()
+  const debugProxy = resolveDebugProxySettings();
+  const explicitDebugProxyUrl =
+    debugProxy.enabled && debugProxy.proxyUrl && URL.parse(model.baseUrl)?.protocol === "https:"
+      ? debugProxy.proxyUrl
       : undefined;
-  const explicitDebugProxyUrl = usesHttps && !proxyEnv ? debugProxy?.proxyUrl : undefined;
   const request = mergeModelProviderRequestOverrides(getModelProviderRequestTransport(model), {
     proxy: explicitDebugProxyUrl
       ? {
@@ -275,7 +256,7 @@ function resolveModelRequestPolicy(model: Model) {
       : undefined,
   });
   const routeFacts = getModelProviderRequestRouteFacts(model);
-  const requestConfig = resolveProviderRequestPolicyConfig({
+  return resolveProviderRequestPolicyConfig({
     provider: model.provider,
     api: model.api,
     baseUrl: model.baseUrl,
@@ -284,7 +265,6 @@ function resolveModelRequestPolicy(model: Model) {
     transport: "stream",
     request,
   });
-  return { requestConfig, proxyEnv };
 }
 
 export function resolveModelRequestTimeoutMs(
@@ -301,14 +281,12 @@ export function resolveModelRequestTimeoutMs(
 export function buildGuardedModelFetch(
   model: Model,
   timeoutMs?: number,
-  options?: ModelFetchOptions,
+  options?: { sanitizeSse?: boolean; onSseComment?: () => void },
 ): typeof fetch {
-  const assertAuthCurrent = getProviderAuthAuthority(model);
-  const { requestConfig, proxyEnv } = resolveModelRequestPolicy(model);
+  const requestConfig = resolveModelRequestPolicy(model);
   const dispatcherPolicy = buildProviderRequestDispatcherPolicy(requestConfig);
   const requestTimeoutMs = resolveModelRequestTimeoutMs(model, timeoutMs);
   return async (input, init) => {
-    assertAuthCurrent?.();
     const diagnosticContext = formatModelTransportContext();
     let localServiceLease: ProviderLocalServiceLease | undefined;
     const request = input instanceof Request ? new Request(input, init) : undefined;
@@ -366,22 +344,26 @@ export function buildGuardedModelFetch(
         },
       },
       dispatcherPolicy,
-      ...(proxyEnv ? { proxyEnv } : {}),
+      dispatcherPool: getProviderTransportDispatcherPool(),
       timeoutMs: requestTimeoutMs,
       ...(baseSignal ? { signal: baseSignal } : {}),
       // Provider transport intentionally keeps the secure default and never
       // replays unsafe request bodies across cross-origin redirects.
       allowCrossOriginUnsafeRedirectReplay: false,
-      // Local service preparation, DNS and capture admission may outlive the credential owner.
-      beforeRequest: () => {
-        assertAuthCurrent?.();
-        claimTargetedProbeFetch(model, baseInit?.headers);
-      },
       ...(policy ? { policy } : {}),
     };
-    let result: Awaited<ReturnType<typeof fetchWithProviderHttpGuard>>;
+    let result: Awaited<ReturnType<typeof fetchWithSsrFGuard>>;
     const fetchStartedAt = Date.now();
-    const useEnvProxy = !dispatcherPolicy && shouldUseEnvHttpProxyForUrl(url, proxyEnv);
+    const useEnvProxy = !dispatcherPolicy && shouldUseEnvHttpProxyForUrl(url);
+    // Hold a provider concurrency slot for the whole request+stream lifetime so
+    // simultaneous in-flight calls stay under the provider's ceiling (e.g. Z.ai
+    // 429 "1302"). Undefined limit = no-op. Released once the response body
+    // finishes (via buildManagedResponse) or on early failure (catch below).
+    const releaseSlot = await acquireProviderRequestSlot(
+      model.provider,
+      requestConfig.maxConcurrentRequests,
+      baseSignal,
+    );
     emitModelTransportDebug(
       log,
       `[model-fetch] start provider=${model.provider} api=${model.api} model=${model.id} ` +
@@ -396,25 +378,17 @@ export function buildGuardedModelFetch(
         rawHeaders,
         localServiceSignal,
       );
-      const wait = waitForOrdinaryProviderSend(
-        model,
-        rawHeaders,
-        localServiceSignal,
-        requestTimeoutMs,
-      );
-      if (wait) {
-        await wait;
-      }
-      result = await fetchWithProviderHttpGuard(
+      result = await fetchWithSsrFGuard(
         useEnvProxy
           ? withTrustedEnvProxyGuardedFetchMode(guardedFetchOptions)
           : guardedFetchOptions,
       );
     } catch (error) {
-      const remediatedError = withModelProviderNetworkRemediation(
-        await attachLocalServiceDiagnostics(error, localServiceLease, localServiceSignal),
-        { baseUrl: model.baseUrl, providerId: model.provider, url },
-      );
+      const remediatedError = withModelProviderNetworkRemediation(error, {
+        baseUrl: model.baseUrl,
+        providerId: model.provider,
+        url,
+      });
       emitModelTransportError(
         log,
         "model-fetch",
@@ -423,17 +397,20 @@ export function buildGuardedModelFetch(
         baseSignal,
       );
       localServiceLease?.release();
+      releaseSlot();
       throw remediatedError;
     }
+    // Compose the concurrency-slot release into the managed-response release so the
+    // slot is freed on the same terminal path as the fetch resources: stream
+    // end/error/cancel, no-body responses, or abandoned bodies.
+    const releaseResultAndSlot = async () => {
+      try {
+        await result.release();
+      } finally {
+        releaseSlot();
+      }
+    };
     let response = result.response;
-    if (localServiceLease && !response.ok) {
-      response = await withLocalServiceResponseDiagnostics(
-        response,
-        getLocalServiceDiagnosticTail(localServiceLease),
-        localServiceSignal,
-        swappedEgress.headers ?? rawHeaders,
-      );
-    }
     const elapsedMs = Date.now() - fetchStartedAt;
     const responseMessage =
       `[model-fetch] response provider=${model.provider} api=${model.api} model=${model.id} ` +
@@ -442,35 +419,7 @@ export function buildGuardedModelFetch(
       `contentType=${response.headers.get("content-type") ?? ""} ` +
       `httpRequestId=${response.headers.get("x-request-id") ?? "unknown"}${diagnosticContext}`;
     if (!response.ok) {
-      // Diagnose rejected payloads without consuming the SDK body or logging echoed requests.
-      const errorDetail =
-        response.status === 400
-          ? await readResponseTextLimited(response.clone(), 16 * 1024, {
-              signal: localServiceSignal
-                ? AbortSignal.any([localServiceSignal, AbortSignal.timeout(1_000)])
-                : AbortSignal.timeout(1_000),
-            })
-              .then((body) =>
-                formatProviderErrorPayload(
-                  // Decode JSON escapes before redaction; formatting may split a credential.
-                  JSON.parse(body, (_key, value: unknown) =>
-                    typeof value === "string"
-                      ? redactProviderResponseErrorText(
-                          value,
-                          swappedEgress.headers ?? rawHeaders ?? {},
-                        )
-                      : value,
-                  ),
-                ),
-              )
-              .catch(() => undefined)
-          : undefined;
-      log.info(
-        responseMessage +
-          (errorDetail
-            ? ` providerError=${JSON.stringify(truncateErrorDetail(errorDetail, 500))}`
-            : ""),
-      );
+      log.info(responseMessage);
     } else {
       emitModelTransportDebug(log, responseMessage);
     }
@@ -491,22 +440,19 @@ export function buildGuardedModelFetch(
       response = await normalizeOpenAISdkStreamContentType({
         response,
         model,
-        release: result.release,
+        release: releaseResultAndSlot,
         localServiceLease,
       });
     }
     response = buildManagedResponse(
       response,
-      result.release,
+      releaseResultAndSlot,
       result.refreshTimeout,
       localServiceLease,
-      // Streaming refreshes this deadline; the acquisition deadline is fixed.
-      result.signal,
     );
     return prepareOpenAISdkSseResponse(response, {
       sanitize: options?.sanitizeSse !== false && shouldSanitizeOpenAISdkSseResponse(model),
       synthesizeJsonAsSse,
-      formatJsonSseData: options?.formatJsonSseData,
       onSseComment: options?.onSseComment,
     });
   };

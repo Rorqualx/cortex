@@ -253,6 +253,9 @@ export function registerCronEditCommand(cron: Command) {
           if (opts.deleteAfterRun || opts.keepAfterRun) {
             patch.deleteAfterRun = Boolean(opts.deleteAfterRun);
           }
+          if (opts.skipMissedRuns) {
+            patch.skipMissedRuns = true;
+          }
           if (typeof opts.session === "string") {
             patch.sessionTarget = sessionTarget;
           }

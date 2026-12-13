@@ -1,24 +1,32 @@
-import type { ProviderStateScope } from "@openclaw/ai/internal/runtime";
 import type { ReasoningStreamPayload } from "../../../auto-reply/get-reply-options.types.js";
 import type { ReplyPayload } from "../../../auto-reply/reply-payload.js";
-import type { SessionDeliveryState } from "../../../config/sessions/types.js";
+import type { ReasoningLevel, VerboseLevel } from "../../../auto-reply/thinking.js";
+import type { SessionEntry } from "../../../config/sessions/types.js";
+import type { GroupToolPolicyConfig } from "../../../config/types.tools.js";
 import type { CronRuntimeAuthority } from "../../../cron/runtime-authority.js";
 import type { CronScheduledToolCallerOrigin } from "../../../cron/scheduled-tool-policy.js";
-import type { CronCreatorAuthorityCapability } from "../../../gateway/cron-creator-authority-grant.types.js";
+import type { RuntimePluginToolGrant } from "../../../plugins/runtime/tool-grant.js";
 import type { CommandQueueEnqueueFn } from "../../../process/command-queue.types.js";
+import type { SkillLibraryAuthoringCapability } from "../../../skills/library/authoring.js";
 import type { ExplicitSkillSelection } from "../../../skills/types.js";
+import type { ModelFallbackAvailability } from "../../agent-scope.js";
 import type { MemoryFlushToolRunContext } from "../../agent-tools.memory-flush.types.js";
 import type { AssistantErrorTranscript } from "../../assistant-error-transcript.js";
 import type { ExecApprovalContinuationPromptRange } from "../../bash-tools.exec-approval-output.js";
 import type { ExecElevatedDefaults, ExecToolDefaults } from "../../bash-tools.exec-types.js";
 import type {
-  AgentRunExecutionContext,
+  AgentRunClientContext,
   AgentRunMessageContext,
   AgentRunChannelContext,
-} from "../../command/execution-context.types.js";
-import type { QueuedAgentRunParams } from "../../command/queued-run-params.types.js";
-import type { AgentStreamParams, ClientToolDefinition } from "../../command/shared-types.js";
+  AgentRunModelOptions,
+  AgentRunInputContext,
+  AgentRunTranscriptContext,
+  AgentRunLifecycle,
+  AgentStreamParams,
+  ClientToolDefinition,
+} from "../../command/shared-types.js";
 import type { ConversationRecallContext } from "../../conversation-recall.types.js";
+import type { CronCreatorAuthorityCapability } from "../../cron-creator-authority-context.js";
 import type {
   BlockReplyChunking,
   EmbeddedAgentEvent,
@@ -30,50 +38,31 @@ import type { ExpectedAgentHarnessRuntimeArtifact } from "../../harness/runtime-
 import type { AgentInternalEvent } from "../../internal-events.js";
 import type { CurrentInboundPromptContext } from "../../internal-runtime-context.js";
 import type { PreparedModelThinkingCapability } from "../../model-catalog-lookup.js";
-import type { ModelFallbackAvailability } from "../../model-fallback.types.js";
-import type { ReplyDeliveryObserver } from "../../reply-completion.js";
-import type { ResolvedToolPromptFinalizer } from "../../resolved-tool-prompt.types.js";
+import type { ModelFallbackRouteResolution } from "../../model-fallback.types.js";
+import type { ReplyDeliveryObserver, ReplyExpectation } from "../../reply-completion.js";
 import type { AgentRunSessionTarget } from "../../run-session-target.types.js";
 import type { EmbeddedRunTrigger } from "../../run-trigger.js";
-import type { PromptMode } from "../../system-prompt.types.js";
-import type { EmbeddedAgentExecutionPhaseInfo } from "../execution-phase.js";
-import type { SessionForkRequest } from "../session-fork-request.js";
+import type { AgentMessage } from "../../runtime/index.js";
+import type { TrustedSubagentCompletionHandoff } from "../../subagents/announce/subagent-announce-handoff.js";
+import type { SilentReplyPromptMode, PromptMode } from "../../system-prompt.types.js";
+import type { EmbeddedAgentExecutionPhase } from "../execution-phase.js";
 import type { BlockReplyFlushContext } from "../types.js";
 import type { AuthProfileFailurePolicy } from "./auth-profile-failure-policy.types.js";
+export type { ClientToolDefinition } from "../../command/shared-types.js";
 export type { CurrentInboundPromptContext } from "../../internal-runtime-context.js";
 
-export type RunEmbeddedAgentParams = Pick<
-  QueuedAgentRunParams,
-  | "toolBindings"
-  | "conversationRoutePeerId"
-  | "conversationToolPolicy"
-  | "memberRoleIds"
-  | "permissionMode"
-  | "sessionRoot"
-  | "blindPrompt"
-  | "modelSelectionLocked"
-  | "authProfileIdSource"
-  | "verboseLevel"
-  | "reasoningLevel"
-  | "trustedInternalHandoff"
-  | "runtimePluginToolGrant"
-  | "silentReplyPromptMode"
-  | "enforceFinalTag"
-  | "silentExpected"
-  | "terminalReplyExpectation"
-  | "suppressTranscriptOnlyAssistantPersistence"
-  | "skillLibraryAuthoring"
-> & {
+export type ResolvedToolPromptFinalizer = (params: {
+  prompt: string;
+  messageToolAvailable: boolean;
+}) => string;
+
+export type RunEmbeddedAgentParams = {
   /** Settles the session's initial workspace attribution before tools can act. */
   awaitSessionDiffBaseline?: () => Promise<void>;
   /** Host-minted parent audience inherited by a trusted internal child run. */
   memoryAudience?: import("../../../plugins/memory-provider-types.js").MemoryAudience;
   /** Detached runs may read session identity but never write its durable transcript or metadata. */
   sessionPersistence?: "durable" | "detached";
-  /** The session's last cache prewarm, which its cache-TTL clock counts; a fork passes its source's. */
-  promptCacheKeepWarm?: import("../../../config/sessions/types.js").SessionEntry["promptCacheKeepWarm"];
-  /** Set only by the writer claim at lane admission; owns the conversation's provider state. */
-  providerStateScope?: ProviderStateScope;
   /** Storage-neutral transcript/session target. Defaults to sessionId/sessionKey/agentId. */
   sessionTarget?: AgentRunSessionTarget;
   /** Provider prompt-cache affinity key; distinct from transcript/session identity. */
@@ -82,7 +71,11 @@ export type RunEmbeddedAgentParams = Pick<
   sandboxSessionKey?: string;
   /** Explicit sandbox and tool-policy owner when the policy session key is unscoped. */
   sandboxAgentId?: string;
-  /** The user, event, automation, or maintenance owner that initiated this run. */
+  /** Out-of-band plugin bindings attached by the run initiator. */
+  toolBindings?: Readonly<Record<string, unknown>>;
+  /** Raw peer observed by the inbound routing owner, before identity linking. */
+  conversationRoutePeerId?: string;
+  /** What initiated this agent run: "user", "heartbeat", "cron", "memory", "overflow", or "manual". */
   trigger?: EmbeddedRunTrigger;
   /** Store-private runtime authority forwarded only by the cron execution owner. */
   scheduledRuntimeAuthority?: CronRuntimeAuthority;
@@ -98,6 +91,10 @@ export type RunEmbeddedAgentParams = Pick<
   messageTo?: string;
   /** Thread/topic identifier for routing replies to the originating thread. */
   messageThreadId?: string | number;
+  /** Trusted channel-configured policy for the admitted conversation turn. */
+  conversationToolPolicy?: GroupToolPolicyConfig;
+  /** Trusted provider role ids for the requester in this group turn. */
+  memberRoleIds?: string[];
   /** Whether workspaceDir points at the canonical agent workspace for bootstrap purposes. */
   isCanonicalWorkspace?: boolean;
   /** Transport-native chat/conversation ID for hook identity context. */
@@ -110,26 +107,45 @@ export type RunEmbeddedAgentParams = Pick<
   disableMessageTool?: boolean;
   swarmCollector?: boolean;
   swarmOutputSchema?: Record<string, unknown>;
+  /** Restrict this reconstructed run to restart-safe tools. */
+  forceRestartSafeTools?: boolean;
+  /** Preserve Code Mode controls for a replay-safe restart recovery turn. */
+  forceCodeModeTools?: boolean;
   /** Invocation-owned Code Mode activation; limits still come from config. */
   codeModeOverride?: boolean | "auto";
   /** Internal one-shot model probe mode: no tools, no workspace/chat prompt policy. */
   modelRun?: boolean;
   /** Setup can reject unavailable endpoints without spending the session retry budget. */
   retryConnectionErrors?: boolean;
-  /** Auxiliary callers can defer transient provider failures to their own scheduler. */
-  retryTransientErrors?: boolean;
   /** Disable trajectory persistence for auxiliary runs with no durable session owner. */
   disableTrajectory?: boolean;
+  /**
+   * Background Workshop review of this conversation: edits of existing skills require a prior
+   * view, and changes credit "review" with this originating session key as their provenance.
+   */
+  skillWorkshopReviewOf?: string;
+  skillLibraryAuthoring?: SkillLibraryAuthoringCapability;
   /** Explicit system prompt mode override for trusted callers. */
   promptMode?: PromptMode;
   /** Keep the message tool available even when a narrow profile would omit it. */
   forceMessageTool?: boolean;
+  /** Include the heartbeat response tool for structured heartbeat outcomes. */
+  enableHeartbeatTool?: boolean;
+  /** Keep the heartbeat response tool available even when a narrow profile would omit it. */
+  forceHeartbeatTool?: boolean;
+  /** Heartbeat-transported turn that continues a conversation (its own command completion). */
+  continuesConversation?: boolean;
   /** Allow runtime plugins for this run to late-bind the gateway subagent. */
   allowGatewaySubagentBinding?: boolean;
-  /** @deprecated Use sessionTarget plus sessionId/sessionKey/agentId for runtime identity. */
+  // Optional: upstream deprecated sessionFile in favor of sessionTarget, and throwaway
+  // embedded runs (e.g. the hidden commitments extractor) are ephemeral with no persisted
+  // transcript. Session-lock/takeover/bootstrap paths only engage when a concrete file is
+  // provided; they no-op for ephemeral runs that omit it.
   sessionFile?: string;
   /** Require file tools to stay within the task workspace without changing exec policy. */
   requireWorkspaceOnly?: true;
+  permissionMode?: SessionEntry["permissionMode"];
+  sessionRoot?: string;
   /** Context supplied by internal producers, separate from inbound prompt text. */
   runtimeContextFragments?: import("../../internal-runtime-context.js").RuntimeContextFragment[];
   /** Finalizes caller-owned guidance after the submitted tool surface is known. */
@@ -145,34 +161,43 @@ export type RunEmbeddedAgentParams = Pick<
   modelThinkingCapability?: PreparedModelThinkingCapability;
   /** Effective model fallback chain for this session attempt. Undefined uses config defaults. */
   modelFallbacksOverride?: string[];
+  /** Fork: whether the caller already resolved the requested model route ("raw" vs "resolved"). */
+  requestedRouteResolution?: ModelFallbackRouteResolution;
   /** Prepared fallback availability fact shared by selection and failure reporting. */
   modelFallbackAvailability?: ModelFallbackAvailability;
   /** Session-pinned embedded harness id. Prevents runtime hot-switching. */
   agentHarnessId?: string;
+  /** Locks the selected model against hooks and fallbacks; does not imply native model ownership. */
+  modelSelectionLocked?: boolean;
   /** Explicit runtime override selected for this turn. Unlike agentHarnessId, this may force OpenClaw. */
   agentHarnessRuntimeOverride?: string;
   /** Verified setup continuation: pin both the harness and its local implementation. */
   expectedAgentHarnessRuntimeArtifact?: ExpectedAgentHarnessRuntimeArtifact;
+  authProfileIdSource?: "auto" | "user";
   /** Disable fallback from the user-selected auth profile for a verification run. */
   allowAuthProfileFallback?: boolean;
+  verboseLevel?: VerboseLevel;
+  reasoningLevel?: ReasoningLevel;
   toolResultFormat?: ToolResultFormat;
   toolProgressDetail?: ToolProgressDetailMode;
+  /** Fork: if true, suppress tool error warning payloads for this run (including mutating tools). */
+  suppressToolErrorWarnings?: boolean;
   /** Bootstrap context mode for workspace file injection. */
   bootstrapContextMode?: "full" | "lightweight";
   /** Optional tool allow-list; when set, only these tools are sent to the model. */
   toolsAllow?: string[];
   /** Preserve the visible tool schemas while allowing execution only for these names. */
   toolExecutionAllow?: readonly string[];
-  /** Set only by `runSessionFork`: each request replays the source session's request first. */
-  sessionForkRequest?: SessionForkRequest;
+  /** Owner-scoped plugin tool grant; normal policy and deny rules still apply. */
+  runtimePluginToolGrant?: RuntimePluginToolGrant;
+  /** Consumed in-process subagent-completion capability; never derived from public input. */
+  trustedInternalHandoff?: TrustedSubagentCompletionHandoff;
   /** Host-stamped exact-run capability for late Codex creator-authority capture. */
   cronCreatorAuthorityCapability?: CronCreatorAuthorityCapability;
   /** Ephemeral reason fresh local-operator cron authority cannot survive this queued turn. */
   cronCreatorAuthorityUnavailableReason?: "queued-local-operator";
   /** Canonical persisted exec policy for this session. */
   execSession?: ExecSessionDefaults;
-  /** Session-owned presentation facts; never current-turn delivery or tool authority. */
-  sessionPromptDelivery?: SessionDeliveryState;
   execOverrides?: Pick<
     ExecToolDefaults,
     | "host"
@@ -192,7 +217,17 @@ export type RunEmbeddedAgentParams = Pick<
   /** Trusted runtime-only authorization for one bounded cross-conversation recall pass. */
   conversationRecall?: ConversationRecallContext;
   onExecutionStarted?: (info?: { lifecycleGeneration?: string; backend?: string }) => unknown;
-  onExecutionPhase?: (info: EmbeddedAgentExecutionPhaseInfo) => void;
+  onExecutionPhase?: (info: {
+    phase: EmbeddedAgentExecutionPhase;
+    provider?: string;
+    model?: string;
+    backend?: string;
+    source?: string;
+    tool?: string;
+    toolCallId?: string;
+    itemId?: string;
+    firstModelCallStarted?: boolean;
+  }) => void;
   onLaneWait?: (info: { waitMs: number; queuedAhead: number; waiting?: boolean }) => void;
   onRunProgress?: (info: {
     reason: string;
@@ -203,12 +238,7 @@ export type RunEmbeddedAgentParams = Pick<
   onSessionIdChanged?: (sessionId: string) => void;
   shouldEmitToolResult?: () => boolean;
   shouldEmitToolOutput?: () => boolean;
-  onAssistantMessageStart?: (assistantMessageIndex?: number) => void | Promise<void>;
-  /**
-   * Completed visible text that an assistant message wrote before its tool calls, for
-   * providers without explicit text phases. Run-local: live surfaces already show it inline.
-   */
-  onCommentaryText?: (payload: { itemId: string; text: string }) => void | Promise<void>;
+  onAssistantMessageStart?: () => void | Promise<void>;
   onBlockReplyFlush?: (context: BlockReplyFlushContext) => void | Promise<void>;
   /** Source-owned final receipt/custody for this input, never mere callback or preview acceptance. */
   resolveReplyDelivery?: ReplyDeliveryObserver;
@@ -233,8 +263,11 @@ export type RunEmbeddedAgentParams = Pick<
   deferTerminalLifecycleEnd?: boolean;
   enqueue?: CommandQueueEnqueueFn;
   gitCoauthorPrompt?: string;
+  silentReplyPromptMode?: SilentReplyPromptMode;
   internalEvents?: AgentInternalEvent[];
   streamParams?: AgentStreamParams;
+  enforceFinalTag?: boolean;
+  silentExpected?: boolean;
   /** Skip per-chunk live visible-text parsing when no live stream consumer exists (e.g. subagents). */
   suppressLiveStreamOutput?: boolean;
   /**
@@ -242,6 +275,11 @@ export type RunEmbeddedAgentParams = Pick<
    * An explicit required reply cannot be waived by this flag or model output.
    */
   allowEmptyAssistantReplyAsSilent?: boolean;
+  /**
+   * Host-owned reply requirement for this input, independent of model output.
+   * Confirmed source delivery and pending custody prevent duplicate recovery.
+   */
+  terminalReplyExpectation?: ReplyExpectation;
   authProfileFailurePolicy?: AuthProfileFailurePolicy;
   /**
    * Use the provider's subscription CLI for one-shot helpers within plan limits.
@@ -255,11 +293,33 @@ export type RunEmbeddedAgentParams = Pick<
    * Probe one transiently cooled profile when sibling models may still be available.
    */
   allowTransientCooldownProbe?: boolean;
+  suppressTranscriptOnlyAssistantPersistence?: boolean;
   assistantErrorTranscript?: AssistantErrorTranscript;
   /** Keep an internal continuation prompt from being replaced by the original prepared turn. */
   skipPreparedUserTurnMessage?: boolean;
   onUserMessagePersistenceInvalidated?: () => void;
-} & AgentRunExecutionContext;
+  /**
+   * Called when a model-visible (non-error, non-transcript-only) assistant turn
+   * is committed to the transcript. Lets the originating channel surface turns
+   * produced outside an active dispatch — e.g. a steered follow-up turn injected
+   * into an already-running embedded run, which no live dispatch is delivering.
+   */
+  onAssistantMessagePersisted?: (message: Extract<AgentMessage, { role: "assistant" }>) => void;
+  /**
+   * Dispose bundled MCP runtimes when the overall run ends instead of preserving
+   * the session-scoped cache. Intended for one-shot local CLI runs that must
+   * exit promptly after emitting the final JSON result.
+   */
+  cleanupBundleMcpOnRunEnd?: boolean;
+  /** Mark explicit one-shot local CLI runs so plugin tools can release resources promptly. */
+  oneShotCliRun?: boolean;
+} & AgentRunClientContext &
+  AgentRunMessageContext &
+  AgentRunChannelContext &
+  AgentRunModelOptions &
+  AgentRunInputContext &
+  AgentRunTranscriptContext &
+  AgentRunLifecycle;
 
 export type EmbeddedForegroundPromptContext = Pick<
   RunEmbeddedAgentParams,
@@ -290,10 +350,11 @@ export type EmbeddedForegroundPromptContext = Pick<
   | "contextWindow"
   | "promptMode"
   | "forceMessageTool"
+  | "enableHeartbeatTool"
+  | "forceHeartbeatTool"
+  | "continuesConversation"
   | "allowGatewaySubagentBinding"
   | "extraSystemPrompt"
-  | "extraSystemPromptTurnContext"
-  | "sessionPromptDelivery"
   | "gitCoauthorPrompt"
   | "silentReplyPromptMode"
   | "ownerNumbers"

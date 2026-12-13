@@ -1,72 +1,64 @@
-import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
-import type { VerboseLevel } from "../../../auto-reply/thinking.js";
-import { formatToolAggregateParts } from "../../../auto-reply/tool-meta.js";
-import { formatInlineCodeSpan } from "../../../shared/markdown-code.js";
-import { isSkillReadRecoveryMessage } from "../../../skills/skill-read-error.js";
-import { resolveToolDisplay } from "../../tool-display.js";
 import {
-  isExecLikeToolName,
-  summarizeToolValidationError,
-  type ToolErrorSummary,
-} from "../../tool-error-summary.js";
+  normalizeOptionalLowercaseString,
+  normalizeOptionalString,
+} from "@openclaw/normalization-core/string-coerce";
+import type { VerboseLevel } from "../../../auto-reply/thinking.js";
+import { formatToolAggregate } from "../../../auto-reply/tool-meta.js";
+import { formatInlineCodeSpan } from "../../../shared/markdown-code.js";
+import { resolveToolDisplay } from "../../tool-display.js";
+import { isExecLikeToolName, type ToolErrorSummary } from "../../tool-error-summary.js";
+import { isLikelyMutatingToolName } from "../../tool-mutation.js";
 
-function formatWarningToolLabel(
-  toolName: string,
-  metas: string[] | undefined,
-  markdown: boolean,
-): string {
-  // Keep the tool label even for compact shell details so warnings name the failed tool.
-  const { label } = resolveToolDisplay({ name: toolName });
-  const { detail } = formatToolAggregateParts(toolName, metas, { markdown });
-  return detail ? `${label}: ${detail}` : label;
+type ToolErrorWarningPolicy = {
+  showWarning: boolean;
+  includeDetails: boolean;
+};
+
+const RECOVERABLE_TOOL_ERROR_KEYWORDS = [
+  "required",
+  "missing",
+  "invalid",
+  "must be",
+  "must have",
+  "needs",
+  "requires",
+] as const;
+
+function isRecoverableToolError(error: string | undefined): boolean {
+  const errorLower = normalizeOptionalLowercaseString(error) ?? "";
+  return RECOVERABLE_TOOL_ERROR_KEYWORDS.some((keyword) => errorLower.includes(keyword));
+}
+function isVerboseToolDetailEnabled(level?: VerboseLevel): boolean {
+  return level === "full";
+}
+
+function shouldMarkNonTerminalToolErrorWarning(lastToolError: ToolErrorSummary): boolean {
+  return lastToolError.middlewareError === true;
 }
 
 /** Always warn when a tool failure would otherwise leave the user with no reply. */
-export function buildFailureWarning(params: {
+function formatToolErrorWarningText(params: {
   lastToolError: ToolErrorSummary;
-  hasUserFacingReply: boolean;
-  verboseLevel?: VerboseLevel;
+  includeDetails: boolean;
   useMarkdown: boolean;
-}): string | undefined {
-  if (params.hasUserFacingReply) {
-    return undefined;
-  }
-  const includeDetails = params.verboseLevel === "full";
-  const toolName = params.lastToolError.dispatchedToolName ?? params.lastToolError.toolName;
-  const { errorCode, meta } = params.lastToolError;
-  if (isSkillReadRecoveryMessage(params.lastToolError.error)) {
-    return `⚠️ ${params.lastToolError.error}`;
-  }
-  if (
-    !includeDetails &&
-    toolName === "knowledge_remember" &&
-    errorCode === "knowledge_publication_conflict" &&
-    meta?.length === 36 &&
-    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(meta)
-  ) {
-    return `⚠️ Knowledge save failed. Inspect request ${meta} with knowledge_mutation.`;
-  }
-  const validationErrorSummary = summarizeToolValidationError(params.lastToolError);
-  const failureVerb =
-    params.lastToolError.executionStarted === false && !validationErrorSummary
-      ? "blocked"
-      : "failed";
+}): string {
+  const failureVerb = params.lastToolError.executionStarted === false ? "blocked" : "failed";
   const terminalDiagnostic = params.lastToolError.terminalDiagnostic;
   if (terminalDiagnostic?.kind === "timeout") {
-    const toolLabel = resolveToolDisplay({ name: toolName }).label;
+    const toolLabel = resolveToolDisplay({ name: params.lastToolError.toolName }).label;
     const count = terminalDiagnostic.partialResults;
     const partialSuffix = count
       ? `; ${count} partial ${count === 1 ? "result is" : "results are"} available`
       : "";
     const errorSuffix =
-      includeDetails && params.lastToolError.error ? `: ${params.lastToolError.error}` : ".";
+      params.includeDetails && params.lastToolError.error ? `: ${params.lastToolError.error}` : ".";
     return `⚠️ ${toolLabel} timed out after ${terminalDiagnostic.timeoutMs / 1000}s${partialSuffix}${errorSuffix}`;
   }
   if (terminalDiagnostic?.kind === "process") {
-    const toolLabel = formatWarningToolLabel(
+    const toolLabel = formatToolAggregate(
       "process",
-      includeDetails ? [terminalDiagnostic.sessionId] : undefined,
-      params.useMarkdown,
+      params.includeDetails ? [terminalDiagnostic.sessionId] : undefined,
+      { markdown: params.useMarkdown },
     );
     const reason =
       terminalDiagnostic.reason.kind === "exit"
@@ -77,33 +69,36 @@ export function buildFailureWarning(params: {
             ? "timed out waiting for output"
             : "timed out";
     const errorSuffix =
-      includeDetails && params.lastToolError.error ? `: ${params.lastToolError.error}` : "";
+      params.includeDetails && params.lastToolError.error ? `: ${params.lastToolError.error}` : "";
     return `⚠️ ${toolLabel} failed (${reason})${errorSuffix}.`;
   }
 
-  const includeError = includeDetails || params.lastToolError.errorCode === "approval_timeout";
-  const errorSuffix =
-    includeError && params.lastToolError.error
-      ? `: ${params.lastToolError.error}`
-      : validationErrorSummary
-        ? ": invalid arguments"
-        : "";
-  if (isExecLikeToolName(toolName)) {
-    const toolLabel = resolveToolDisplay({ name: toolName }).label;
-    const subject = includeDetails
+  const includeError =
+    params.includeDetails || params.lastToolError.errorCode === "approval_timeout";
+  if (isExecLikeToolName(params.lastToolError.toolName)) {
+    const toolLabel = formatToolAggregate(params.lastToolError.toolName, undefined, {
+      markdown: params.useMarkdown,
+    });
+    const subject = params.includeDetails
       ? formatExecLikeFailureSubject(params.lastToolError.meta, params.useMarkdown)
       : "";
-    const conciseExitSuffix = includeDetails
+    const conciseExitSuffix = params.includeDetails
       ? ""
       : formatConciseExecExitSuffix(params.lastToolError.error);
-    return `⚠️ ${toolLabel} ${failureVerb}${subject ? `: ${subject}` : ""}${conciseExitSuffix}${errorSuffix}`;
+    const errorSuffix =
+      includeError && params.lastToolError.error ? `: ${params.lastToolError.error}` : "";
+    return subject
+      ? `⚠️ ${toolLabel} ${failureVerb}: ${subject}${conciseExitSuffix}${errorSuffix}`
+      : `⚠️ ${toolLabel} ${failureVerb}${conciseExitSuffix}${errorSuffix}`;
   }
 
-  const toolSummary = formatWarningToolLabel(
-    toolName,
-    includeDetails && params.lastToolError.meta ? [params.lastToolError.meta] : undefined,
-    params.useMarkdown,
+  const toolSummary = formatToolAggregate(
+    params.lastToolError.toolName,
+    params.includeDetails && params.lastToolError.meta ? [params.lastToolError.meta] : undefined,
+    { markdown: params.useMarkdown },
   );
+  const errorSuffix =
+    includeError && params.lastToolError.error ? `: ${params.lastToolError.error}` : "";
   return `⚠️ ${toolSummary} ${failureVerb}${errorSuffix}`;
 }
 
@@ -296,4 +291,87 @@ function formatConciseExecExitSuffix(error: string | undefined): string {
     /\b(?:command\s+)?(?:failed\s+with\s+exit\s+code|exited\s+with\s+code|exit(?:ed)?\s+code|exit\s+status)\s+(-?\d+)\b/iu,
   )?.[1];
   return code ? ` (exit ${code})` : "";
+}
+/**
+ * Chooses whether a tool failure needs a separate user-visible warning and
+ * whether to include raw details. Mutating failures are stricter because a
+ * silent failed write/send/delete can make the assistant look successful.
+ */
+function resolveToolErrorWarningPolicy(params: {
+  lastToolError: ToolErrorSummary;
+  hasUserFacingReply: boolean;
+  hasUserFacingErrorReply: boolean;
+  hasUserFacingFailureAcknowledgement: boolean;
+  suppressToolErrorWarnings?: boolean | (() => boolean | undefined);
+  verboseLevel?: VerboseLevel;
+}): ToolErrorWarningPolicy {
+  const normalizedToolName = normalizeOptionalLowercaseString(params.lastToolError.toolName) ?? "";
+  let toolErrorWarningOverride: boolean | undefined;
+  let dynamicToolErrorWarningsDisabled = false;
+  if (typeof params.suppressToolErrorWarnings === "function") {
+    toolErrorWarningOverride = params.suppressToolErrorWarnings();
+    dynamicToolErrorWarningsDisabled = toolErrorWarningOverride === false;
+  } else {
+    toolErrorWarningOverride = params.suppressToolErrorWarnings;
+  }
+  const includeDetails =
+    !dynamicToolErrorWarningsDisabled && isVerboseToolDetailEnabled(params.verboseLevel);
+  const suppressToolErrorWarnings = toolErrorWarningOverride === true;
+  if (suppressToolErrorWarnings) {
+    return { showWarning: false, includeDetails };
+  }
+  // sessions_send timeouts and errors are transient inter-session communication
+  // issues — the message may still have been delivered. Suppress warnings to
+  // prevent raw error text from leaking into the chat surface (#23989).
+  if (normalizedToolName === "sessions_send") {
+    return { showWarning: false, includeDetails };
+  }
+  // Mutating branch protects "assistant claims success while a user-visible mutation
+  // silently failed". Shell/exec are the agent's own workspace actions: the model sees
+  // the exit code in-context, and a successful final reply is recovery proof (#103574).
+  // Deliberately ignores mutatingAction for exec: codex marks every commandExecution
+  // mutating fail-closed (replay metadata, not display signal).
+  if (isExecLikeToolName(params.lastToolError.toolName)) {
+    // No recoverable-keyword suppression here: with no reply at all, the exec
+    // warning may be the run's only failure signal.
+    return { showWarning: !params.hasUserFacingReply, includeDetails };
+  }
+  if (params.lastToolError.terminalDiagnostic?.kind === "process") {
+    return { showWarning: !params.hasUserFacingReply, includeDetails };
+  }
+  const isMutatingToolError =
+    params.lastToolError.mutatingAction ?? isLikelyMutatingToolName(params.lastToolError.toolName);
+  if (isMutatingToolError) {
+    return {
+      showWarning: !params.hasUserFacingErrorReply && !params.hasUserFacingFailureAcknowledgement,
+      includeDetails,
+    };
+  }
+  return {
+    showWarning: !params.hasUserFacingReply && !isRecoverableToolError(params.lastToolError.error),
+    includeDetails,
+  };
+}
+
+export function buildFailureWarning(params: {
+  lastToolError: ToolErrorSummary;
+  hasUserFacingReply: boolean;
+  hasUserFacingErrorReply: boolean;
+  hasUserFacingFailureAcknowledgement: boolean;
+  suppressToolErrorWarnings?: boolean | (() => boolean | undefined);
+  verboseLevel?: VerboseLevel;
+  useMarkdown: boolean;
+}): { text: string; nonTerminalToolErrorWarning: boolean } | undefined {
+  const warningPolicy = resolveToolErrorWarningPolicy(params);
+  if (!warningPolicy.showWarning) {
+    return undefined;
+  }
+  return {
+    text: formatToolErrorWarningText({
+      lastToolError: params.lastToolError,
+      includeDetails: warningPolicy.includeDetails,
+      useMarkdown: params.useMarkdown,
+    }),
+    nonTerminalToolErrorWarning: shouldMarkNonTerminalToolErrorWarning(params.lastToolError),
+  };
 }

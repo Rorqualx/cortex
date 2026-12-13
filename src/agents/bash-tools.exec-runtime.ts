@@ -1,89 +1,98 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+/**
+ * Bash exec runtime.
+ * Spawns host/sandbox processes, manages session updates/backgrounding,
+ * approval messaging constants, environment safety, and exit outcome shaping.
+ */
 import path from "node:path";
-import { formatErrorMessage } from "@openclaw/normalization-core/error-coercion";
 import { normalizeStringEntries } from "@openclaw/normalization-core/string-normalization";
+import { emitDiagnosticEventWithTrustedTraceContext } from "../infra/diagnostic-events.js";
 import {
-  captureDiagnosticToolExecutionAwaiting,
-  recordDiagnosticToolExecutionDeadline,
-} from "../infra/diagnostic-tool-execution-liveness.js";
-import type { EventSessionRoutingPolicy } from "../infra/event-session-routing.js";
+  type EventSessionRoutingPolicy,
+  resolveEventSessionKeyForPolicy,
+  scopedHeartbeatWakeOptionsForPolicy,
+} from "../infra/event-session-routing.js";
 import {
+  DEFAULT_EXEC_APPROVAL_TIMEOUT_MS,
   resolveExecApprovalAllowedDecisions,
+  type ExecHost,
   type ExecApprovalDecision,
+  type ExecTarget,
 } from "../infra/exec-approvals.js";
 import {
   execRequestAbortSignal,
   retainExecRequestProcess,
+  readExecRequestOwners,
   withExecRequestOwners,
   type ExecRequestOwner,
 } from "../infra/exec-request-context.js";
+import { requestHeartbeat } from "../infra/heartbeat-wake.js";
+import { isDangerousHostInheritedEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
+import { withSystemEventOwner } from "../infra/system-event-ownership.js";
+import { enqueueSystemEvent, enqueueSystemEventWithReceipt } from "../infra/system-events.js";
+import {
+  shouldApplyOsSandbox,
+  buildSeatbeltConfigWithOverrides,
+  wrapWithSeatbelt,
+} from "../sandbox/os-sandbox.js";
+import type { ResolvedOsSandbox } from "../sandbox/os-sandbox.js";
+import { isSubagentSessionKey } from "../sessions/session-key-utils.js";
+import type { ProcessSession } from "./bash-process-registry.js";
+import { wrapPosixCommandWithPathPrepend } from "./bash-tools.exec-path-prepend.js";
+import type { ExecToolDetails } from "./bash-tools.exec-types.js";
+import type { BashSandboxConfig } from "./bash-tools.shared.js";
+import type { AgentToolResult } from "./runtime/index.js";
+export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
+export {
+  normalizeExecAsk,
+  normalizeExecHost,
+  normalizeExecSecurity,
+  normalizeExecTarget,
+} from "../infra/exec-approvals.js";
+import fs from "node:fs";
 import { logWarn } from "../logger.js";
-import { redactToolPayloadText } from "../logging/redact.js";
-import { withChildProcessOperation } from "../process/spawn-diagnostics.js";
 import type { SpawnInitiation } from "../process/spawn-initiation.js";
-import { getProcessSupervisor, type ManagedRun } from "../process/supervisor/index.js";
-import type { SpawnInput, TerminationReason } from "../process/supervisor/types.js";
-import type {
-  SecretEgressProcessGrant,
-  SecretEgressSentinelBinding,
-} from "../secrets/egress-proxy/proxy-server.js";
-import { registerSecretEgressProxyProcess } from "../secrets/egress-proxy/registry.js";
-import { createDeferredCore } from "../shared/deferred.js";
-/**
- * Spawns host/sandbox processes, manages session updates/backgrounding,
- * approval messaging constants, environment safety, and exit outcome shaping.
- */
-import { formatFencedCodeBlock } from "../shared/markdown-code.js";
+import type { ManagedRun } from "../process/supervisor/index.js";
+import { getProcessSupervisor } from "../process/supervisor/index.js";
+import type { RunExit, TerminationReason } from "../process/supervisor/types.js";
+import type { SecretEgressSentinelBinding } from "../secrets/egress-proxy/proxy-server.js";
+import {
+  detectSshInjectionTarget,
+  injectSshCredential,
+  isSshVaultInjectionAllowed,
+  matchSshVaultEntry,
+} from "../secrets/vault/ssh-injection.js";
+import { getVaultGrant, listVaultSecrets, resolveSshCredential } from "../secrets/vault/store.js";
 import {
   normalizeDeliveryContext,
   type DeliveryContext,
 } from "../utils/delivery-context.shared.js";
 import { resolveSafeTimeoutDelayMs } from "../utils/timer-delay.js";
-import { createProcessSessionId } from "./bash-process-id.js";
-import type { ProcessSession } from "./bash-process-registry.js";
+import { captureAgentToolSourceExecutionGuard } from "./agent-tool-source-execution-guard.js";
 import {
   addSession,
   appendOutput,
-  createProcessSession,
-  markCancellationRequested,
+  markExited,
+  recordNotifyOnExitRemoval,
   resolveProcessCleanupMs,
   waitForExecSession,
+  tail,
 } from "./bash-process-registry.js";
-import { settleHostExecDescendants } from "./bash-tools.exec-descendants.js";
-import { emitExecProcessCompleted } from "./bash-tools.exec-diagnostics.js";
-import { prepareHostExecSpawn, resolveExecLaunchEnv } from "./bash-tools.exec-host-spawn.js";
-import { createExecLaunchLifecycle } from "./bash-tools.exec-launch.js";
+import { createExecLaunchLifecycle, ExecProcessPreflightError } from "./bash-tools.exec-launch.js";
 import {
-  armExecStallNotice,
-  maybeNotifyOnExit,
-  prepareExecExitNotification,
-} from "./bash-tools.exec-notify.js";
-import {
-  buildExecExitOutcome,
-  buildExecRuntimeErrorOutcome,
-  buildStoppedRunExit,
-  EXEC_OUTPUT_FILE_MAX_BYTES,
-  joinExecFailureOutput,
-  type ExecProcessOutcome,
+  compactNotifyOutput,
+  renderExecExitLabel,
+  renderExecOutputText,
   renderExecUpdateText,
 } from "./bash-tools.exec-output.js";
-import type { ExecToolDetails } from "./bash-tools.exec-result.types.js";
-import { settleExecProcessExit } from "./bash-tools.exec-settlement.js";
-import type { DurableExecOptions } from "./bash-tools.exec-types.js";
-import type { BashSandboxConfig } from "./bash-tools.shared.js";
+import { isRequestedExecTargetAllowed } from "./bash-tools.exec-target.js";
 import { chunkString, clampWithDefault, readEnvInt } from "./bash-tools.shared.js";
-import type { ExecApprovalTransport } from "./exec-approval-transport.js";
+import { buildGitHubExecLaunchArgv } from "./github-exec-launch.js";
 import { recordAgentCleanupFailure } from "./run-cleanup-timeout.js";
-import { isAgentRunRestartAbortReason } from "./run-termination.js";
-import type { AgentToolResult } from "./runtime/index.js";
-import { openPrivateTempFileStream, type SpillOwner } from "./sessions/tools/private-temp-file.js";
-import { createStreamingBinaryOutputSanitizer } from "./shell-utils.js";
-import {
-  getGatewayToolCallerIdentity,
-  withoutGatewayToolCallerIdentity,
-} from "./tools/gateway-caller-context.js";
-export { applyPathPrepend, normalizePathPrepend } from "../infra/path-prepend.js";
+import { createSessionSlug } from "./session-slug.js";
+import { maybeWrapCommandWithShellSnapshot } from "./shell-snapshot.js";
+import { createStreamingBinaryOutputSanitizer, getShellConfig } from "./shell-utils.js";
+import { registerTrustedToolNoStartError } from "./tool-result-error.js";
 
 function resolveExecTimeoutMs(timeoutSec: number | null | undefined): number | undefined {
   if (typeof timeoutSec !== "number" || !Number.isFinite(timeoutSec) || timeoutSec <= 0) {
@@ -92,6 +101,43 @@ function resolveExecTimeoutMs(timeoutSec: number | null | undefined): number | u
   return resolveSafeTimeoutDelayMs(timeoutSec * 1000);
 }
 
+/** Removes dangerous inherited host env vars before non-sandboxed execution. */
+export function sanitizeHostBaseEnv(env: Record<string, string>): Record<string, string> {
+  const sanitized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    const upperKey = key.toUpperCase();
+    if (upperKey === "PATH") {
+      sanitized[key] = value;
+      continue;
+    }
+    if (isDangerousHostInheritedEnvVarName(upperKey)) {
+      continue;
+    }
+    sanitized[key] = value;
+  }
+  return sanitized;
+}
+/** Validates caller-provided host env, rejecting dangerous vars and PATH overrides. */
+export function validateHostEnv(env: Record<string, string>): void {
+  for (const key of Object.keys(env)) {
+    const upperKey = key.toUpperCase();
+
+    // 1. Block known dangerous variables (Fail Closed)
+    if (isDangerousHostInheritedEnvVarName(upperKey)) {
+      throw new Error(
+        `Security Violation: Environment variable '${key}' is forbidden during host execution.`,
+      );
+    }
+
+    // 2. Strictly block PATH modification on host
+    // Allowing custom PATH on the gateway/node can lead to binary hijacking.
+    if (upperKey === "PATH") {
+      throw new Error(
+        "Security Violation: Custom 'PATH' variable is forbidden during host execution.",
+      );
+    }
+  }
+}
 /** Default retained aggregate output cap for exec sessions. */
 export const DEFAULT_MAX_OUTPUT = clampWithDefault(
   readEnvInt("OPENCLAW_BASH_MAX_OUTPUT_CHARS", "PI_BASH_MAX_OUTPUT_CHARS"),
@@ -109,8 +155,53 @@ export const DEFAULT_PENDING_MAX_OUTPUT = clampWithDefault(
 /** Fallback PATH used when the process environment has no PATH. */
 export const DEFAULT_PATH =
   process.env.PATH ?? "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+/** Tail length used in background completion notifications. */
+const DEFAULT_NOTIFY_TAIL_CHARS = 400;
+/** Default time an approval can remain pending. */
+export const DEFAULT_APPROVAL_TIMEOUT_MS = DEFAULT_EXEC_APPROVAL_TIMEOUT_MS;
+/** Gateway request timeout for approval registration/wait calls. */
+export const DEFAULT_APPROVAL_REQUEST_TIMEOUT_MS = DEFAULT_APPROVAL_TIMEOUT_MS + 10_000;
 const DEFAULT_APPROVAL_RUNNING_NOTICE_MS = 10_000;
 const APPROVAL_SLUG_LENGTH = 8;
+
+/** Failure categories used to explain exec process exits. */
+export type ExecProcessFailureKind =
+  | "shell-command-not-found"
+  | "shell-not-executable"
+  | "overall-timeout"
+  | "no-output-timeout"
+  | "signal"
+  | "aborted"
+  | "runtime-error";
+
+type ExecExitFailureKind = Exclude<ExecProcessFailureKind, "runtime-error">;
+
+/** Normalized result of a spawned exec process. */
+export type ExecProcessOutcome =
+  | {
+      status: "completed";
+      exitCode: number;
+      exitSignal: NodeJS.Signals | number | null;
+      exitReason?: TerminationReason;
+      durationMs: number;
+      aggregated: string;
+      timedOut: false;
+      noOutputTimedOut?: boolean;
+    }
+  | {
+      status: "failed";
+      exitCode: number | null;
+      exitSignal: NodeJS.Signals | number | null;
+      exitReason?: TerminationReason;
+      durationMs: number;
+      aggregated: string;
+      timedOut: boolean;
+      noOutputTimedOut?: boolean;
+      failureKind: ExecProcessFailureKind;
+      reason: string;
+      /** True when OpenClaw's Linux OOM-score wrapper (linux-oom-score.ts) spawned this child. */
+      oomScoreWrapperSelected?: boolean;
+    };
 
 /** Live handle returned after an exec process has started. */
 export type ExecProcessHandle = {
@@ -122,6 +213,125 @@ export type ExecProcessHandle = {
   /** Immediately suppress all future `onUpdate` calls for this handle. */
   disableUpdates: () => void;
 };
+
+function normalizeExecExitSignal(signal: NodeJS.Signals | number | null): string | undefined {
+  if (signal === null) {
+    return undefined;
+  }
+  return String(signal);
+}
+
+function emitExecProcessCompleted(params: {
+  command: string;
+  mode: "child" | "pty";
+  outcome: ExecProcessOutcome;
+  sessionKey?: string;
+  target: "host" | "sandbox";
+}): void {
+  const exitSignal = normalizeExecExitSignal(params.outcome.exitSignal);
+  // Payload stays untrusted, but the ambient trace context is the OpenClaw run
+  // scope, so exporters may use it to nest the exec span under its run.
+  emitDiagnosticEventWithTrustedTraceContext({
+    type: "exec.process.completed",
+    target: params.target,
+    mode: params.mode,
+    outcome: params.outcome.status,
+    durationMs: params.outcome.durationMs,
+    commandLength: params.command.length,
+    ...(params.sessionKey?.trim() ? { sessionKey: params.sessionKey.trim() } : {}),
+    ...(typeof params.outcome.exitCode === "number" ? { exitCode: params.outcome.exitCode } : {}),
+    ...(exitSignal ? { exitSignal } : {}),
+    ...(params.outcome.status === "failed"
+      ? {
+          timedOut: params.outcome.timedOut,
+          failureKind: params.outcome.failureKind,
+        }
+      : {}),
+  });
+}
+
+/** Renders a host label for user-facing exec policy messages. */
+export function renderExecHostLabel(host: ExecHost) {
+  return host === "sandbox" ? "sandbox" : host === "gateway" ? "gateway" : "node";
+}
+
+/** Renders an exec target label, preserving `auto`. */
+export function renderExecTargetLabel(target: ExecTarget) {
+  return target === "auto" ? "auto" : renderExecHostLabel(target);
+}
+
+/** Resolves configured/requested/elevated exec target into an effective host. */
+export function resolveExecTarget(params: {
+  configuredTarget?: ExecTarget;
+  requestedTarget?: ExecTarget | null;
+  elevatedRequested: boolean;
+  sandboxAvailable: boolean;
+  sandboxRequired?: boolean;
+}) {
+  const sandboxRequired = params.sandboxRequired === true;
+  if (sandboxRequired && !params.sandboxAvailable) {
+    throw registerTrustedToolNoStartError(
+      new Error("This session requires a sandbox, but its sandbox runtime is unavailable."),
+    );
+  }
+  if (sandboxRequired && params.elevatedRequested) {
+    throw registerTrustedToolNoStartError(
+      new Error("Elevated execution is unavailable because this session requires a sandbox."),
+    );
+  }
+  // Session isolation outranks every agent, session, and request-scoped host preference.
+  const configuredTarget = sandboxRequired ? "auto" : (params.configuredTarget ?? "auto");
+  const requestedTarget =
+    params.requestedTarget === "auto" ? null : (params.requestedTarget ?? null);
+  if (sandboxRequired && (requestedTarget === "gateway" || requestedTarget === "node")) {
+    throw registerTrustedToolNoStartError(
+      new Error(
+        `exec host not allowed (requested ${renderExecTargetLabel(requestedTarget)}; this session requires a sandbox).`,
+      ),
+    );
+  }
+  if (
+    requestedTarget &&
+    !isRequestedExecTargetAllowed({
+      configuredTarget,
+      requestedTarget,
+      sandboxAvailable: params.sandboxAvailable,
+    })
+  ) {
+    const allowedConfig = Array.from(
+      new Set(
+        configuredTarget === "auto" &&
+          params.sandboxAvailable &&
+          (requestedTarget === "gateway" || requestedTarget === "node")
+          ? [renderExecTargetLabel(requestedTarget)]
+          : requestedTarget === "gateway" && !params.sandboxAvailable
+            ? ["gateway", "auto"]
+            : [renderExecTargetLabel(requestedTarget), "auto"],
+      ),
+    ).join(" or ");
+    throw registerTrustedToolNoStartError(
+      new Error(
+        `exec host not allowed (requested ${renderExecTargetLabel(requestedTarget)}; ` +
+          `configured host is ${renderExecTargetLabel(configuredTarget)}; ` +
+          `set tools.exec.host=${allowedConfig} to allow this override).`,
+      ),
+    );
+  }
+  const selectedTarget = requestedTarget ?? configuredTarget;
+  const resolvedTarget = params.elevatedRequested
+    ? selectedTarget === "node"
+      ? "node"
+      : "gateway"
+    : selectedTarget;
+  const effectiveHost =
+    resolvedTarget === "auto" ? (params.sandboxAvailable ? "sandbox" : "gateway") : resolvedTarget;
+  return {
+    configuredTarget,
+    requestedTarget,
+    selectedTarget: resolvedTarget,
+    effectiveHost,
+  };
+}
 
 /** Merges shell-discovered PATH entries into an exec environment. */
 export function applyShellPath(env: Record<string, string>, shellPath?: string | null) {
@@ -136,6 +346,87 @@ export function applyShellPath(env: Record<string, string>, shellPath?: string |
   const merged = mergePathPrepend(env[pathKey], entries);
   if (merged) {
     env[pathKey] = merged;
+  }
+}
+
+/** Notifications need start-time routing, but completed logs must not retain
+ * it, including when a task callback or notification throws (upstream 8c293c1). */
+function stripSettledSessionRouting(session: ProcessSession): void {
+  delete session.sessionKey;
+  delete session.agentId;
+  delete session.eventRouting;
+  delete session.notifyDeliveryContext;
+  delete session.notifyOnExit;
+  delete session.notifyOnExitEmptySuccess;
+}
+
+function maybeNotifyOnExit(
+  session: ProcessSession,
+  status: "completed" | "failed",
+  subagentSession: boolean,
+) {
+  if (
+    !session.backgrounded ||
+    !session.notifyOnExit ||
+    session.requestCancelled ||
+    readExecRequestOwners(session)?.some((owner) => owner.signal.aborted) ||
+    session.exitNotified ||
+    session.terminalPollObserved
+  ) {
+    return;
+  }
+  const sessionKey = session.sessionKey?.trim();
+  if (!sessionKey) {
+    return;
+  }
+  session.exitNotified = true;
+  // Requested stops must not wake another turn to relay leftover output.
+  if (session.exitReason === "manual-cancel" && session.finalizationFailed !== true) {
+    return;
+  }
+  const exitLabel = renderExecExitLabel(session);
+  const output = compactNotifyOutput(
+    tail(session.tail || session.aggregated || "", DEFAULT_NOTIFY_TAIL_CHARS),
+  );
+  if (
+    status === "completed" &&
+    session.exitCode === 0 &&
+    !output &&
+    session.notifyOnExitEmptySuccess !== true
+  ) {
+    return;
+  }
+  const summary = output
+    ? `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel}) :: ${output}`
+    : `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel})`;
+  const eventRouting = session.eventRouting ?? {};
+  const eventOptions = {
+    sessionKey: resolveEventSessionKeyForPolicy(sessionKey, eventRouting),
+    deliveryContext: session.notifyDeliveryContext,
+  };
+  const remove = enqueueSystemEventWithReceipt(
+    summary,
+    session.agentId ? withSystemEventOwner(eventOptions, session.agentId) : eventOptions,
+    { allowDuplicate: true },
+  );
+  if (remove) {
+    recordNotifyOnExitRemoval(session, remove);
+  }
+  // Subagent sessions receive exec results via process poll and announce flow;
+  // the heartbeat would fall back to the main session and cause spurious wakes.
+  if (!subagentSession && !isSubagentSessionKey(sessionKey)) {
+    requestHeartbeat(
+      scopedHeartbeatWakeOptionsForPolicy(
+        sessionKey,
+        {
+          source: "exec-event",
+          intent: "event",
+          reason: "exec-event",
+          coalesceMs: 0,
+        },
+        eventRouting,
+      ),
+    );
   }
 }
 
@@ -156,7 +447,11 @@ export function buildApprovalPendingMessage(params: {
   nodeId?: string;
   processContinuationAvailable?: boolean;
 }) {
-  const commandBlock = formatFencedCodeBlock(params.command, "sh");
+  let fence = "```";
+  while (params.command.includes(fence)) {
+    fence += "`";
+  }
+  const commandBlock = `${fence}sh\n${params.command}\n${fence}`;
   const lines: string[] = [];
   const allowedDecisions = params.allowedDecisions ?? resolveExecApprovalAllowedDecisions();
   const decisionText = allowedDecisions.join("|");
@@ -173,21 +468,22 @@ export function buildApprovalPendingMessage(params: {
   lines.push("Command:");
   lines.push(commandBlock);
   lines.push("Mode: foreground (interactive approvals available).");
-  if (params.processContinuationAvailable !== false) {
-    lines.push(
-      allowedDecisions.includes("allow-always")
-        ? "Background mode requires pre-approved policy (allow-always or ask=off)."
-        : "Background mode requires an effective policy that allows pre-approval (for example ask=off).",
-    );
-  }
+  lines.push(
+    allowedDecisions.includes("allow-always")
+      ? "Background mode requires pre-approved policy (allow-always or ask=off)."
+      : "Background mode requires an effective policy that allows pre-approval (for example ask=off).",
+  );
   lines.push(`Reply with: /approve ${params.approvalSlug} ${decisionText}`);
   if (!allowedDecisions.includes("allow-always")) {
-    lines.push("Allow Always is unavailable for this command.");
+    lines.push(
+      "The effective approval policy requires approval every time, so Allow Always is unavailable.",
+    );
   }
   lines.push("If the short code is ambiguous, use the full id in /approve.");
   return lines.join("\n");
 }
 
+/** Normalizes the delay before showing a running approval notice. */
 export function resolveApprovalRunningNoticeMs(value?: number) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return DEFAULT_APPROVAL_RUNNING_NOTICE_MS;
@@ -198,26 +494,170 @@ export function resolveApprovalRunningNoticeMs(value?: number) {
   return Math.floor(value);
 }
 
+/** Emits an exec system event and wakes the routed session when appropriate. */
+export function emitExecSystemEvent(
+  text: string,
+  opts: {
+    sessionKey?: string;
+    contextKey?: string;
+    deliveryContext?: DeliveryContext;
+    eventRouting?: EventSessionRoutingPolicy;
+  },
+) {
+  const sessionKey = opts.sessionKey?.trim();
+  if (!sessionKey) {
+    return;
+  }
+  const eventRouting = opts.eventRouting ?? {};
+  enqueueSystemEvent(text, {
+    sessionKey: resolveEventSessionKeyForPolicy(sessionKey, eventRouting),
+    contextKey: opts.contextKey,
+    deliveryContext: opts.deliveryContext,
+  });
+  // Subagent sessions receive exec results via process poll and announce flow;
+  // the heartbeat would fall back to the main session and cause spurious wakes.
+  if (!isSubagentSessionKey(sessionKey)) {
+    requestHeartbeat(
+      scopedHeartbeatWakeOptionsForPolicy(
+        sessionKey,
+        {
+          source: "exec-event",
+          intent: "event",
+          reason: "exec-event",
+          coalesceMs: 0,
+        },
+        eventRouting,
+      ),
+    );
+  }
+}
+
+export { renderExecUpdateText } from "./bash-tools.exec-output.js";
+
+function joinExecFailureOutput(aggregated: string, reason: string) {
+  return aggregated ? `${aggregated}\n\n${reason}` : reason;
+}
+
+function classifyExecFailureKind(params: {
+  exitReason: TerminationReason;
+  exitCode: number;
+  isShellFailure: boolean;
+  exitSignal: NodeJS.Signals | number | null;
+}): ExecExitFailureKind {
+  if (params.isShellFailure) {
+    return params.exitCode === 127 ? "shell-command-not-found" : "shell-not-executable";
+  }
+  if (params.exitReason === "overall-timeout") {
+    return "overall-timeout";
+  }
+  if (params.exitReason === "no-output-timeout") {
+    return "no-output-timeout";
+  }
+  if (params.exitSignal != null) {
+    return "signal";
+  }
+  return "aborted";
+}
+
+/** Formats a user-facing reason for a failed exec process exit. */
+export function formatExecFailureReason(params: {
+  failureKind: ExecExitFailureKind;
+  exitSignal: NodeJS.Signals | number | null;
+  timeoutSec: number | null | undefined;
+}): string {
+  switch (params.failureKind) {
+    case "shell-command-not-found":
+      return "Command not found";
+    case "shell-not-executable":
+      return "Command not executable (permission denied)";
+    case "overall-timeout":
+      return typeof params.timeoutSec === "number" && params.timeoutSec > 0
+        ? `Command timed out after ${params.timeoutSec} seconds. If this command is expected to take longer, re-run with a higher timeout (e.g., exec timeout=300). If it should keep running, start it with exec background=true or yieldMs so OpenClaw can register a pollable process session. Do not rely on shell backgrounding with a trailing &.`
+        : "Command timed out. If this command is expected to take longer, re-run with a higher timeout (e.g., exec timeout=300). If it should keep running, start it with exec background=true or yieldMs so OpenClaw can register a pollable process session. Do not rely on shell backgrounding with a trailing &.";
+    case "no-output-timeout":
+      return "Command timed out waiting for output";
+    case "signal":
+      return `Command aborted by signal ${params.exitSignal}`;
+    case "aborted":
+      return "Command aborted before exit code was captured";
+  }
+  throw new Error("Unsupported exec failure kind");
+}
+
+/** Converts a supervisor exit record into a normalized exec process outcome. */
+export function buildExecExitOutcome(params: {
+  exit: RunExit;
+  aggregated: string;
+  durationMs: number;
+  timeoutSec: number | null | undefined;
+}): ExecProcessOutcome {
+  const exitCode = params.exit.exitCode ?? 0;
+  const isNormalExit = params.exit.reason === "exit";
+  const isShellFailure = exitCode === 126 || exitCode === 127;
+  const status: ExecProcessOutcome["status"] =
+    isNormalExit && !isShellFailure ? "completed" : "failed";
+  if (status === "completed") {
+    const exitMsg = exitCode !== 0 ? `\n\n(Command exited with code ${exitCode})` : "";
+    return {
+      status: "completed",
+      exitCode,
+      exitSignal: params.exit.exitSignal,
+      exitReason: params.exit.reason,
+      durationMs: params.durationMs,
+      aggregated: (exitMsg ? renderExecOutputText(params.aggregated) : params.aggregated) + exitMsg,
+      timedOut: false,
+      noOutputTimedOut: params.exit.noOutputTimedOut,
+    };
+  }
+  const failureKind = classifyExecFailureKind({
+    exitReason: params.exit.reason,
+    exitCode,
+    isShellFailure,
+    exitSignal: params.exit.exitSignal,
+  });
+  const reason = formatExecFailureReason({
+    failureKind,
+    exitSignal: params.exit.exitSignal,
+    timeoutSec: params.timeoutSec,
+  });
+  return {
+    status: "failed",
+    exitCode: params.exit.exitCode,
+    exitSignal: params.exit.exitSignal,
+    exitReason: params.exit.reason,
+    durationMs: params.durationMs,
+    aggregated: params.aggregated,
+    timedOut: params.exit.timedOut,
+    noOutputTimedOut: params.exit.noOutputTimedOut,
+    failureKind,
+    reason: joinExecFailureOutput(params.aggregated, reason),
+  };
+}
+
+/** Converts spawn/runtime errors into a normalized failed exec outcome. */
+export function buildExecRuntimeErrorOutcome(params: {
+  error: unknown;
+  aggregated: string;
+  durationMs: number;
+}): ExecProcessOutcome {
+  return {
+    status: "failed",
+    exitCode: null,
+    exitSignal: null,
+    durationMs: params.durationMs,
+    aggregated: params.aggregated,
+    timedOut: false,
+    failureKind: "runtime-error",
+    reason: joinExecFailureOutput(params.aggregated, String(params.error)),
+  };
+}
+
 /** Starts a host or sandbox exec process and registers it for polling/backgrounding. */
-export async function runExecProcess({
-  startupSignal: initialStartupSignal,
-  onUpdate: initialOnUpdate,
-  beforeSpawn,
-  assertCurrent: initialAssertCurrent,
-  initiateSpawn: initialInitiateSpawn,
-  releaseSpawn: initialReleaseSpawn,
-  onSettledBeforeNotify: initialOnSettledBeforeNotify,
-  ...opts
-}: {
+export async function runExecProcess(opts: {
   command: string;
-  title?: string;
-  spillOwner?: SpillOwner;
-  durable?: DurableExecOptions;
-  sessionId?: string;
   // Execute this instead of `command` (which is kept for display/session/logging).
   // Used to sanitize safeBins execution while preserving the original user input.
   execCommand?: string;
-  approvalTransport?: ExecApprovalTransport;
   workdir: string;
   env: Record<string, string>;
   secretEgressBindings?: readonly SecretEgressSentinelBinding[];
@@ -225,7 +665,6 @@ export async function runExecProcess({
   githubProfileDir?: string;
   pathPrepend?: string[];
   sandbox?: BashSandboxConfig;
-  workerMemoryBoundary?: "sandbox";
   containerWorkdir?: string | null;
   usePty: boolean;
   warnings: string[];
@@ -235,30 +674,27 @@ export async function runExecProcess({
   notifyOnExit: boolean;
   /** Start-time subagent identity resolved from the persisted spawn envelope. */
   subagentSession?: boolean;
-  /** A one-shot run can await this command's exit only through sessions_yield. */
-  sessionsYieldAvailable?: boolean;
   notifyOnExitEmptySuccess?: boolean;
   requestOwners?: readonly ExecRequestOwner[];
   scopeKey?: string;
   sessionKey?: string;
-  startedByRunId?: string;
-  runtimePolicySessionKey?: string;
+  /** Agent owner frozen when the exec process starts. */
   agentId?: string;
-  /** Start-time routing policy for detached exec system events. */
-  eventRouting?: EventSessionRoutingPolicy;
-  notifyDeliveryContext?: DeliveryContext;
-  timeoutSec: number | null;
-  deadlineSource?: "default" | "explicit";
-  /** Whether exec may return a supervised session for later continuation. */
   processContinuationAvailable?: boolean;
-  /** Explicit `background: true` service, handed off rather than stopped at one-shot exit. */
-  independentService?: boolean;
-  accessLossOwners?: readonly ExecRequestOwner[];
   /** Cancels startup only; background process lifetime belongs to the supervisor. */
   startupSignal?: AbortSignal;
+  /** Start-time routing policy for detached exec system events. */
+  eventRouting?: EventSessionRoutingPolicy;
+  /** Resolved OS sandbox config (Seatbelt on macOS). When provided and enabled,
+   *  host exec commands are wrapped with sandbox-exec. */
+  osSandboxConfig?: ResolvedOsSandbox;
+  notifyDeliveryContext?: DeliveryContext;
+  timeoutSec: number | null;
+  /** Observes the settled outcome before listeners are notified. */
+  onSettledBeforeNotify?: (outcome: ExecProcessOutcome) => void;
   onUpdate?: (partialResult: AgentToolResult<ExecToolDetails>) => void;
-  /** Runs after process finalization and before the exit wake is queued. */
-  onSettledBeforeNotify?: (outcome: ExecProcessOutcome) => void | Promise<void>;
+  /** Process-owned invalidation survives foreground delivery and ends at settlement. */
+  onActivity?: (at: number) => void;
   /** Revalidates authorization after async preparation, immediately before each spawn attempt. */
   beforeSpawn?: () => Promise<AgentToolResult<ExecToolDetails> | undefined>;
   /** Rechecks host policy at the supervisor's final synchronous spawn boundary. */
@@ -266,119 +702,156 @@ export async function runExecProcess({
   initiateSpawn?: SpawnInitiation;
   releaseSpawn?: (reason?: "retry") => void;
 }): Promise<ExecProcessHandle> {
-  const processOwners = opts.requestOwners ?? opts.accessLossOwners;
-  const requestSignal = execRequestAbortSignal(processOwners);
+  const requestSignal = execRequestAbortSignal(opts.requestOwners);
   const startupSignal =
-    requestSignal && initialStartupSignal
-      ? AbortSignal.any([requestSignal, initialStartupSignal])
-      : (requestSignal ?? initialStartupSignal);
-  startupSignal?.throwIfAborted();
-  const operatorAuthority = getGatewayToolCallerIdentity()?.operatorAuthority;
-  const operatorSignal = operatorAuthority?.signal;
-  let releaseOperatorAuthority: (() => void) | undefined;
+    requestSignal && opts.startupSignal
+      ? AbortSignal.any([requestSignal, opts.startupSignal])
+      : (requestSignal ?? opts.startupSignal);
+  let assertSourceActive: (() => void) | undefined =
+    captureAgentToolSourceExecutionGuard(startupSignal);
   const startedAt = Date.now();
-  const timeoutMs = resolveExecTimeoutMs(opts.timeoutSec);
-  if (timeoutMs !== undefined) {
-    // Preparation can outlast the quiet window; spawn replaces this with its enforced deadline.
-    recordDiagnosticToolExecutionDeadline(startedAt + timeoutMs);
-  }
-  let phase: "preparing" | "running" = "preparing";
-  const deadlineSource = timeoutMs === undefined ? "none" : (opts.deadlineSource ?? "explicit");
-  captureDiagnosticToolExecutionAwaiting()(() => [{ kind: "exec", phase, deadlineSource }]);
-  const sessionId = createProcessSessionId();
-  const execCommand = opts.execCommand ?? opts.command;
+  const sessionId = createSessionSlug();
+  let execCommand = opts.execCommand ?? opts.command;
   const diagnosticTarget = opts.sandbox ? "sandbox" : "host";
   const supervisor = getProcessSupervisor();
   const shellRuntimeEnv: Record<string, string> = {
     ...opts.env,
+    AI_AGENT: "openclaw",
     OPENCLAW_SHELL: "exec",
   };
 
-  const session: ProcessSession = createProcessSession(
-    withExecRequestOwners(
-      {
-        id: sessionId,
-        command: opts.command,
-        title: opts.title,
-        scopeKey: opts.scopeKey,
-        sessionKey: opts.sessionKey,
-        startedByRunId: opts.startedByRunId,
-        sandboxContainerName: opts.sandbox?.containerName,
-        cleanupMs: resolveProcessCleanupMs(opts.cleanupMs),
-        agentId: opts.agentId,
-        eventRouting: opts.eventRouting,
-        notifyDeliveryContext: normalizeDeliveryContext(opts.notifyDeliveryContext),
-        notifyOnExit: opts.notifyOnExit,
-        notifyOnExitEmptySuccess: opts.notifyOnExitEmptySuccess === true,
-        exitNotified: false,
-        startedAt,
-        cwd: opts.workdir,
-        maxOutputChars: opts.maxOutput,
-        pendingMaxOutputChars: opts.pendingMaxOutput,
-        totalOutputChars: 0,
-        pendingStdoutChars: 0,
-        pendingStderrChars: 0,
-        pendingOutputDropped: false,
-        exited: false,
-        truncated: false,
-        backgrounded: false,
-        ...(opts.independentService ? { independentService: true as const } : {}),
-        accessLossOwners: opts.accessLossOwners,
-        cursorKeyMode: opts.usePty ? "unknown" : "normal",
-        bracketedPasteEnabled: opts.usePty ? false : undefined,
-      },
-      opts.requestOwners,
-    ),
-  );
-  withoutGatewayToolCallerIdentity(() => addSession(session));
-  const settled = waitForExecSession(session);
-  // A restart joins an ordinary process's exit; a saved durable launch belongs to the next Gateway.
-  const restartSettled = opts.durable && processOwners?.length ? createDeferredCore() : undefined;
-  if (processOwners?.length) {
-    retainExecRequestProcess(processOwners, settled, restartSettled?.promise);
-  }
-
-  const notificationTarget = prepareExecExitNotification(
-    session,
-    opts.subagentSession === true,
-    opts.sessionsYieldAvailable === true,
-    opts.runtimePolicySessionKey,
-  );
-  if (notificationTarget) {
-    await notificationTarget;
-  }
-
-  // Foreground delivery keeps its caller context only until yield, abort, or exit.
-  // Clearing the callback also releases the completed turn's captured authority.
-  let onUpdate = initialOnUpdate && AsyncLocalStorage.bind(initialOnUpdate);
-  let assertPolicyCurrent: (() => void) | undefined = opts.approvalTransport
-    ? () => {
-        initialAssertCurrent?.();
-        opts.approvalTransport?.assertExecution({
-          command: opts.command,
-          execCommand,
-          cwd: opts.workdir,
-          env: opts.env,
-          pty: opts.usePty,
-        });
+  // ── SSH credential injection ──
+  // Detect SSH-family commands targeting vault-allowlisted hosts and rewrite
+  // them with injected credentials before spawn. The agent never sees the secret.
+  // Skipped for sandboxed execs: the injected key temp file lives on the host
+  // tmpdir (invisible inside the sandbox) and SSHPASS must not leak into the
+  // sandboxed process env — so a sandboxed SSH command runs with the agent's own
+  // credentials, never the vault's.
+  let sshTempFileCleanup: (() => void) | undefined;
+  const sshDetected = detectSshInjectionTarget(execCommand, { sandbox: opts.sandbox });
+  if (sshDetected) {
+    const vaultEntries = listVaultSecrets({ env: opts.env });
+    const sshEntry = matchSshVaultEntry(sshDetected, vaultEntries);
+    if (sshEntry) {
+      // Honor the operator's approval decision, mirroring the HTTP vault path.
+      // The exec runtime has no interactive approval channel, so this fails
+      // closed for an "ask" policy without a standing allow-always grant.
+      const grant = getVaultGrant(sshEntry.name, sshDetected.host, { env: opts.env });
+      const injectionAllowed = isSshVaultInjectionAllowed({
+        approvalPolicy: sshEntry.approvalPolicy,
+        grant,
+      });
+      const sshCred = injectionAllowed
+        ? resolveSshCredential(sshEntry.name, { env: opts.env })
+        : undefined;
+      if (!injectionAllowed) {
+        opts.warnings.push(
+          `SSH vault entry "${sshEntry.name}" for ${sshDetected.host} requires approval; ` +
+            `not injected in this exec context.`,
+        );
       }
-    : initialAssertCurrent;
-  let onSettledBeforeNotify = initialOnSettledBeforeNotify;
+      if (sshCred) {
+        const injection = injectSshCredential({
+          command: execCommand,
+          detected: sshDetected,
+          credential: sshCred,
+          env: opts.env,
+        });
+        if (injection.skipped) {
+          opts.warnings.push(
+            `SSH credentials for ${sshDetected.host} not injected: sshpass is required for ` +
+              `password/passphrase auth but is not installed.`,
+          );
+        } else {
+          execCommand = injection.rewrittenCommand;
+          if (injection.extraEnv) {
+            Object.assign(shellRuntimeEnv, injection.extraEnv);
+          }
+          if (injection.tempFiles && injection.tempFiles.length > 0) {
+            const tempFiles = injection.tempFiles;
+            sshTempFileCleanup = () => {
+              for (const f of tempFiles) {
+                try {
+                  fs.unlinkSync(f);
+                } catch {
+                  /* best effort */
+                }
+              }
+            };
+          }
+          opts.warnings.push(
+            `SSH credentials for ${sshDetected.host} injected from vault entry "${sshEntry.name}".`,
+          );
+        }
+      }
+    }
+  }
+
+  const session: ProcessSession = withExecRequestOwners(
+    {
+      id: sessionId,
+      command: opts.command,
+      scopeKey: opts.scopeKey,
+      sessionKey: opts.sessionKey,
+      cleanupMs: resolveProcessCleanupMs(opts.cleanupMs),
+      agentId: opts.agentId,
+      eventRouting: opts.eventRouting,
+      notifyDeliveryContext: normalizeDeliveryContext(opts.notifyDeliveryContext),
+      notifyOnExit: opts.notifyOnExit,
+      notifyOnExitEmptySuccess: opts.notifyOnExitEmptySuccess === true,
+      exitNotified: false,
+      pendingOutputDropped: false,
+      child: undefined,
+      stdin: undefined,
+      pid: undefined,
+      startedAt,
+      cwd: opts.workdir,
+      maxOutputChars: opts.maxOutput,
+      pendingMaxOutputChars: opts.pendingMaxOutput,
+      totalOutputChars: 0,
+      pendingOutput: [],
+      pendingStdoutChars: 0,
+      pendingStderrChars: 0,
+      aggregated: "",
+      tail: "",
+      exited: false,
+      exitCode: undefined as number | null | undefined,
+      exitSignal: undefined as NodeJS.Signals | number | null | undefined,
+      truncated: false,
+      backgrounded: false,
+      cursorKeyMode: opts.usePty ? "unknown" : "normal",
+    },
+    opts.requestOwners,
+  );
+  addSession(session);
+
+  // Tracks whether the exec run's promise has settled (process exited or
+  // spawn failed).  Once settled the agent-loop no longer expects
+  // tool_execution_update events, so emitUpdate must become a no-op to
+  // prevent calling into a disposed agent run (the "Agent listener invoked
+  // outside active run" crash — see #62520).
+  let updatesDisabled = false;
 
   const emitUpdate = () => {
-    if (!onUpdate || session.backgrounded || session.exited) {
+    if (!opts.onUpdate) {
       return;
     }
-    const tailText = session.tail;
-    onUpdate({
+    if (session.backgrounded || session.exited || updatesDisabled) {
+      return;
+    }
+    const tailText = session.tail || session.aggregated;
+    // Note: opts.onUpdate() is provided by agent runtime's agent-loop and
+    // internally pushes Promise.resolve(emit(event)) into an updateEvents
+    // array.  Because emit → processEvents is async, any failure (e.g.
+    // activeRun cleared) produces a *rejected Promise*, not a synchronous
+    // throw — so a try-catch here would be ineffective.  Instead we rely
+    // on the `updatesDisabled` flag being set proactively: by the promise
+    // chain on process exit (Layer 1) and by `disableUpdates()` on abort
+    // signal (Layer 2) — both of which prevent this call from ever being
+    // reached after the agent run has ended.
+    opts.onUpdate({
       content: [
-        {
-          type: "text",
-          text: renderExecUpdateText({
-            tailText: tailText || session.aggregated,
-            warnings: opts.warnings,
-          }),
-        },
+        { type: "text", text: renderExecUpdateText({ tailText, warnings: opts.warnings }) },
       ],
       details: {
         status: "running",
@@ -386,421 +859,400 @@ export async function runExecProcess({
         pid: session.pid ?? undefined,
         startedAt,
         cwd: session.cwd,
-        tail: tailText,
+        tail: session.tail,
       },
     });
   };
 
   // One parser per stream so ESC sequences split across chunks are not mangled.
   const sanitizeStdout = createStreamingBinaryOutputSanitizer((sequence) => {
-    if (sequence === "\x1bc") {
-      session.cursorKeyMode = "normal";
-      if (session.bracketedPasteEnabled !== undefined) {
-        session.bracketedPasteEnabled = false;
-      }
-    } else if (sequence === "?1h" || sequence === "?1l") {
+    if (sequence === "?1h" || sequence === "?1l") {
       session.cursorKeyMode = sequence === "?1h" ? "application" : "normal";
-    } else if (
-      session.bracketedPasteEnabled !== undefined &&
-      /^\?(?:\d+;)*2004(?:;\d+)*[hl]$/.test(sequence)
-    ) {
-      session.bracketedPasteEnabled = sequence.endsWith("h");
     } else if (usingPty && (sequence === "6n" || sequence === "?6n")) {
       managedRun?.stdin?.write("\x1b[1;1R");
     }
   });
   const sanitizeStderr = createStreamingBinaryOutputSanitizer();
 
-  const handleOutput =
-    (stream: "stdout" | "stderr", sanitize: (data: string) => string) => (data: string) => {
-      for (const chunk of chunkString(sanitize(data))) {
-        appendOutput(session, stream, chunk);
-        emitUpdate();
-      }
-    };
-
-  let sandboxFinalizeToken: unknown;
-  let assertSandboxCurrent: (() => void) | undefined;
-  let prepareSandboxCurrent: (() => Promise<void>) | undefined;
-  let sandboxPrepared = false;
-  let terminateSandboxProcess: (() => Promise<void>) | undefined;
-  let sandboxTermination: Promise<{ error: unknown } | undefined> | undefined;
-  let secretEgressGrant: SecretEgressProcessGrant | undefined;
-  const beginSandboxTermination = () => {
-    const terminate = terminateSandboxProcess;
-    if (!terminate || sandboxTermination || session.exited) {
-      return;
+  const handleStdout = (data: string) => {
+    opts.onActivity?.(session.processActivity?.lastOutputAtMs ?? Date.now());
+    const str = sanitizeStdout(data);
+    for (const chunk of chunkString(str)) {
+      appendOutput(session, "stdout", chunk);
+      emitUpdate();
     }
-    sandboxTermination = withoutGatewayToolCallerIdentity(async () => {
-      try {
-        await terminate();
-        return undefined;
-      } catch (error) {
-        return { error };
-      }
-    });
   };
+
+  const handleStderr = (data: string) => {
+    opts.onActivity?.(session.processActivity?.lastOutputAtMs ?? Date.now());
+    const str = sanitizeStderr(data);
+    for (const chunk of chunkString(str)) {
+      appendOutput(session, "stderr", chunk);
+      emitUpdate();
+    }
+  };
+
+  const timeoutMs = resolveExecTimeoutMs(opts.timeoutSec);
+  let sandboxFinalizeToken: unknown;
+  let sandboxFinalized = false;
+  // Finalize the sandbox exec on every terminal path (including spawn failure),
+  // guarded so it runs once. Previously only clean exit finalized → spawn
+  // failures leaked the sandbox.
   const finalizeSandboxExec = async (params: {
     status: "completed" | "failed";
     exitCode: number | null;
     timedOut: boolean;
   }) => {
-    if (!sandboxPrepared || !opts.sandbox?.finalizeExec) {
+    if (sandboxFinalized || !opts.sandbox?.finalizeExec) {
       return;
     }
-    await opts.sandbox.finalizeExec({
-      ...params,
-      token: sandboxFinalizeToken,
-    });
-  };
-  const runtimeErrorOutcome = (error: unknown) =>
-    buildExecRuntimeErrorOutcome({
-      error,
-      aggregated: session.aggregated.trim(),
-      durationMs: Date.now() - startedAt,
-    });
-  const finalizeAndSettleSession = async (
-    outcome: ExecProcessOutcome,
-    stopFailure?: unknown,
-  ): Promise<ExecProcessOutcome> => {
-    secretEgressGrant?.revoke();
-    let finalOutcome = outcome;
-    session.finalizing = true;
-    try {
-      if (!opts.sandbox && managedRun?.waitForExtinction) {
-        finalOutcome = await settleHostExecDescendants(session, managedRun, outcome, opts.warnings);
-      }
-      if (outcome.exitReason !== "exit") {
-        beginSandboxTermination();
-      }
-      await sandboxTermination;
-      const [artifacts] = await Promise.allSettled([
-        finalizeSandboxExec({
-          status: outcome.status,
-          exitCode: outcome.exitCode,
-          timedOut: outcome.timedOut,
-        }),
-      ]);
-      // Cancellation may arrive while the backend is finalizing its artifacts.
-      const termination = sandboxTermination ? await sandboxTermination : undefined;
-      const errors = [
-        ...(stopFailure === undefined ? [] : [stopFailure]),
-        ...(termination ? [termination.error] : []),
-      ];
-      if (artifacts.status === "rejected") {
-        errors.push(artifacts.reason);
-      }
-      if (errors.length > 0) {
-        const message = errors.map((error) => formatErrorMessage(error)).join("\n");
-        throw new AggregateError(errors, message);
-      }
-    } catch (error) {
-      session.finalizationFailed = true;
-      recordAgentCleanupFailure();
-      // Mask host cleanup diagnostics before they enter retained process output.
-      const detail = redactToolPayloadText(formatErrorMessage(error));
-      if (outcome.status === "completed") {
-        finalOutcome = runtimeErrorOutcome(detail);
-      } else {
-        finalOutcome = {
-          ...outcome,
-          message: joinExecFailureOutput(outcome.message, detail),
-          reason: joinExecFailureOutput(outcome.reason, detail),
-        };
-        const owner = opts.sessionKey ? `, agent session ${opts.sessionKey}` : "";
-        logWarn(
-          `exec: finalization after process failure failed (${detail}); process session ${sessionId}${owner}.`,
-        );
-      }
-      // Failed commands retain cleanup failures in the same bounded tool output.
-      appendOutput(session, "stderr", `\n${detail}\n`);
-      finalOutcome.aggregated = session.aggregated.trim();
-    } finally {
-      finalOutcome = await settleExecProcessExit({
-        session,
-        outcome: finalOutcome,
-        onSettledBeforeNotify,
-        notifyOnExit: (settledSession, status) =>
-          maybeNotifyOnExit(settledSession, status, opts.subagentSession === true),
-        failureOutcome: runtimeErrorOutcome,
-      });
-    }
-    return finalOutcome;
+    sandboxFinalized = true;
+    await opts.sandbox.finalizeExec({ ...params, token: sandboxFinalizeToken });
   };
 
-  const prepareSpawnSpec = async () => {
+  const spawnSpec:
+    | {
+        mode: "child";
+        argv: string[];
+        env: NodeJS.ProcessEnv;
+        stdinMode: "pipe-open" | "pipe-closed";
+      }
+    | {
+        mode: "pty";
+        childFallbackArgv: string[];
+        env: NodeJS.ProcessEnv;
+        stdinMode: "pipe-open";
+      } = await (async () => {
     if (opts.sandbox) {
       if (!opts.sandbox.buildExecSpec) {
         throw new Error("sandbox backend does not provide buildExecSpec");
       }
-      const cleanup = opts.sandbox.prepareProcessCleanup?.(shellRuntimeEnv);
-      terminateSandboxProcess = cleanup?.terminate.bind(cleanup);
       const backendExecSpec = await opts.sandbox.buildExecSpec({
         command: execCommand,
         workdir: opts.containerWorkdir ?? opts.sandbox.containerWorkdir,
-        env: cleanup?.env ?? shellRuntimeEnv,
+        env: shellRuntimeEnv,
         usePty: opts.usePty,
       });
-      sandboxFinalizeToken = backendExecSpec.finalizeToken;
-      assertSandboxCurrent = backendExecSpec.assertCurrent;
-      prepareSandboxCurrent = backendExecSpec.prepareCurrent;
-      // Cleanup ownership transfers only after buildExecSpec resolves: moving this earlier can
-      // double-finalize backend failures, while removing it leaks the registered exec session.
-      sandboxPrepared = true;
+      sandboxFinalizeToken = backendExecSpec?.finalizeToken;
       return {
         mode: "child" as const,
         argv: backendExecSpec.argv,
         env: backendExecSpec.env,
-        cwd: backendExecSpec.cwd,
         stdinMode: backendExecSpec.stdinMode,
       };
     }
-    return prepareHostExecSpawn({ ...opts, env: shellRuntimeEnv });
-  };
-
-  // Set once the host service manager accepts this service; otherwise it runs ordinary.
-  let durable: DurableExecOptions | undefined;
-  let managedRun: ManagedRun | null = null;
-  let cancelReason: TerminationReason | undefined;
-  const onRequestCancelled = () => {
-    if (durable && isAgentRunRestartAbortReason(requestSignal?.reason)) {
-      return;
+    // --- OS-level sandboxing (Seatbelt on macOS) when no Docker sandbox ---
+    const { shell, args: shellArgs } = getShellConfig();
+    let useOsSandbox = false;
+    let osSandboxArgv: string[] | undefined;
+    if (
+      shouldApplyOsSandbox(opts.osSandboxConfig, false) &&
+      !opts.usePty // Seatbelt doesn't support PTY mode
+    ) {
+      const seatbeltConfig = buildSeatbeltConfigWithOverrides(opts.workdir, opts.osSandboxConfig!);
+      const wrapped = wrapWithSeatbelt([shell, ...shellArgs, execCommand], seatbeltConfig);
+      osSandboxArgv = wrapped.command;
+      useOsSandbox = true;
     }
+
+    // Wrap the command to enforce PATH prepend precedence over shell RC overrides.
+    const commandWithPathPrepend = wrapPosixCommandWithPathPrepend(
+      execCommand,
+      shellRuntimeEnv,
+      opts.pathPrepend,
+    );
+    const commandWithShellSnapshot = await maybeWrapCommandWithShellSnapshot({
+      command: commandWithPathPrepend,
+      shell,
+      shellArgs,
+      cwd: opts.workdir,
+      env: shellRuntimeEnv,
+    });
+
+    const shellArgv = [shell, ...shellArgs, commandWithShellSnapshot];
+    const baseArgv = useOsSandbox && osSandboxArgv ? osSandboxArgv : shellArgv;
+    // Upstream graft: wrap the launch argv when a host-selected managed GitHub
+    // profile is in play; composes with the fork's OS-sandbox argv override.
+    const launchArgv = opts.githubProfileDir
+      ? buildGitHubExecLaunchArgv(baseArgv, opts.githubProfileDir)
+      : baseArgv;
+    if (opts.usePty) {
+      return {
+        mode: "pty" as const,
+        childFallbackArgv: launchArgv,
+        env: shellRuntimeEnv,
+        stdinMode: "pipe-open" as const,
+      };
+    }
+    return {
+      mode: "child" as const,
+      argv: launchArgv,
+      env: shellRuntimeEnv,
+      stdinMode: "pipe-closed" as const,
+    };
+  })();
+
+  let managedRun: ManagedRun | null = null;
+  const onRequestCancelled = () => {
     session.requestCancelled = true;
-    markCancellationRequested(session);
-    onUpdate = undefined;
+    session.cancellationRequested = true;
+    updatesDisabled = true;
     if (managedRun) {
       managedRun.cancel("manual-cancel");
     } else {
       // The supervisor reserves the process identity before asynchronous launch completes.
       supervisor.cancel(sessionId, "manual-cancel");
     }
-    beginSandboxTermination();
   };
   requestSignal?.addEventListener("abort", onRequestCancelled, { once: true });
   if (requestSignal?.aborted) {
     onRequestCancelled();
   }
-  const launchLifecycle = createExecLaunchLifecycle(initialInitiateSpawn, initialReleaseSpawn);
-  const onOperatorRevoked = () => managedRun?.cancel("manual-cancel");
-  const releaseExecutionContext = () => {
-    onSettledBeforeNotify = undefined;
-    operatorSignal?.removeEventListener("abort", onOperatorRevoked);
-    releaseOperatorAuthority?.();
-    releaseOperatorAuthority = undefined;
-    requestSignal?.removeEventListener("abort", onRequestCancelled);
-  };
-  let usingPty = opts.usePty && !opts.sandbox;
-  const emitCompleted = (outcome: ExecProcessOutcome) =>
-    emitExecProcessCompleted({
-      command: opts.command,
-      mode: usingPty ? "pty" : "child",
-      outcome,
-      sessionKey: opts.sessionKey,
-      target: diagnosticTarget,
-    });
-  const spawn = async (input: SpawnInput) => {
-    const assertRuntimeCurrent = assertSandboxCurrent;
-    const assertHostPolicyCurrent = assertPolicyCurrent;
-    const assertCurrent = () => {
-      startupSignal?.throwIfAborted();
-      operatorSignal?.throwIfAborted();
-      assertRuntimeCurrent?.();
-    };
-    // Source authority covers construction; approval policy ends at native launch.
-    assertCurrent();
-    assertHostPolicyCurrent?.();
-    const grant = opts.secretEgressBindings
-      ? await registerSecretEgressProxyProcess(opts.secretEgressBindings)
-      : undefined;
-    secretEgressGrant = grant;
-    try {
-      if (durable) {
-        const { startDurableExecProcess } = await import("./bash-process-durable.js");
-        return await startDurableExecProcess(
-          session,
-          {
-            ...input,
-            env: resolveExecLaunchEnv(input.env, false),
-            assertCurrent,
-            beforeSpawn: assertHostPolicyCurrent,
-            initiateSpawn: launchLifecycle.wrap(assertCurrent, assertHostPolicyCurrent),
-          },
-          durable,
-          opts.spillOwner,
-        );
-      }
-      return await withChildProcessOperation("agent.exec", () =>
-        withoutGatewayToolCallerIdentity(() =>
-          supervisor.spawn({
-            ...input,
-            env: resolveExecLaunchEnv(input.env, Boolean(opts.sandbox), grant?.env),
-            onCancel: (reason) => {
-              cancelReason ??= reason;
-              beginSandboxTermination();
-              grant?.revoke();
-            },
-            assertCurrent,
-            ...(input.mode === "child" ? { prepareTargetSpawn: prepareSandboxCurrent } : {}),
-            beforeSpawn: assertHostPolicyCurrent,
-            initiateSpawn: launchLifecycle.wrap(assertCurrent, assertHostPolicyCurrent),
-          }),
-        ),
-      );
-    } catch (error) {
-      grant?.revoke();
-      throw error;
+  if (opts.requestOwners?.length) {
+    // Retained only once every later exit settles the session (see the startup
+    // `finally` below); spec preparation above has no native process to join.
+    retainExecRequestProcess(opts.requestOwners, waitForExecSession(session));
+  }
+  let usingPty = spawnSpec.mode === "pty";
+  // Launch custody (upstream spawn initiation): the caller's grant is held from
+  // consumption to native launch and released on every exit from startup.
+  const launchLifecycle = createExecLaunchLifecycle(opts.initiateSpawn, opts.releaseSpawn);
+  const initiateSpawn = launchLifecycle.wrap(() => assertSourceActive?.(), opts.assertCurrent);
+
+  const assertPreSpawnAuthorized = async () => {
+    opts.startupSignal?.throwIfAborted();
+    assertSourceActive?.();
+    const denied = await opts.beforeSpawn?.();
+    opts.startupSignal?.throwIfAborted();
+    assertSourceActive?.();
+    if (denied) {
+      throw new ExecProcessPreflightError(denied);
     }
   };
 
   try {
-    releaseOperatorAuthority = operatorAuthority?.retain?.();
-    if (opts.durable) {
-      // Lazy, like the launch below: ordinary exec never loads the durable supervisors.
-      const { canStartDurableExecProcess } = await import("./bash-process-durable.js");
-      durable = (await canStartDurableExecProcess(session, shellRuntimeEnv))
-        ? opts.durable
-        : undefined;
-    }
-    // Sandboxed reads cannot reach host temp files, and durable commands keep their own log.
-    if (!opts.sandbox && !durable) {
-      session.outputFile = await openPrivateTempFileStream(
-        "openclaw-exec",
-        EXEC_OUTPUT_FILE_MAX_BYTES,
-        {
-          owner: opts.spillOwner,
-        },
-      );
-    }
-    const spawnSpec = await prepareSpawnSpec();
-    usingPty = spawnSpec.mode === "pty";
+    // Abort before any spawn work if startup was cancelled while preparing.
+    opts.startupSignal?.throwIfAborted();
     const spawnBase = {
-      executionIntent: "agent-tool" as const,
-      executionScopeKey: opts.sessionKey ?? opts.scopeKey,
       runId: sessionId,
       ...(opts.sandbox ? { cleanupOwnership: "external" as const, exactEnv: true as const } : {}),
       scopeKey: opts.scopeKey,
-      cwd: spawnSpec.cwd ?? opts.workdir,
+      cwd: opts.workdir,
       env: spawnSpec.env,
       timeoutMs,
-      workerMemoryBoundary: opts.workerMemoryBoundary,
       captureOutput: false,
-      onStdout: handleOutput("stdout", sanitizeStdout),
-      onStderr: handleOutput("stderr", sanitizeStderr),
+      onStdout: handleStdout,
+      onStderr: handleStderr,
+      // Host approval policy is rechecked by the supervisor at native launch.
+      beforeSpawn: opts.assertCurrent,
+      initiateSpawn,
     };
-    startupSignal?.throwIfAborted();
-    await launchLifecycle.prepare(beforeSpawn);
-    if (spawnSpec.mode === "pty") {
+    // Revalidate authorization after async preparation, immediately before the
+    // first spawn attempt (upstream pre-spawn preflight).
+    await assertPreSpawnAuthorized();
+    // No await between the final cancellation check and supervisor admission.
+    opts.startupSignal?.throwIfAborted();
+    assertSourceActive?.();
+    managedRun =
+      spawnSpec.mode === "pty"
+        ? await supervisor.spawn({
+            ...spawnBase,
+            mode: "pty",
+            argv: spawnSpec.childFallbackArgv,
+          })
+        : await supervisor.spawn({
+            ...spawnBase,
+            mode: "child",
+            argv: spawnSpec.argv,
+            stdinMode: spawnSpec.stdinMode,
+          });
+  } catch (err) {
+    // Startup cancellation is terminal: rethrow instead of retrying without PTY.
+    opts.startupSignal?.throwIfAborted();
+    // A launch that reached native initiation is never replayed without PTY.
+    if (spawnSpec.mode === "pty" && !launchLifecycle.initiated) {
+      launchLifecycle.release("retry");
+      const warning = `Warning: PTY spawn failed (${String(err)}); retrying without PTY for \`${opts.command}\`.`;
+      logWarn(
+        `exec: PTY spawn failed (${String(err)}); retrying without PTY for "${opts.command}".`,
+      );
+      opts.warnings.push(warning);
+      usingPty = false;
       try {
-        managedRun = await spawn({
-          ...spawnBase,
-          mode: "pty",
-          argv: spawnSpec.argv,
+        await assertPreSpawnAuthorized();
+        // No await between the final cancellation check and supervisor admission.
+        opts.startupSignal?.throwIfAborted();
+        managedRun = await supervisor.spawn({
+          runId: sessionId,
+          scopeKey: opts.scopeKey,
+          mode: "child",
+          argv: spawnSpec.childFallbackArgv,
+          cwd: opts.workdir,
+          env: spawnSpec.env,
+          stdinMode: "pipe-open",
+          timeoutMs,
+          captureOutput: false,
+          onStdout: handleStdout,
+          onStderr: handleStderr,
+          beforeSpawn: opts.assertCurrent,
+          initiateSpawn,
         });
-      } catch (err) {
-        if (launchLifecycle.initiated) {
-          launchLifecycle.release();
-          throw err;
+      } catch (retryErr) {
+        launchLifecycle.release();
+        assertSourceActive?.();
+        markExited(session, null, null, "failed");
+        const outcome = buildExecRuntimeErrorOutcome({
+          error: retryErr,
+          aggregated: session.aggregated.trim(),
+          durationMs: Date.now() - startedAt,
+        });
+        opts.onSettledBeforeNotify?.(outcome);
+        try {
+          maybeNotifyOnExit(session, "failed", opts.subagentSession === true);
+        } finally {
+          stripSettledSessionRouting(session);
         }
-        launchLifecycle.release("retry");
-        startupSignal?.throwIfAborted();
-        const warning = `Warning: PTY spawn failed (${String(err)}); retrying without PTY for \`${opts.command}\`.`;
-        logWarn(
-          `exec: PTY spawn failed (${String(err)}); retrying without PTY for "${opts.command}".`,
+        await finalizeSandboxExec({ status: "failed", exitCode: null, timedOut: false }).catch(
+          (finalizeErr: unknown) => {
+            recordAgentCleanupFailure();
+            logWarn(`exec: sandbox finalize after spawn failure failed (${String(finalizeErr)}).`);
+          },
         );
-        opts.warnings.push(warning);
-        usingPty = false;
-        session.bracketedPasteEnabled = undefined;
-        await launchLifecycle.prepare(beforeSpawn);
+        emitExecProcessCompleted({
+          command: opts.command,
+          mode: "child",
+          outcome,
+          sessionKey: opts.sessionKey,
+          target: diagnosticTarget,
+        });
+        throw retryErr;
+      }
+    } else {
+      launchLifecycle.release();
+      markExited(session, null, null, "failed");
+      const outcome = buildExecRuntimeErrorOutcome({
+        error: err,
+        aggregated: session.aggregated.trim(),
+        durationMs: Date.now() - startedAt,
+      });
+      opts.onSettledBeforeNotify?.(outcome);
+      try {
+        maybeNotifyOnExit(session, "failed", opts.subagentSession === true);
+      } finally {
+        stripSettledSessionRouting(session);
+      }
+      await finalizeSandboxExec({ status: "failed", exitCode: null, timedOut: false }).catch(
+        (finalizeErr: unknown) => {
+          logWarn(`exec: sandbox finalize after spawn failure failed (${String(finalizeErr)}).`);
+        },
+      );
+      emitExecProcessCompleted({
+        command: opts.command,
+        mode: spawnSpec.mode,
+        outcome,
+        sessionKey: opts.sessionKey,
+        target: diagnosticTarget,
+      });
+      throw err;
+    }
+  } finally {
+    launchLifecycle.dispose();
+    if (!managedRun) {
+      requestSignal?.removeEventListener("abort", onRequestCancelled);
+      // Startup cancellation rethrows before the failure paths above mark the
+      // session exited; a retained request owner must never join it forever.
+      if (!session.exited) {
+        markExited(session, null, null, "failed");
       }
     }
-    if (!managedRun) {
-      managedRun = await spawn({
-        ...spawnBase,
-        mode: "child",
-        argv: spawnSpec.argv,
-        stdinMode: spawnSpec.stdinMode,
-        // Host commands own only their foreground; sandbox lifetimes stay with the backend.
-        ...(opts.sandbox ? {} : { releaseOnRootExit: true as const }),
-      });
-    }
-    if (durable && requestSignal?.aborted) {
-      onRequestCancelled();
-    }
-    // Background execution outlives the turn, but never its original access grant.
-    operatorSignal?.addEventListener("abort", onOperatorRevoked, { once: true });
-    if (operatorSignal?.aborted) {
-      onOperatorRevoked();
-    }
-  } catch (error) {
-    launchLifecycle.release();
-    onUpdate = undefined;
-    const outcome = await finalizeAndSettleSession(runtimeErrorOutcome(error)).finally(
-      releaseExecutionContext,
-    );
-    emitCompleted(outcome);
-    throw error;
-  } finally {
-    // Settled at launch once the host service manager owns it; otherwise at exit.
-    void (durable ? Promise.resolve() : settled).then(restartSettled?.resolve);
-    launchLifecycle.dispose();
-    assertPolicyCurrent = undefined;
-    assertSandboxCurrent = undefined;
-    prepareSandboxCurrent = undefined;
   }
-  session.processActivity = managedRun.activity;
-  if (session.notifySessionTarget) {
-    armExecStallNotice(session, opts.subagentSession === true);
-  }
-  phase = "running";
-  recordDiagnosticToolExecutionDeadline(managedRun.activity.deadlineAtMs);
   session.stdin = managedRun.stdin;
   session.pid = managedRun.pid;
 
-  const startedRun = managedRun;
-  const promise = withoutGatewayToolCallerIdentity(async (): Promise<ExecProcessOutcome> => {
-    try {
-      let outcome: ExecProcessOutcome;
-      let stopFailure: unknown;
+  const promise = managedRun
+    .wait()
+    .then(async (exit): Promise<ExecProcessOutcome> => {
+      // Disable updates *before* markExited so that any late stdout/stderr
+      // data events queued in the same event-loop tick cannot sneak through
+      // the `session.exited` guard before it flips to true.
+      updatesDisabled = true;
+
+      const durationMs = Date.now() - startedAt;
+      const outcome = buildExecExitOutcome({
+        exit,
+        aggregated: session.aggregated.trim(),
+        durationMs,
+        timeoutSec: opts.timeoutSec,
+      });
+
+      markExited(session, exit.exitCode, exit.exitSignal, outcome.status, exit.reason);
+      opts.onSettledBeforeNotify?.(outcome);
       try {
-        const exit = await startedRun.wait().catch((error: unknown) => {
-          // OpenClaw stopped the command (timeout, memory bound) and its cleanup then failed:
-          // the stop stays the result, and finalization reports the cleanup failure after it.
-          if (!cancelReason || cancelReason === "manual-cancel") {
-            throw error;
-          }
-          stopFailure = error;
-          return buildStoppedRunExit(cancelReason, Date.now() - startedAt);
-        });
-        outcome = buildExecExitOutcome({
-          exit,
-          aggregated: session.aggregated.trim(),
-          durationMs: Date.now() - startedAt,
-          timeoutSec: opts.timeoutSec,
-          processContinuationAvailable: opts.processContinuationAvailable !== false,
-        });
-      } catch (error) {
-        outcome = runtimeErrorOutcome(error);
+        maybeNotifyOnExit(session, outcome.status, opts.subagentSession === true);
       } finally {
-        // Release foreground delivery before finalization marks the record exited.
-        onUpdate = undefined;
+        stripSettledSessionRouting(session);
       }
-      const finalOutcome = await finalizeAndSettleSession(outcome, stopFailure);
-      emitCompleted(finalOutcome);
-      return finalOutcome;
-    } finally {
-      releaseExecutionContext();
-    }
-  });
+      if (!session.child && session.stdin) {
+        session.stdin.destroyed = true;
+      }
+      await finalizeSandboxExec({
+        status: outcome.status,
+        exitCode: exit.exitCode ?? null,
+        timedOut: exit.timedOut,
+      }).catch((finalizeErr: unknown) => {
+        // Upstream #run-cleanup-timeout: a failed finalize leaves cleanup ownership
+        // uncertain; record it before the outer catch converts the outcome.
+        recordAgentCleanupFailure();
+        throw finalizeErr;
+      });
+      emitExecProcessCompleted({
+        command: opts.command,
+        mode: usingPty ? "pty" : "child",
+        outcome,
+        sessionKey: opts.sessionKey,
+        target: diagnosticTarget,
+      });
+      sshTempFileCleanup?.();
+      return outcome;
+    })
+    .catch((err: unknown): ExecProcessOutcome => {
+      updatesDisabled = true;
+      markExited(session, null, null, "failed");
+      const outcome = buildExecRuntimeErrorOutcome({
+        error: err,
+        aggregated: session.aggregated.trim(),
+        durationMs: Date.now() - startedAt,
+      });
+      opts.onSettledBeforeNotify?.(outcome);
+      try {
+        maybeNotifyOnExit(session, "failed", opts.subagentSession === true);
+      } finally {
+        stripSettledSessionRouting(session);
+      }
+      sshTempFileCleanup?.();
+      emitExecProcessCompleted({
+        command: opts.command,
+        mode: usingPty ? "pty" : "child",
+        outcome,
+        sessionKey: opts.sessionKey,
+        target: diagnosticTarget,
+      });
+      return outcome;
+    })
+    .finally(() => {
+      requestSignal?.removeEventListener("abort", onRequestCancelled);
+    });
 
   return {
     session,
     startedAt,
     pid: session.pid ?? undefined,
     promise,
-    kill: () => managedRun?.cancel("manual-cancel"),
+    kill: () => {
+      managedRun?.cancel("manual-cancel");
+    },
     disableUpdates: () => {
-      onUpdate = undefined;
+      updatesDisabled = true;
     },
   };
 }

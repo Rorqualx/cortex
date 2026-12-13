@@ -41,6 +41,13 @@ function expandProgressCardPolicyNames(
     : undefined;
 }
 
+/** Drops disabled optional tools while preserving candidate order. */
+export function collectPresentOpenClawTools(
+  candidates: readonly (AnyAgentTool | null | undefined)[],
+): AnyAgentTool[] {
+  return candidates.filter((tool): tool is AnyAgentTool => tool !== null && tool !== undefined);
+}
+
 /** Wraps the nodes tool with a workspace-only output-path guard when policy requires it. */
 export function applyNodesToolWorkspaceGuard(
   nodesToolBase: AnyAgentTool,
@@ -196,4 +203,18 @@ export function shouldIncludePrimarySessionToolForOpenClawTools(
     ...(params.pluginToolDenylist ?? []),
   ]);
   return isPrimaryBootstrapRun(sessionKey) && isToolAllowedByPolicyName(toolName, { deny });
+}
+
+/** Keeps the interactive ask_user tool on primary sessions allowed by the normal tool policy. */
+export function shouldIncludeAskUserToolForOpenClawTools(
+  params: PrimarySessionToolRegistrationParams,
+): boolean {
+  return shouldIncludePrimarySessionToolForOpenClawTools("ask_user", params);
+}
+
+/** Keeps credential management on primary sessions allowed by the normal tool policy. */
+export function shouldIncludeSecretsToolForOpenClawTools(
+  params: PrimarySessionToolRegistrationParams,
+): boolean {
+  return shouldIncludePrimarySessionToolForOpenClawTools("secrets", params);
 }

@@ -26,6 +26,8 @@ export type AgentConfig = Omit<
     search?: MemorySearchConfig;
   };
   tts?: TtsConfig & { prefsPath?: string };
+  /** Fork: optional outer run loop retry boundaries (type-only; not in the strict schema). */
+  runRetries?: AgentDefaultsConfig["runRetries"];
   /** Optional per-agent sandbox overrides. */
   sandbox?: AgentSandboxConfig;
   tools?: AgentToolsConfig;

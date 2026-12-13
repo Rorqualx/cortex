@@ -16,7 +16,7 @@ export function createSubscriptionMock(): SubscriptionMock {
   // override only the lifecycle method they need.
   return {
     assistantTexts: [] as string[],
-    answerSegments: [] as SubscriptionMock["answerSegments"],
+    answerSegments: [],
     getCurrentAttemptAssistant: () => undefined,
     hasSuccessfulModelResponse: () => false,
     getLastAssistantTextMessageIndex: () => undefined,
@@ -55,7 +55,8 @@ export function createSubscriptionMock(): SubscriptionMock {
     setTerminalLifecycleMeta: () => {},
     waitForCompactionRetry: async () => {},
     waitForPendingEvents: async () => {},
-    flushPartialAssistantText: () => {},
+    flushAssistantStream: () => {},
+    getLastToolRecovery: () => undefined,
     getAcceptedSessionSpawns: () => [],
     getMessagingToolSentTexts: () => [] as string[],
     getMessagingToolSentMediaUrls: () => [] as string[],

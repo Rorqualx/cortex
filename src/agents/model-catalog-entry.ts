@@ -59,6 +59,8 @@ export function modelCatalogRowToEntry(
     ...(row.mediaInput ? { mediaInput: row.mediaInput } : {}),
     status: row.status,
     ...(row.statusReason ? { statusReason: row.statusReason } : {}),
+    // Fork: carry deprecation-reassignment lineage so replaced models can be
+    // remapped when a provider retires an id.
     ...(row.replaces ? { replaces: [...row.replaces] } : {}),
     ...(row.replacedBy ? { replacedBy: row.replacedBy } : {}),
   };

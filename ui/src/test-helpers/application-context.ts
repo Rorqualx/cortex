@@ -1,52 +1,15 @@
-import { render } from "@solidjs/web";
-import { createComponent, createSignal, flush } from "solid-js";
-import { applicationContext, type ApplicationContext } from "../app/context.ts";
-import { ApplicationProvider } from "../lib/reactive/context.ts";
-import { normalizeApplicationContext } from "./application-context-fixtures.ts";
-import { trackSolidRoot } from "./solid-cleanup.ts";
+import { ContextProvider } from "@lit/context";
+import type { RouteId } from "../ui/app-route-paths.ts";
+import { applicationContext, type ApplicationContext } from "../ui/app-context.ts";
 
-export {
-  createApplicationGateway,
-  createNavigationPreferencesFixture,
-  hiddenScopeUpgradeCapability,
-} from "./application-context-fixtures.ts";
-
-type ContextCallback = (value: ApplicationContext, unsubscribe?: () => void) => void;
-/** Plain-DOM fixture for callers still crossing the application context bridge. */
-export function requestApplicationContext(
-  host: Element,
-  callback: ContextCallback,
-  subscribe = false,
-) {
-  host.dispatchEvent(
-    Object.assign(new Event("context-request", { bubbles: true, composed: true }), {
-      context: applicationContext,
-      contextTarget: host,
-      callback,
-      subscribe,
-    }),
-  );
-}
-
-export function createApplicationContextProvider(context: ApplicationContext) {
+export function createApplicationContextProvider(context: ApplicationContext<RouteId>) {
   const host = document.createElement("div");
-  const [value, setValue] = createSignal(normalizeApplicationContext(context));
-  const dispose = render(
-    () =>
-      createComponent(ApplicationProvider, {
-        host,
-        get value() {
-          return value();
-        },
-      }),
-    document.createDocumentFragment(),
-  );
-  trackSolidRoot(dispose);
+  const provider = new ContextProvider(host, {
+    context: applicationContext,
+    initialValue: context,
+  });
   return Object.assign(host, {
-    setContext: (next: ApplicationContext) => {
-      setValue(normalizeApplicationContext(next));
-      flush();
-    },
+    setContext: (value: ApplicationContext<RouteId>) => provider.setValue(value),
   });
 }
 

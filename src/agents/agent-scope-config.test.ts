@@ -1,5 +1,6 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { getRetainedLegacyDefaultAgentId } from "../config/legacy.default-agent-owner-state.js";
 import { retainLegacyDefaultAgentId } from "../config/legacy.default-agent-owner.js";
 import type {
   LegacyAgentListEntry,
@@ -396,6 +397,47 @@ describe("agent roster resolution", () => {
     expect(agentConfig(config, "ops")?.name).toBe("before");
     config.agents.entries.ops.name = "after";
     expect(agentConfig(config, "ops")?.name).toBe("after");
+  });
+
+  it("resolves the retained legacy owner after the marker is migrated away", () => {
+    // Regression: after the load-time roster migration (removed upstream by #162612, which moved
+    // legacy roster reads into Doctor) a migrated config carries no raw default marker, records the
+    // single legacy owner as a retained fact, and materializes systemAgent.agentId. Generic
+    // default-owner callers (cron runs, plugin prewarm, memory narratives) receive that migrated
+    // config; before the fix they threw AgentSelectionRequiredError on a multi-agent roster that
+    // carried exactly one shipped default. The post-migration state is constructed directly here.
+    const cfg: OpenClawConfig = {
+      agents: {
+        defaults: { systemAgent: { agentId: "ops" } },
+        entries: { ops: {}, research: {} },
+      },
+    };
+    retainLegacyDefaultAgentId(cfg, "ops");
+    expect(getRetainedLegacyDefaultAgentId(cfg)).toBe("ops");
+
+    expect(
+      (cfg.agents?.entries?.ops as { default?: unknown } | undefined)?.default,
+    ).toBeUndefined();
+    expect(tryResolveSoleAgentId(cfg)).toBeUndefined();
+    expect(tryResolveDefaultAgentId(cfg)).toBe("ops");
+    expect(resolveDefaultAgentId(cfg)).toBe("ops");
+
+    // Clone-safe: gateway runtime paths (channel monitors, prepared model catalog, session lists)
+    // clone the config, dropping the identity-keyed retained-owner WeakMap. Durable
+    // systemAgent.agentId (materialized by the migration) must still resolve the owner — this is
+    // where cron runs threw after the 2026.8.1 upgrade.
+    const cloned = structuredClone(cfg) as OpenClawConfig;
+    expect(getRetainedLegacyDefaultAgentId(cloned)).toBeUndefined();
+    expect(cloned.agents?.defaults?.systemAgent?.agentId).toBe("ops");
+    expect(resolveDefaultAgentId(cloned)).toBe("ops");
+
+    // Fail-closed holds: a multi-agent roster with no marker, no retained owner, and no ambient
+    // owner still throws.
+    const ambiguous: OpenClawConfig = {
+      agents: { entries: { ops: {}, research: {} } },
+    };
+    expect(tryResolveDefaultAgentId(ambiguous)).toBeUndefined();
+    expect(() => resolveDefaultAgentId(ambiguous)).toThrow(AgentSelectionRequiredError);
   });
 
   it("keeps the implicit default workspace inside an overridden state directory", () => {

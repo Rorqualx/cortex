@@ -68,6 +68,7 @@ export function createGatewayCloseTestDepsFactory(mocks: GatewayCloseFixtureMock
       },
       bonjourStop: null,
       tailscaleCleanup: null,
+      activityRecorderUnsub: null,
       stopChannel: vi.fn(async () => undefined),
       pluginServices: null,
       stopScheduler: vi.fn(async () => {}),

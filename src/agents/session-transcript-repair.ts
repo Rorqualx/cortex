@@ -1,93 +1,162 @@
 import type { AgentMessage } from "@openclaw/agent-core";
-import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
+import { replaceCompactionReplayOwnerContent } from "@openclaw/ai/transports";
+import { safeParseJsonRecord } from "@openclaw/normalization-core";
+import { readStringValue } from "@openclaw/normalization-core/string-coerce";
 import {
-  classifyToolPairingFacts,
-  resolveLegacyToolResultId,
-  type ToolCallLike,
-} from "../../packages/agent-core/src/harness/session/tool-pairing-facts.js";
-import {
-  type classifyToolUseResultPairing,
-  extractToolCallsFromAssistant,
-  isToolUseResultPairingCanonical,
+  classifyToolUseResultPairing,
+  makeMissingToolResult,
+  normalizeLegacyToolResultId,
 } from "../../packages/agent-core/src/harness/session/tool-result-pairing.js";
 import {
-  agentMessageToolReplayAdapter,
-  createCompletedToolCallPredicateWithAdapter,
+  collectToolCallIds,
+  isContractToolCallBlock,
+  type ToolCallBlock,
+} from "../shared/tool-block-contract.js";
+import { isThinkingLikeBlock } from "./thinking-block.js";
+import {
+  extractToolCallsFromAssistant,
+  extractToolResultIds,
+  hasToolCallInput,
+} from "./tool-call-id.js";
+import {
+  createCompletedToolCallPredicate,
   isAllowedToolCallName,
   normalizeAllowedToolNames,
-  replayToolResultIds,
-  type ReplayToolResultUpdate,
-  type ToolReplayAdapter,
 } from "./tool-call-shared.js";
 
-export { makeMissingToolResult } from "../../packages/agent-core/src/harness/session/tool-result-pairing.js";
-export { stripToolResultDetails } from "../shared/model-context-message.js";
+type RawToolCallBlock = ToolCallBlock & {
+  partialJson?: unknown;
+};
 
-export type ToolCallInputRepairOptions = {
+function hasPartialJson(
+  block: RawToolCallBlock,
+): block is RawToolCallBlock & { partialJson: string } {
+  return typeof block.partialJson === "string";
+}
+
+function isFinalizedOpenAIResponsesToolCall(
+  message: AgentMessage,
+  block: RawToolCallBlock,
+): boolean {
+  if (
+    message.role !== "assistant" ||
+    !("stopReason" in message) ||
+    message.stopReason !== "toolUse" ||
+    !hasPartialJson(block) ||
+    typeof block.id !== "string" ||
+    "input" in block ||
+    !block.arguments ||
+    typeof block.arguments !== "object" ||
+    Array.isArray(block.arguments) ||
+    (safeParseJsonRecord(block.partialJson) === undefined &&
+      (block.partialJson.trim() !== "" || Object.keys(block.arguments).length > 0))
+  ) {
+    return false;
+  }
+
+  const separator = block.id.indexOf("|");
+  return separator > 0 && separator < block.id.length - 1;
+}
+
+function sanitizeToolCallBlock(block: RawToolCallBlock): RawToolCallBlock {
+  // This repair path normalizes replay shape only. Tool payloads are local
+  // trusted-operator transcript state per SECURITY.md, so do not redact or
+  // rewrite sessions_spawn arguments here.
+  const rawName = readStringValue(block.name);
+  const name = rawName?.trim();
+  return name && name !== rawName ? { ...block, name } : block;
+}
+
+function isReplaySafeThinkingAssistantTurn(
+  content: unknown[],
+  allowedToolNames: Set<string> | null,
+  isCompleted: ReturnType<typeof createCompletedToolCallPredicate>,
+): boolean {
+  let sawToolCall = false;
+  const seenToolCallIds = new Set<string>();
+  for (const block of content) {
+    if (!isContractToolCallBlock(block)) {
+      continue;
+    }
+    sawToolCall = true;
+    const toolCallId = typeof block.id === "string" ? block.id.trim() : "";
+    if (
+      !hasToolCallInput(block) ||
+      hasPartialJson(block) ||
+      !toolCallId ||
+      seenToolCallIds.has(toolCallId) ||
+      !isAllowedToolCallName(block.name, isCompleted(block) ? null : allowedToolNames)
+    ) {
+      return false;
+    }
+    seenToolCallIds.add(toolCallId);
+    if (sanitizeToolCallBlock(block) !== block) {
+      return false;
+    }
+  }
+  return sawToolCall;
+}
+
+function hasSessionsSpawnAttachmentToolCall(content: unknown[]): boolean {
+  for (const block of content) {
+    if (!isContractToolCallBlock(block) || block.name !== "sessions_spawn") {
+      continue;
+    }
+    const input = block.input;
+    if (!input || typeof input !== "object") {
+      continue;
+    }
+    const attachments = (input as { attachments?: unknown }).attachments;
+    if (Array.isArray(attachments) && attachments.length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export { makeMissingToolResult };
+
+type ToolCallInputRepairOptions = {
   allowedToolNames?: Iterable<string>;
   allowProviderOwnedThinkingReplay?: boolean;
 };
 
 type ErroredAssistantResultPolicy = "preserve" | "drop";
 
-type ReplayToolPairingFrame<Message> = {
-  startIndex: number;
-  endIndex: number;
-  assistant: Message;
-  remainder: Message[];
-  occurrences: Array<ToolCallLike & { result?: Message }>;
-  failed: boolean;
-};
-
-type ToolUseResultPairingAdapterOptions<Message> = {
-  pairing?: ReplayToolPairingFrame<Message>[];
+type ToolUseResultPairingOptions = {
   erroredAssistantResultPolicy?: ErroredAssistantResultPolicy;
   missingToolResultText?: string;
-  missingToolResultTimestamp?: "assistant";
-  // Only the Responses replay owner may retain unframed results across checkpoints.
+  // A valid Responses checkpoint may split a call from its later output.
+  // Only that replay owner may retain results that normal repair treats as orphaned.
   preserveUnframedToolResults?: boolean;
 };
 
-type ToolUseResultPairingOptions = Omit<
-  ToolUseResultPairingAdapterOptions<AgentMessage>,
-  "pairing"
-> & {
-  pairing?: ReturnType<typeof classifyToolUseResultPairing>;
-};
+export { stripToolResultDetails } from "../shared/model-context-message.js";
 
-function collectFollowingToolResultsWithAdapter<Message, Block>(
-  messages: readonly Message[],
+function collectFollowingToolResults(
+  messages: AgentMessage[],
   index: number,
-  adapter: ToolReplayAdapter<Message, Block>,
-  currentToolCalls?: ToolCallLike[],
-  hasAssistantToolCall = (message: Message) => {
-    const pairing = adapter.pairing(message);
-    return pairing?.role === "assistant" && pairing.calls.length > 0;
-  },
 ): { ids: Set<string>; displaced: boolean } {
   const ids = new Set<string>();
+  const assistant = messages[index];
+  const currentToolCalls =
+    assistant && typeof assistant === "object" && assistant.role === "assistant"
+      ? extractToolCallsFromAssistant(assistant)
+      : [];
   let sawNonToolResult = false;
   let displaced = false;
   for (let nextIndex = index + 1; nextIndex < messages.length; nextIndex += 1) {
-    const message = messages[nextIndex]!;
-    if (!adapter.valid(message)) {
+    const message = messages[nextIndex];
+    if (!message || typeof message !== "object") {
       sawNonToolResult = true;
       continue;
     }
-    const role = adapter.role(message);
-    if (role === "assistant" && hasAssistantToolCall(message)) {
+    if (message.role === "assistant" && extractToolCallsFromAssistant(message).length > 0) {
       break;
     }
-    if (role === "toolResult") {
-      let result = adapter.result(message);
-      if (currentToolCalls) {
-        const id = replayToolResultIds(result)[0] ?? null;
-        const resolved = resolveLegacyToolResultId(id, result.name, currentToolCalls);
-        if (resolved !== null && resolved !== id) {
-          result = { ...result, ids: { ...result.ids, toolCallId: resolved } };
-        }
-      }
-      const resultIds = replayToolResultIds(result);
+    if (message.role === "toolResult") {
+      const normalizedLegacyResult = normalizeLegacyToolResultId(message, currentToolCalls);
+      const resultIds = extractToolResultIds(normalizedLegacyResult);
       for (const id of resultIds) {
         ids.add(id);
       }
@@ -99,302 +168,309 @@ function collectFollowingToolResultsWithAdapter<Message, Block>(
   return { ids, displaced };
 }
 
-export function collectFollowingToolResults(
+export function sanitizeToolCallInputs(
   messages: AgentMessage[],
-  index: number,
-  currentToolCalls?: ReturnType<typeof extractToolCallsFromAssistant>,
-  hasAssistantToolCall = (message: Extract<AgentMessage, { role: "assistant" }>) =>
-    extractToolCallsFromAssistant(message).length > 0,
-): { ids: Set<string>; displaced: boolean } {
-  return collectFollowingToolResultsWithAdapter(
-    messages,
-    index,
-    agentMessageToolReplayAdapter,
-    currentToolCalls,
-    (message) => message.role === "assistant" && hasAssistantToolCall(message),
-  );
-}
-
-/** One filtering owner for payload arrays and row-local metadata inventories. */
-function sanitizeToolCallInputsWithAdapter<Message, Block>(
-  messages: Message[],
-  adapter: ToolReplayAdapter<Message, Block>,
   options?: ToolCallInputRepairOptions,
-): Message[] {
+): AgentMessage[] {
   let changed = false;
-  const out: Message[] = [];
+  const out: AgentMessage[] = [];
   const allowedToolNames = normalizeAllowedToolNames(options?.allowedToolNames);
-  let isCompleted: ((block: Block) => boolean) | undefined;
-  const isAllowedCall = (name: string | undefined, block: Block) =>
-    isAllowedToolCallName(name, allowedToolNames) ||
-    (isAllowedToolCallName(name, null) &&
-      (isCompleted ??= createCompletedToolCallPredicateWithAdapter(messages, adapter))(block));
+  const isCompleted = createCompletedToolCallPredicate(messages);
+  const allowProviderOwnedThinkingReplay = options?.allowProviderOwnedThinkingReplay === true;
   const preservedThinkingToolCallIds = new Set<string>();
-  const priorToolCallIds = options?.allowProviderOwnedThinkingReplay
-    ? new Set<string>()
-    : undefined;
+  const priorToolCallIds = new Set<string>();
 
-  for (const [index, message] of messages.entries()) {
-    if (!adapter.valid(message)) {
+  for (const [index, msg] of messages.entries()) {
+    if (!msg || typeof msg !== "object") {
       changed = true;
       continue;
     }
-    const content = adapter.content(message);
-    if (adapter.role(message) !== "assistant" || !content) {
-      out.push(message);
+
+    if (msg.role !== "assistant" || !Array.isArray(msg.content)) {
+      out.push(msg);
       continue;
     }
-    const blockFacts =
-      options?.allowProviderOwnedThinkingReplay === true
-        ? content.map((block) => adapter.block(message, block))
-        : undefined;
-    if (blockFacts?.some((facts) => facts.thinking) && blockFacts.some((facts) => facts.toolCall)) {
-      const pairing = adapter.pairing(message);
-      const toolCalls = pairing?.role === "assistant" ? pairing.calls : [];
-      const following = collectFollowingToolResultsWithAdapter(messages, index, adapter, toolCalls);
-      const hasSpawnAttachments = blockFacts.some(
-        (facts) => facts.toolCall && facts.name === "sessions_spawn" && facts.hasInputAttachments,
-      );
-      const seen = new Set<string>();
-      const replaySafe = content.every((block, blockIndex) => {
-        const facts = blockFacts[blockIndex]!;
-        if (!facts.toolCall) {
-          return true;
-        }
-        const id = facts.id?.trim();
-        if (
-          !facts.hasInput ||
-          facts.hasPartialJson ||
-          !id ||
-          seen.has(id) ||
-          !isAllowedCall(facts.name, block) ||
-          (Boolean(facts.name?.trim()) && facts.name !== facts.name?.trim())
-        ) {
-          return false;
-        }
-        seen.add(id);
-        return true;
-      });
-      // Provider-owned thinking content is immutable. Reject an unsafe turn as a unit.
+
+    if (
+      allowProviderOwnedThinkingReplay &&
+      msg.content.some((block) => isThinkingLikeBlock(block)) &&
+      msg.content.some(isContractToolCallBlock)
+    ) {
+      // Signed Anthropic thinking blocks must remain byte-for-byte stable on
+      // replay. Preserve the turn when every sibling tool call is already valid;
+      // the later pairing repair can synthesize missing legacy tool results
+      // without mutating provider-owned assistant content.
+      const replaySafeToolCalls = extractToolCallsFromAssistant(msg);
+      const followingToolResults = collectFollowingToolResults(messages, index);
+      const hasSpawnAttachments = hasSessionsSpawnAttachmentToolCall(msg.content);
       if (
-        replaySafe &&
-        toolCalls.every(
-          (call) =>
-            !preservedThinkingToolCallIds.has(call.id) &&
-            (!hasSpawnAttachments || following.ids.has(call.id)) &&
-            (!following.displaced || !priorToolCallIds?.has(call.id)),
+        isReplaySafeThinkingAssistantTurn(msg.content, allowedToolNames, isCompleted) &&
+        replaySafeToolCalls.every(
+          (toolCall) =>
+            !preservedThinkingToolCallIds.has(toolCall.id) &&
+            (!hasSpawnAttachments || followingToolResults.ids.has(toolCall.id)) &&
+            (!followingToolResults.displaced || !priorToolCallIds.has(toolCall.id)),
         )
       ) {
-        for (const call of toolCalls) {
-          preservedThinkingToolCallIds.add(call.id);
-          priorToolCallIds?.add(call.id);
+        for (const toolCall of replaySafeToolCalls) {
+          preservedThinkingToolCallIds.add(toolCall.id);
+          priorToolCallIds.add(toolCall.id);
         }
-        changed ||= following.displaced;
-        out.push(message);
+        changed ||= followingToolResults.displaced;
+        out.push(msg);
       } else {
         changed = true;
       }
       continue;
     }
 
-    const nextContent: Block[] = [];
+    const nextContent: typeof msg.content = [];
     let messageChanged = false;
-    for (const [blockIndex, block] of content.entries()) {
-      const facts = blockFacts?.[blockIndex] ?? adapter.block(message, block);
-      if (!facts.toolCall) {
+
+    for (const block of msg.content) {
+      if (!isContractToolCallBlock(block)) {
         nextContent.push(block);
         continue;
       }
       if (
-        !facts.hasInput ||
-        !facts.hasIds ||
-        !isAllowedCall(facts.name, block) ||
-        (facts.hasPartialJson && !facts.finalizedOpenAIResponses)
+        !hasToolCallInput(block) ||
+        collectToolCallIds(block).length === 0 ||
+        !isAllowedToolCallName(block.name, isCompleted(block) ? null : allowedToolNames)
       ) {
         messageChanged = true;
         continue;
       }
-      const name = facts.name?.trim();
-      const rename = Boolean(name) && name !== facts.name;
-      if (facts.hasPartialJson || rename) {
-        nextContent.push(
-          adapter.withBlock(block, {
-            ...(facts.hasPartialJson ? { removePartialJson: true } : {}),
-            ...(rename ? { name } : {}),
-          }),
-        );
+      let workBlock: RawToolCallBlock = block;
+      if (hasPartialJson(block)) {
+        if (!isFinalizedOpenAIResponsesToolCall(msg, block)) {
+          messageChanged = true;
+          continue;
+        }
+
+        // Legacy generic Responses transport persisted successful toolUse turns
+        // with the scratch buffer intact. Strip it only when terminal state and
+        // the provider-specific finalized shape both prove completion.
+        const stripped: RawToolCallBlock = { ...block };
+        delete stripped.partialJson;
+        workBlock = stripped;
         messageChanged = true;
-      } else {
-        nextContent.push(block);
       }
+      const sanitized = sanitizeToolCallBlock(workBlock);
+      messageChanged ||= sanitized !== workBlock;
+      nextContent.push(sanitized as typeof block);
     }
+
     changed ||= messageChanged;
     if (messageChanged && nextContent.length === 0) {
       continue;
     }
-    const nextMessage = messageChanged ? adapter.withContent(message, nextContent) : message;
-    if (priorToolCallIds) {
-      const pairing = adapter.pairing(nextMessage);
-      if (pairing?.role === "assistant") {
-        for (const call of pairing.calls) {
-          priorToolCallIds.add(call.id);
-        }
-      }
+    const nextMessage = messageChanged
+      ? replaceCompactionReplayOwnerContent(msg, nextContent)
+      : msg;
+    for (const toolCall of extractToolCallsFromAssistant(nextMessage)) {
+      priorToolCallIds.add(toolCall.id);
     }
     out.push(nextMessage);
   }
+
   return changed ? out : messages;
-}
-
-export function sanitizeToolCallInputs(
-  messages: AgentMessage[],
-  options?: ToolCallInputRepairOptions,
-): AgentMessage[] {
-  return sanitizeToolCallInputsWithAdapter(messages, agentMessageToolReplayAdapter, options);
-}
-
-function sanitizeToolUseResultPairingWithAdapter<Message, Block>(
-  messages: Message[],
-  adapter: ToolReplayAdapter<Message, Block>,
-  options?: ToolUseResultPairingAdapterOptions<Message>,
-): Message[] {
-  return repairToolUseResultPairingWithAdapter(messages, adapter, {
-    ...options,
-    missingToolResultTimestamp: "assistant",
-  }).messages;
 }
 
 export function sanitizeToolUseResultPairing(
   messages: AgentMessage[],
   options?: ToolUseResultPairingOptions,
 ): AgentMessage[] {
-  return sanitizeToolUseResultPairingWithAdapter(messages, agentMessageToolReplayAdapter, options);
+  return repairToolUseResultPairing(messages, options).messages;
+}
+
+/** True only for a toolName that `normalizeToolResultName` would leave untouched (trimmed, non-empty). */
+function hasCanonicalToolResultName(
+  message: Extract<AgentMessage, { role: "toolResult" }>,
+): boolean {
+  const rawToolName = (message as { toolName?: unknown }).toolName;
+  return (
+    typeof rawToolName === "string" && rawToolName.length > 0 && rawToolName.trim() === rawToolName
+  );
+}
+
+/**
+ * Cheap O(N) detector for transcripts `repairToolUseResultPairing` would leave
+ * content-unchanged, so the hot outbound sanitizer can skip that O(N^2) pass on
+ * the canonical shape agent-core produces every tool-call continuation.
+ *
+ * Conservative by contract: `true` MUST imply the repair changes no content, so
+ * it recognizes only the exact no-op shape — each assistant-with-toolcalls turn
+ * immediately followed by its results in call order, one per call, every result
+ * carrying an id equal to its call id, unseen across the transcript, with a
+ * name `normalizeToolResultName` would not rewrite. Anything else (orphans,
+ * duplicates, displaced/missing/misordered results, errored/aborted tool turns,
+ * results needing legacy-id or name normalization) returns `false` and takes the
+ * real repair. Mirrors the no-op conditions of `normalizeLegacyToolResultId`,
+ * `normalizeToolResultName`, and the span pairing loop in `repairToolUseResultPairing`.
+ */
+export function isToolUseResultPairingValid(messages: AgentMessage[]): boolean {
+  const seenToolResultIds = new Set<string>();
+  for (let index = 0; index < messages.length; index += 1) {
+    const msg = messages[index];
+    if (!msg || typeof msg !== "object") {
+      continue;
+    }
+    const role = (msg as { role?: unknown }).role;
+    if (role === "toolResult") {
+      // A tool result reached here only if it was not consumed by an assistant
+      // span below — i.e. free-floating/displaced, which the repair drops or moves.
+      return false;
+    }
+    if (role !== "assistant") {
+      continue;
+    }
+    const assistant = msg as Extract<AgentMessage, { role: "assistant" }>;
+    const toolCalls = extractToolCallsFromAssistant(assistant);
+    if (toolCalls.length === 0) {
+      continue;
+    }
+    const stopReason = (assistant as { stopReason?: unknown }).stopReason;
+    if (stopReason === "error" || stopReason === "aborted") {
+      // Errored/aborted turns take a dedicated repair branch; never fast-path them.
+      return false;
+    }
+    let cursor = index + 1;
+    for (const call of toolCalls) {
+      const next = messages[cursor];
+      if (!next || typeof next !== "object" || (next as { role?: unknown }).role !== "toolResult") {
+        return false;
+      }
+      const result = next as Extract<AgentMessage, { role: "toolResult" }>;
+      // Fast-path requires one call answered by exactly one result carrying its id;
+      // a batched/multi-id result falls through to the slower, thorough repair path.
+      const resultIds = extractToolResultIds(result);
+      const resultId = resultIds.length === 1 ? resultIds[0] : undefined;
+      if (!resultId || resultId !== call.id || seenToolResultIds.has(resultId)) {
+        return false;
+      }
+      if (!hasCanonicalToolResultName(result)) {
+        return false;
+      }
+      seenToolResultIds.add(resultId);
+      cursor += 1;
+    }
+    // Consumed exactly the matching results; continue after them. A stray result
+    // immediately following the span is caught as free-floating on the next pass.
+    index = cursor - 1;
+  }
+  return true;
 }
 
 export function sanitizeToolUseResultPairingForModel(
   messages: AgentMessage[],
   isOpenAIResponsesApi: boolean,
-  pairing?: ReturnType<typeof classifyToolUseResultPairing>,
 ): AgentMessage[] {
-  if (!pairing && isToolUseResultPairingCanonical(messages)) {
-    return messages;
-  }
   return sanitizeToolUseResultPairing(messages, {
-    pairing,
     erroredAssistantResultPolicy: "drop",
+    // Match upstream Codex history normalization for OpenAI Responses.
     ...(isOpenAIResponsesApi ? { missingToolResultText: "aborted" } : {}),
   });
 }
 
-function repairToolUseResultPairingWithAdapter<Message, Block>(
-  messages: Message[],
-  adapter: ToolReplayAdapter<Message, Block>,
-  options?: ToolUseResultPairingAdapterOptions<Message>,
-): { messages: Message[]; added: Message[] } {
-  const added: Message[] = [];
+type ToolUseRepairReport = {
+  messages: AgentMessage[];
+  added: Array<Extract<AgentMessage, { role: "toolResult" }>>;
+  discarded: AgentMessage[];
+  droppedDuplicateCount: number;
+  droppedOrphanCount: number;
+  moved: boolean;
+};
+
+export function repairToolUseResultPairing(
+  messages: AgentMessage[],
+  options?: ToolUseResultPairingOptions,
+): ToolUseRepairReport {
+  // Anthropic (and Cloud Code Assist) reject transcripts where assistant tool calls are not
+  // immediately followed by matching tool results. Session files can end up with results
+  // displaced (e.g. after user turns) or duplicated. Repair by:
+  // - moving matching toolResult messages directly after their assistant toolCall turn
+  // - inserting synthetic error toolResults for missing ids
+  // - dropping duplicate toolResults for the same tool-call occurrence
+  // Provider ids are opaque and can legitimately repeat on later assistant turns.
+  // KEEP IN SYNC (fork): `isToolUseResultPairingValid` conservatively mirrors the
+  // conditions under which this returns its input unchanged so the hot outbound
+  // sanitizer can skip it (`true` MUST imply no-op; `false` merely runs the real
+  // repair). Any new content-mutating branch here must be reflected there (and
+  // covered by the exhaustive generative case in
+  // session-transcript-repair.pairing-validity.test.ts) or valid-looking but
+  // unrepaired transcripts will ship to strict providers.
+  const added: Array<Extract<AgentMessage, { role: "toolResult" }>> = [];
   const preserveUnframed = options?.preserveUnframedToolResults === true;
-  const normalizeResult = (
-    index: number,
-    id: string | null,
-    normalizeName: boolean,
-    name?: string,
-  ) => {
-    const message = messages[index]!;
-    const facts = adapter.pairing(message);
-    if (facts?.role !== "toolResult") {
-      return message;
-    }
-    const update: ReplayToolResultUpdate = {};
-    if (id && id !== facts.id) {
-      update.toolCallId = id;
-    }
-    if (normalizeName) {
-      const toolName =
-        normalizeOptionalString(facts.name) ??
-        normalizeOptionalString(name) ??
-        (typeof facts.name === "string" ? "unknown" : undefined);
-      if (toolName && toolName !== facts.name) {
-        update.toolName = toolName;
-      }
-    }
-    return Object.keys(update).length ? adapter.withResult(message, update) : message;
-  };
-  const frames: ReplayToolPairingFrame<Message>[] =
-    options?.pairing ??
-    classifyToolPairingFacts(
-      messages.map((message) => adapter.pairing(message)),
-      {
-        preserveUnframedToolResults: preserveUnframed,
-      },
-    ).map((frame) => ({
-      startIndex: frame.startIndex,
-      endIndex: frame.endIndex,
-      failed: frame.failed,
-      assistant: messages[frame.startIndex]!,
-      occurrences: frame.occurrences.map((occurrence) => ({
-        id: occurrence.id,
-        name: occurrence.name,
-        result: occurrence.result
-          ? normalizeResult(occurrence.result.index, occurrence.result.id, true, occurrence.name)
-          : undefined,
-      })),
-      remainder: frame.remainder.map(({ index, id }) =>
-        id !== undefined ? normalizeResult(index, id, false) : messages[index]!,
-      ),
-    }));
-  const out: Message[] = [];
+  const pairing = classifyToolUseResultPairing(messages, {
+    preserveUnframedToolResults: preserveUnframed,
+  });
+  const { frames } = pairing;
+  const droppedDuplicateCount = pairing.droppedDuplicateCount;
+  let droppedOrphanCount = pairing.droppedOrphanCount;
+  const discarded: Array<{ message: AgentMessage; index: number }> = pairing.droppedResults.map(
+    ({ message, index }) => ({ message, index }),
+  );
+
+  const out: AgentMessage[] = [];
   let cursor = 0;
   const pushUnframedRange = (endIndex: number) => {
     for (; cursor < endIndex; cursor += 1) {
-      const message = messages[cursor]!;
-      if (
-        !adapter.valid(message) ||
-        (adapter.role(message) === "toolResult" && !preserveUnframed)
-      ) {
+      const sourceIndex = cursor;
+      const message = messages[cursor];
+      if (!message || typeof message !== "object") {
+        continue;
+      }
+      if (message.role === "toolResult" && !preserveUnframed) {
+        droppedOrphanCount += 1;
+        discarded.push({ message, index: sourceIndex });
         continue;
       }
       out.push(message);
     }
   };
+
   for (const frame of frames) {
     pushUnframedRange(frame.startIndex);
     cursor = frame.endIndex;
-    if (!(frame.failed && options?.erroredAssistantResultPolicy === "drop")) {
+
+    const dropFailed = frame.failed && options?.erroredAssistantResultPolicy === "drop";
+    if (!dropFailed) {
       out.push(frame.assistant);
-      for (const occurrence of frame.occurrences) {
-        if (occurrence.result) {
-          out.push(occurrence.result);
-        } else if (!frame.failed) {
-          const missing = adapter.missingResult({
-            toolCallId: occurrence.id,
-            toolName: occurrence.name,
-            text: options?.missingToolResultText,
-            timestamp:
-              options?.missingToolResultTimestamp === "assistant"
-                ? (adapter.timestamp(frame.assistant) ?? 0)
-                : undefined,
+    }
+    for (const occurrence of frame.occurrences) {
+      if (dropFailed) {
+        if (occurrence.sourceResult) {
+          discarded.push({
+            message: occurrence.sourceResult,
+            index: occurrence.sourceResultIndex ?? messages.indexOf(occurrence.sourceResult),
           });
-          added.push(missing);
-          out.push(missing);
         }
+      } else if (occurrence.result) {
+        out.push(occurrence.result);
+      } else if (!frame.failed) {
+        const missing = makeMissingToolResult({
+          toolCallId: occurrence.id,
+          toolName: occurrence.name,
+          text: options?.missingToolResultText,
+        });
+        occurrence.result = missing;
+        added.push(missing);
+        out.push(missing);
       }
     }
     out.push(...frame.remainder);
   }
   pushUnframedRange(messages.length);
+
   const changed =
     out.length !== messages.length || out.some((message, index) => message !== messages[index]);
-  return { messages: changed ? out : messages, added };
-}
-
-export function repairToolUseResultPairing(
-  messages: AgentMessage[],
-  options?: ToolUseResultPairingOptions,
-): { messages: AgentMessage[]; added: Array<Extract<AgentMessage, { role: "toolResult" }>> } {
-  const result = repairToolUseResultPairingWithAdapter(
-    messages,
-    agentMessageToolReplayAdapter,
-    options,
-  );
-  return { ...result, added: result.added as Array<Extract<AgentMessage, { role: "toolResult" }>> };
+  discarded.sort((left, right) => left.index - right.index);
+  return {
+    messages: changed ? out : messages,
+    added,
+    discarded: discarded.map(({ message }) => message),
+    droppedDuplicateCount,
+    droppedOrphanCount,
+    moved: changed,
+  };
 }

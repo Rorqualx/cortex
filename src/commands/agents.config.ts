@@ -130,6 +130,8 @@ export function applyAgentConfig(
     workspace?: string;
     agentDir?: string;
     model?: string | null;
+    description?: string;
+    thinkingDefault?: AgentEntry["thinkingDefault"];
     identity?: IdentityConfig;
   },
 ): OpenClawConfig {
@@ -151,6 +153,8 @@ export function applyAgentConfig(
     ...(name ? { name } : {}),
     ...(params.workspace ? { workspace: params.workspace } : {}),
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
+    ...(params.description !== undefined ? { description: params.description } : {}),
+    ...(params.thinkingDefault ? { thinkingDefault: params.thinkingDefault } : {}),
     ...(mergedIdentity ? { identity: mergedIdentity } : {}),
   };
   // Model is tri-state: omission preserves the override, null restores inheritance.

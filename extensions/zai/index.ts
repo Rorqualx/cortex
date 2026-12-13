@@ -1,9 +1,9 @@
-import type { StreamFn } from "openclaw/plugin-sdk/agent-core";
 import type {
   ProviderAuthContext,
   ProviderAuthResult,
   ProviderAuthMethod,
   ProviderAuthMethodNonInteractiveContext,
+  ProviderResolveDynamicModelContext,
   ProviderWrapStreamFnContext,
 } from "openclaw/plugin-sdk/plugin-entry";
 import {
@@ -26,6 +26,7 @@ import {
 import { fetchZaiUsage } from "openclaw/plugin-sdk/provider-usage";
 import { normalizeLowercaseStringOrEmpty } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { detectZaiEndpoint, type ZaiEndpointId } from "./detect.js";
+import { zaiMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { buildZaiModelDefinition, resolveZaiBaseUrl } from "./model-definitions.js";
 import {
   applyZaiConnectionConfig,
@@ -33,87 +34,107 @@ import {
   resolveZaiModelId,
 } from "./onboard.js";
 import manifest from "./openclaw.plugin.json" with { type: "json" };
-import { resolveThinkingProfile, resolveZaiReasoningEffort } from "./provider-policy-api.js";
+import {
+  resolveThinkingProfile,
+  supportsZaiReasoningEffort,
+  ZAI_REASONING_EFFORT_LEVELS,
+} from "./provider-policy-api.js";
 import { buildZaiVideoGenerationProvider } from "./video-generation-provider.js";
 
 const PROVIDER_ID = "zai";
-const PROVIDER_ALIASES = Object.entries(manifest.modelCatalog.aliases)
-  .filter(([, target]) => target.provider === PROVIDER_ID)
-  .map(([alias]) => alias);
 const GLM5_TEMPLATE_MODEL_ID = "glm-4.7";
 const PROFILE_ID = "zai:default";
+function resolveGlm5ForwardCompatModel(ctx: ProviderResolveDynamicModelContext) {
+  return resolveFamilyForwardCompatModel({
+    providerId: PROVIDER_ID,
+    ctx,
+    cases: [
+      {
+        match: (id) => id.startsWith("glm-5"),
+        templateIds: [GLM5_TEMPLATE_MODEL_ID],
+        patch: ({ modelId, template }) => {
+          const def = buildZaiModelDefinition({ id: modelId });
+          return {
+            name: def.name,
+            // Native models must never fall through to the OpenAI SDK's default host.
+            baseUrl: ctx.providerConfig?.baseUrl ?? template?.baseUrl ?? resolveZaiBaseUrl(),
+            api: "openai-completions",
+            provider: PROVIDER_ID,
+            reasoning: def.reasoning,
+            input: def.input as ("text" | "image")[],
+            cost: def.cost,
+            contextWindow: def.contextWindow,
+            maxTokens: def.maxTokens,
+          };
+        },
+      },
+    ],
+    preserveExisting: true,
+    synthesize: true,
+  });
+}
+
+function isTrueParam(value: unknown): boolean {
+  return value === true;
+}
+
+function shouldPreserveZaiThinking(extraParams?: Record<string, unknown>): boolean {
+  return isTrueParam(extraParams?.preserveThinking) || isTrueParam(extraParams?.preserve_thinking);
+}
+
+function isDisabledThinkingLevel(thinkingLevel: ProviderWrapStreamFnContext["thinkingLevel"]) {
+  return thinkingLevel === "off";
+}
+
+// Gate + ladder live in provider-policy-api.ts (shared with core cold selection)
+// so the offered rungs cannot drift from what the mapper forwards.
+const ZAI_REASONING_EFFORTS: ReadonlySet<string> = new Set(ZAI_REASONING_EFFORT_LEVELS);
+
+// GLM levels map 1:1 onto reasoning_effort, so pass through instead of collapsing
+// low/medium/high (which silently discarded the chosen depth). "adaptive" has no
+// GLM analog → balanced "high"; "off"/unknown → undefined (thinking.disabled).
+function mapThinkingLevelToZaiReasoningEffort(
+  thinkingLevel: ProviderWrapStreamFnContext["thinkingLevel"],
+): string | undefined {
+  if (thinkingLevel === "adaptive") {
+    return "high";
+  }
+  return typeof thinkingLevel === "string" && ZAI_REASONING_EFFORTS.has(thinkingLevel)
+    ? thinkingLevel
+    : undefined;
+}
 
 function wrapZaiStreamFn(ctx: ProviderWrapStreamFnContext) {
-  const streamFn = createToolStreamWrapper(ctx.streamFn, ctx.extraParams?.tool_stream !== false);
-  const preserveThinking =
-    ctx.extraParams?.preserveThinking === true || ctx.extraParams?.preserve_thinking === true;
-  const reasoningEffort = resolveZaiReasoningEffort(ctx.modelId, ctx.thinkingLevel);
-  const disableThinking = ctx.thinkingLevel === "off" && !reasoningEffort;
+  let streamFn = createToolStreamWrapper(ctx.streamFn, ctx.extraParams?.tool_stream !== false);
+  const preserveThinking = shouldPreserveZaiThinking(ctx.extraParams);
+  const reasoningEffort = supportsZaiReasoningEffort(ctx.modelId)
+    ? mapThinkingLevelToZaiReasoningEffort(ctx.thinkingLevel)
+    : undefined;
 
-  if (!disableThinking && !preserveThinking && !reasoningEffort) {
+  if (!isDisabledThinkingLevel(ctx.thinkingLevel) && !preserveThinking && !reasoningEffort) {
     return streamFn;
   }
 
-  return createPayloadPatchStreamWrapper(streamFn, ({ payload, model }) => {
-    if ((ctx.sourceApi ?? model.api) !== "openai-completions" || model.provider !== PROVIDER_ID) {
+  streamFn = createPayloadPatchStreamWrapper(streamFn, ({ payload, model }) => {
+    if (model.api !== "openai-completions" || model.provider !== PROVIDER_ID) {
       return;
     }
 
-    if (disableThinking) {
+    if (isDisabledThinkingLevel(ctx.thinkingLevel)) {
       payload.thinking = { type: "disabled" };
       return;
     }
 
     if (reasoningEffort) {
       payload.reasoning_effort = reasoningEffort;
-      delete payload.thinking;
-      delete payload.enable_thinking;
     }
 
     if (preserveThinking) {
       payload.thinking = { type: "enabled", clear_thinking: false };
     }
   });
-}
 
-type SimpleReasoningLevel = NonNullable<NonNullable<Parameters<StreamFn>[2]>["reasoning"]>;
-
-function readRowDefaultReasoning(compat: unknown): SimpleReasoningLevel | undefined {
-  if (typeof compat !== "object" || compat === null || !("defaultThinkingLevel" in compat)) {
-    return undefined;
-  }
-  switch (compat.defaultThinkingLevel) {
-    case "off":
-    case "minimal":
-    case "low":
-    case "medium":
-    case "high":
-    case "xhigh":
-    case "max":
-      return compat.defaultThinkingLevel;
-    default:
-      return undefined;
-  }
-}
-
-function wrapZaiSimpleCompletionStreamFn(ctx: ProviderWrapStreamFnContext): StreamFn {
-  // Direct completion wrappers are prepared once and reused across requests.
-  return (model, context, options) => {
-    const selectedReasoning =
-      options?.reasoning ?? ctx.thinkingLevel ?? readRowDefaultReasoning(model.compat);
-    const thinkingLevel =
-      selectedReasoning ??
-      resolveThinkingProfile({ provider: ctx.provider, modelId: model.id }).defaultLevel;
-    const nextOptions =
-      options?.reasoning === undefined && selectedReasoning && selectedReasoning !== "adaptive"
-        ? { ...options, reasoning: selectedReasoning }
-        : options;
-    return wrapZaiStreamFn({ ...ctx, modelId: model.id, thinkingLevel })(
-      model,
-      context,
-      nextOptions,
-    );
-  };
+  return streamFn;
 }
 
 async function promptForZaiEndpoint(ctx: ProviderAuthContext): Promise<ZaiEndpointId> {
@@ -159,7 +180,7 @@ async function runZaiApiKeyAuth(
   const modelIdOverride = detected?.modelId;
   const nextEndpoint = detected?.endpoint ?? endpoint ?? (await promptForZaiEndpoint(ctx));
   const preset = {
-    endpoint: nextEndpoint,
+    ...(nextEndpoint ? { endpoint: nextEndpoint } : {}),
     ...(modelIdOverride ? { modelId: modelIdOverride } : {}),
   };
   return {
@@ -251,59 +272,23 @@ export default defineSingleProviderPluginEntry({
   manifest,
   provider: {
     label: "Z.AI",
-    aliases: PROVIDER_ALIASES,
+    aliases: ["z-ai", "z.ai"],
     docsPath: "/providers/models",
     envVars: ["ZAI_API_KEY", "Z_AI_API_KEY"],
     auth: [],
     extraAuth: manifest.providerAuthChoices.map(buildZaiApiKeyMethod),
     catalog: { allowExplicitBaseUrl: true, liveModelDiscovery: true, discoveryMode: "strict" },
-    resolveDynamicModel: (ctx) =>
-      resolveFamilyForwardCompatModel({
-        providerId: PROVIDER_ID,
-        ctx,
-        cases: [
-          {
-            match: (id) => id.startsWith("glm-5"),
-            templateIds: [GLM5_TEMPLATE_MODEL_ID],
-            patch: ({ modelId, template }) => {
-              const def = buildZaiModelDefinition({ id: modelId });
-              return {
-                name: def.name,
-                // Native models must never fall through to the OpenAI SDK's default host.
-                baseUrl: ctx.providerConfig?.baseUrl ?? template?.baseUrl ?? resolveZaiBaseUrl(),
-                api: "openai-completions",
-                provider: PROVIDER_ID,
-                reasoning: def.reasoning,
-                input: def.input as ("text" | "image")[],
-                cost: def.cost,
-                contextWindow: def.contextWindow,
-                maxTokens: def.maxTokens,
-              };
-            },
-          },
-        ],
-        preserveExisting: true,
-        synthesize: true,
-      }),
-    matchesPrimaryResponseContextOverflow: (code) => code === "1261",
-    matchesContextOverflowError: ({ code, status, errorMessage, provider }) => {
-      const route = normalizeLowercaseStringOrEmpty(provider);
-      return (
-        (code === "1261" &&
-          (route === PROVIDER_ID || PROVIDER_ALIASES.includes(route)) &&
-          (status === undefined || status === 400)) ||
-        /\b(?:tokens? in request more than max tokens? allowed|prompt exceeds max(?:imum)? length)\b/i.test(
-          errorMessage,
-        )
-      );
-    },
+    resolveDynamicModel: resolveGlm5ForwardCompatModel,
+    matchesContextOverflowError: ({ errorMessage }) =>
+      /\b(?:tokens? in request more than max tokens? allowed|prompt exceeds max(?:imum)? length)\b/i.test(
+        errorMessage,
+      ),
     ...buildProviderReplayFamilyHooks({
       family: "openai-compatible",
       dropReasoningFromHistory: false,
     }),
     prepareExtraParams: (ctx) => defaultToolStreamExtraParams(ctx.extraParams),
     wrapStreamFn: wrapZaiStreamFn,
-    wrapSimpleCompletionStreamFn: wrapZaiSimpleCompletionStreamFn,
     resolveThinkingProfile,
     isModernModelRef: ({ modelId }) => {
       const lower = normalizeLowercaseStringOrEmpty(modelId);
@@ -322,14 +307,7 @@ export default defineSingleProviderPluginEntry({
     isCacheTtlEligible: () => true,
   },
   register(api) {
-    api.registerMediaUnderstandingProvider({
-      id: "zai",
-      capabilities: ["image"],
-      defaultModels: { image: "glm-4.6v" },
-      autoPriority: { image: 60 },
-      describeImage: undefined,
-      describeImages: undefined,
-    });
+    api.registerMediaUnderstandingProvider(zaiMediaUnderstandingProvider);
     api.registerVideoGenerationProvider(buildZaiVideoGenerationProvider());
   },
 });

@@ -21,7 +21,10 @@ import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { normalizeThinkLevel, resolveThinkingProfile } from "../../auto-reply/thinking.js";
 import { getRuntimeConfig } from "../../config/config.js";
 import * as session from "../../config/sessions/lifecycle.js";
-import { resolveSessionStorePathCore } from "../../config/sessions/paths.js";
+import {
+  resolveSessionFilePathCore,
+  resolveSessionStorePathCore,
+} from "../../config/sessions/paths.js";
 import {
   listSessionEntriesCore as listAccessorSessionEntries,
   listSessionEntriesReadOnly as listAccessorSessionEntriesReadOnly,
@@ -408,6 +411,7 @@ export function createRuntimeAgent(
   );
   defineCachedValue(agentRuntime, "session", (): RuntimeSession => ({
     resolveStorePath: resolveSessionStorePathCore,
+    resolveSessionFilePath: resolveSessionFilePathCore,
     createSessionEntry: createRuntimeSessionEntry,
     getSessionEntry,
     getSessionEntryAsync,

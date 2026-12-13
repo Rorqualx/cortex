@@ -1,32 +1,81 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLlmStreamSimpleMock } from "../../../test/helpers/agents/llm-stream-simple-mock.js";
-import { createKilocodeWrapper } from "../../llm/providers/stream-wrappers/proxy.js";
-import type { Model, SimpleStreamOptions } from "../../llm/types.js";
-import { captureEnv } from "../../test-utils/env.js";
+import type { Model } from "../../llm/types.js";
 import type { StreamFn } from "../runtime/index.js";
 import { attachToolAllowlistIntersection } from "../tool-policy.js";
-import { resolveAgentTransportOverride, resolveExplicitSettingsTransport } from "./extra-params.js";
-import { runExtraParamsCase, testing as extraParamsTesting } from "./extra-params.test-support.js";
+import {
+  applyExtraParamsToAgent,
+  resolvePreparedExtraParams,
+  testing as extraParamsTesting,
+  resolveAgentTransportOverride,
+  resolveExplicitSettingsTransport,
+} from "./extra-params.js";
+import { runExtraParamsCase } from "./extra-params.test-support.js";
+
+type OpenAIResponseRuntimeOptions = {
+  transport?: string;
+  openaiWsWarmup?: boolean;
+};
 
 vi.mock("../../llm/stream.js", () => createLlmStreamSimpleMock());
 
+beforeEach(() => {
+  extraParamsTesting.setProviderRuntimeDepsForTest({
+    prepareProviderExtraParams: ({ context }) => context.extraParams,
+    resolveProviderExtraParamsForTransport: () => undefined,
+    wrapProviderStreamFn: ({ provider, context }) => {
+      if (provider !== "local-provider" || context.thinkingLevel !== "off") {
+        return context.streamFn;
+      }
+      const baseStreamFn = context.streamFn;
+      if (!baseStreamFn) {
+        return undefined;
+      }
+      return (model, streamContext, options) =>
+        baseStreamFn(model, streamContext, {
+          ...options,
+          onPayload: (payload, payloadModel) => {
+            if (payload && typeof payload === "object") {
+              (payload as Record<string, unknown>).think = false;
+            }
+            return options?.onPayload?.(payload, payloadModel);
+          },
+        });
+    },
+  });
+});
+
+afterEach(() => {
+  extraParamsTesting.resetProviderRuntimeDepsForTest();
+});
+
 describe("extra-params: provider runtime handoff", () => {
-  afterEach(() => extraParamsTesting.resetProviderRuntimeDepsForTest());
   it.each([
-    { label: "default", allowlist: undefined, expected: true },
-    { label: "disabled tools", allowlist: undefined, webSearchEnabled: false, expected: false },
-    { label: "no tools", allowlist: [], expected: false },
-    { label: "explicit search", allowlist: ["web_search"], expected: true },
+    { label: "default", runtimeToolAllowlist: undefined, expectedHostedSearch: true },
+    {
+      label: "disabled tools",
+      runtimeToolAllowlist: undefined,
+      webSearchEnabled: false,
+      expectedHostedSearch: false,
+    },
+    { label: "no tools", runtimeToolAllowlist: [], expectedHostedSearch: false },
+    { label: "message only", runtimeToolAllowlist: ["message"], expectedHostedSearch: false },
+    { label: "wildcard", runtimeToolAllowlist: ["*"], expectedHostedSearch: true },
+    { label: "explicit search", runtimeToolAllowlist: ["web_search"], expectedHostedSearch: true },
     {
       label: "intersected wildcard",
-      allowlist: attachToolAllowlistIntersection(["*", "message"], [["*"], ["message"]]),
-      expected: false,
+      runtimeToolAllowlist: attachToolAllowlistIntersection(["*", "message"], [["*"], ["message"]]),
+      expectedHostedSearch: false,
     },
   ])(
     "keeps $label authority on the actual provider payload",
-    ({ allowlist: runtimeToolAllowlist, webSearchEnabled, expected }) => {
+    ({ runtimeToolAllowlist, webSearchEnabled, expectedHostedSearch }) => {
       const payload: { tools: Array<Record<string, unknown>> } = {
         tools: [{ type: "function", name: "message" }],
+      };
+      const baseStreamFn: StreamFn = (model, _context, options) => {
+        options?.onPayload?.(payload, model);
+        return {} as ReturnType<StreamFn>;
       };
       extraParamsTesting.setProviderRuntimeDepsForTest({
         prepareProviderExtraParams: ({ context }) => context.extraParams,
@@ -46,6 +95,7 @@ describe("extra-params: provider runtime handoff", () => {
             });
         },
       });
+      const agent = { streamFn: baseStreamFn };
       const model = {
         api: "openai-responses",
         provider: "openai",
@@ -53,62 +103,219 @@ describe("extra-params: provider runtime handoff", () => {
         baseUrl: "https://api.openai.com/v1",
       } as Model<"openai-responses">;
 
-      runExtraParamsCase({
-        agentId: "main",
+      applyExtraParamsToAgent(
+        agent,
+        undefined,
+        "openai",
+        "gpt-5.4",
+        undefined,
+        undefined,
+        "main",
+        undefined,
         model,
-        runtimeModel: model,
-        payload,
-        policyOptions: {
-          nativeWebSearchPolicyContext: { runtimeToolAllowlist, webSearchEnabled },
-        },
-      });
+        undefined,
+        undefined,
+        { nativeWebSearchPolicyContext: { runtimeToolAllowlist, webSearchEnabled } },
+      );
+      void agent.streamFn?.(model, { messages: [] }, {});
 
-      expect(payload.tools.some((tool) => tool.type === "web_search")).toBe(expected);
+      expect(payload.tools.some((tool) => tool.type === "web_search")).toBe(expectedHostedSearch);
     },
   );
-});
 
-it("supports cached WebSockets and filters unknown upstream transport values", () => {
-  const settingsManager = { getGlobalSettings: () => ({}) };
-  const override = (transport: string) =>
-    resolveAgentTransportOverride({
-      settingsManager,
-      effectiveExtraParams: { transport },
+  it("passes provider-ready max through preparation and stream wrapping", () => {
+    const prepareProviderExtraParams = vi.fn(({ context }) => context.extraParams);
+    const resolveProviderExtraParamsForTransport = vi.fn(() => undefined);
+    const wrapProviderStreamFn = vi.fn(({ context }) => context.streamFn);
+    extraParamsTesting.setProviderRuntimeDepsForTest({
+      prepareProviderExtraParams,
+      resolveProviderExtraParamsForTransport,
+      wrapProviderStreamFn,
     });
-  expect(override("websocket-cached")).toBe("websocket-cached");
-  expect(override("webtransport")).toBeUndefined();
-  expect(
-    resolveExplicitSettingsTransport({
-      settingsManager: { getGlobalSettings: () => ({ transport: "auto" }) },
-      sessionTransport: "websocket-cached",
-    }),
-  ).toBe("websocket-cached");
-});
+    const cfg = { agents: { defaults: {} } } as never;
 
-describe("extra-params: Kilocode wrapper", () => {
-  const envSnapshot = captureEnv(["KILOCODE_FEATURE"]);
+    const first = resolvePreparedExtraParams({
+      cfg,
+      provider: "openai",
+      modelId: "gpt-5.6-sol",
+      thinkingLevel: "max",
+    });
+    const repeated = resolvePreparedExtraParams({
+      cfg,
+      provider: "openai",
+      modelId: "gpt-5.6-sol",
+      thinkingLevel: "max",
+    });
 
-  afterEach(() => envSnapshot.restore());
-
-  it("cannot be overridden by caller headers", () => {
-    delete process.env.KILOCODE_FEATURE;
-
-    let headers: SimpleStreamOptions["headers"];
-    const stream = createKilocodeWrapper((_model, _context, options) => {
-      headers = options?.headers;
-      options?.onPayload?.({}, _model);
-      return {} as ReturnType<StreamFn>;
-    }, "high");
-    void stream(
-      {
-        api: "openai-completions",
-        provider: "kilocode",
-        id: "anthropic/claude-sonnet-4",
-      } as Model<"openai-completions">,
-      { messages: [] },
-      { headers: { "X-KILOCODE-FEATURE": "should-be-overwritten" } },
+    expect(first).toEqual(repeated);
+    expect(prepareProviderExtraParams).toHaveBeenCalledTimes(2);
+    expect(resolveProviderExtraParamsForTransport).toHaveBeenCalledTimes(2);
+    expect(prepareProviderExtraParams).toHaveBeenCalledWith(
+      expect.objectContaining({ context: expect.objectContaining({ thinkingLevel: "max" }) }),
+    );
+    expect(resolveProviderExtraParamsForTransport).toHaveBeenCalledWith(
+      expect.objectContaining({ context: expect.objectContaining({ thinkingLevel: "max" }) }),
     );
 
-    expect(headers?.["X-KILOCODE-FEATURE"]).toBe("openclaw");
+    runExtraParamsCase({
+      model: {
+        api: "openai-responses",
+        provider: "openai",
+        id: "gpt-5.6-sol",
+      } as unknown as Model<"openai-responses">,
+      thinkingLevel: "max",
+      workspaceDir: "/tmp/runtime-workspace",
+      payload: { model: "gpt-5.6-sol", input: [] },
+    });
+
+    expect(wrapProviderStreamFn).toHaveBeenCalledTimes(1);
+    expect(wrapProviderStreamFn.mock.calls[0]?.[0]).toMatchObject({
+      workspaceDir: "/tmp/runtime-workspace",
+      context: { thinkingLevel: "max", workspaceDir: "/tmp/runtime-workspace" },
+    });
+  });
+
+  it("keeps unsupported upstream transport values out of OpenClaw runtime hooks", () => {
+    const settingsManager = {
+      getGlobalSettings: () => ({}),
+      getProjectSettings: () => ({}),
+    };
+
+    expect(
+      resolveAgentTransportOverride({
+        settingsManager,
+        effectiveExtraParams: { transport: "websocket-cached" },
+      }),
+    ).toBeUndefined();
+    expect(
+      resolveExplicitSettingsTransport({
+        settingsManager: {
+          getGlobalSettings: () => ({ transport: "auto" }),
+          getProjectSettings: () => ({}),
+        },
+        sessionTransport: "websocket-cached",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("passes thinking-off intent through the provider runtime wrapper seam", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "local-provider",
+      applyModelId: "local-model:9b",
+      model: {
+        api: "openai-completions",
+        provider: "local-provider",
+        id: "local-model:9b",
+      } as unknown as Model<"openai-completions">,
+      thinkingLevel: "off",
+      payload: {
+        model: "local-model:9b",
+        messages: [],
+        stream: true,
+        options: {
+          num_ctx: 65536,
+        },
+      },
+    }).payload as Record<string, unknown>;
+
+    // think must be top-level, not nested under options
+    expect(payload.think).toBe(false);
+    expect((payload.options as Record<string, unknown>).think).toBeUndefined();
+  });
+
+  it("does not apply the plugin wrapper for other providers", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "openai",
+      applyModelId: "gpt-5.4",
+      model: {
+        api: "openai-completions",
+        provider: "openai",
+        id: "gpt-5.4",
+      } as unknown as Model<"openai-completions">,
+      thinkingLevel: "off",
+      payload: {
+        model: "gpt-5.4",
+        messages: [],
+      },
+    }).payload as Record<string, unknown>;
+
+    expect(payload.think).toBeUndefined();
+  });
+
+  it("does not apply the plugin wrapper when thinkingLevel is not off", () => {
+    const payload = runExtraParamsCase({
+      applyProvider: "local-provider",
+      applyModelId: "local-model:9b",
+      model: {
+        api: "openai-completions",
+        provider: "local-provider",
+        id: "local-model:9b",
+      } as unknown as Model<"openai-completions">,
+      thinkingLevel: "high",
+      payload: {
+        model: "local-model:9b",
+        messages: [],
+        stream: true,
+        options: {
+          num_ctx: 65536,
+        },
+      },
+    }).payload as Record<string, unknown>;
+
+    expect(payload.think).toBeUndefined();
+  });
+
+  it("defaults OpenAI GPT-5 API-key runs to SSE transport", () => {
+    const result = runExtraParamsCase({
+      applyProvider: "openai",
+      applyModelId: "gpt-5.4",
+      model: {
+        api: "openai-responses",
+        provider: "openai",
+        id: "gpt-5.4",
+      } as unknown as Model<"openai-responses">,
+      payload: {
+        model: "gpt-5.4",
+        input: [],
+      },
+    });
+
+    const options = result.options as OpenAIResponseRuntimeOptions | undefined;
+    expect(options?.transport).toBe("sse");
+    expect(options?.openaiWsWarmup).toBe(false);
+  });
+
+  it("preserves explicit OpenAI GPT-5 transport overrides", () => {
+    const result = runExtraParamsCase({
+      applyProvider: "openai",
+      applyModelId: "gpt-5.4",
+      cfg: {
+        agents: {
+          defaults: {
+            models: {
+              "openai/gpt-5.4": {
+                params: {
+                  transport: "websocket",
+                  openaiWsWarmup: true,
+                },
+              },
+            },
+          },
+        },
+      },
+      model: {
+        api: "openai-responses",
+        provider: "openai",
+        id: "gpt-5.4",
+      } as unknown as Model<"openai-responses">,
+      payload: {
+        model: "gpt-5.4",
+        input: [],
+      },
+    });
+
+    const options = result.options as OpenAIResponseRuntimeOptions | undefined;
+    expect(options?.transport).toBe("websocket");
+    expect(options?.openaiWsWarmup).toBe(true);
   });
 });

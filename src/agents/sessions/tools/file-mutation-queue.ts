@@ -1,24 +1,22 @@
-import { createHash } from "node:crypto";
 import { getAgentToolExecutionContext } from "../../../../packages/agent-core/src/tool-execution-context.js";
-import { racePromiseWithAbortSignal } from "../../../infra/abort-signal.js";
 /**
- * Per-file mutation queue.
+ * Per-file mutation queue with cross-session write conflict detection.
  *
- * Serializes reads and mutations targeting the same real file while allowing independent files to run in parallel.
+ * Serializes reads and mutations targeting the same real file while allowing
+ * independent files to run in parallel. When session-awareness is enabled,
+ * also checks for cross-session write conflicts before allowing mutations.
  */
-import { resolveIdentityPathViaExistingAncestor } from "../../../infra/path-existence.js";
-import { createSubsystemLogger } from "../../../logging/subsystem.js";
-import { enqueueKeyedTask } from "../../../plugin-sdk/keyed-async-queue.js";
+import { resolveIdentityPathViaExistingAncestorSync } from "../../../infra/boundary-path.js";
+import {
+  checkReadBeforeMutation,
+  claimFileForWrite,
+  formatReadBeforeEditError,
+  formatWriteGuardError,
+  releaseFileClaim,
+} from "../../../session-awareness/file-write-guard.js";
 import { resolveGlobalMap, resolveGlobalSingleton } from "../../../shared/global-singleton.js";
-import { ToolInputError } from "../../tool-input-error.js";
 
-type FileMutationTail = Promise<void> & { runningSince: () => number | undefined };
-const log = createSubsystemLogger("agents/file-queue");
-// File operations should take seconds. Surface contention well before the
-// 15-minute reply watchdog, without releasing a still-running writer.
-const FILE_QUEUE_WAIT_MS = 3 * 60_000;
-
-const fileMutationTails = resolveGlobalMap<string, FileMutationTail>(
+const fileMutationTails = resolveGlobalMap<string, Promise<void>>(
   Symbol.for("openclaw.fileMutationTails"),
   "close-only",
 );
@@ -33,7 +31,63 @@ export async function resolveFileMutationQueueKey(
   signal?: AbortSignal,
 ): Promise<string> {
   return await (resolveQueueKey?.(filePath, signal) ??
-    resolveIdentityPathViaExistingAncestor(filePath));
+    resolveIdentityPathViaExistingAncestorSync(filePath));
+}
+
+type FileMutationQueueGuardOptions = {
+  /** Tool performing the mutation (e.g. "write", "edit"); used in guard errors. */
+  toolName?: string;
+  /**
+   * Original (pre-identity-resolution) target paths for the session-awareness
+   * write guard: read-before-edit + cross-session claim checks. May be a
+   * promise when callers only have pending path resolutions (apply_patch).
+   */
+  filePaths?: readonly string[] | Promise<readonly string[]>;
+};
+
+type FileMutationQueueOptions = FileMutationQueueGuardOptions & {
+  /** Backend-specific physical identity resolver (for example SSH remote paths). */
+  resolveQueueKey?: (absolutePath: string, signal?: AbortSignal) => string | Promise<string>;
+  signal?: AbortSignal;
+};
+
+/**
+ * Claim the guard paths for this session before admission: a multi-path
+ * mutation is all-or-nothing, so a rejection on a later path must release the
+ * claims already taken or the run leaks write locks onto files it never
+ * touched. Claims stay held across the queue wait, mirroring the pre-admission
+ * claim semantics the session-awareness write guard relies on.
+ */
+async function claimGuardPaths(
+  filePaths: readonly string[],
+  toolName: string,
+): Promise<() => void> {
+  const claimed: string[] = [];
+  const releaseClaimed = () => {
+    for (const claimedPath of claimed) {
+      releaseFileClaim(claimedPath);
+    }
+    claimed.length = 0;
+  };
+  try {
+    for (const filePath of filePaths) {
+      // Read-before-edit check (no-op for non-edit tools / new files / outside a session).
+      const readCheck = checkReadBeforeMutation(filePath, toolName);
+      if (!readCheck.ok) {
+        throw new Error(formatReadBeforeEditError(readCheck.error));
+      }
+      // Cross-session write conflict check.
+      const claimResult = claimFileForWrite(filePath, toolName);
+      if (!claimResult.ok) {
+        throw new Error(formatWriteGuardError(claimResult.error));
+      }
+      claimed.push(filePath);
+    }
+  } catch (error) {
+    releaseClaimed();
+    throw error;
+  }
+  return releaseClaimed;
 }
 
 /**
@@ -43,96 +97,98 @@ export async function resolveFileMutationQueueKey(
 export async function withFileMutationQueueKeyResolution<T>(
   keyResolution: Promise<string>,
   fn: () => Promise<T>,
-  signal?: AbortSignal,
+  options?: FileMutationQueueGuardOptions,
 ): Promise<T> {
   return await withFileMutationQueueKeysResolution(
     keyResolution.then((key) => [key]),
     fn,
-    signal,
+    options,
   );
 }
 
 export async function withFileMutationQueueKeysResolution<T>(
   keysResolution: Promise<readonly string[]>,
   fn: () => Promise<T>,
-  signal?: AbortSignal,
+  options?: FileMutationQueueGuardOptions,
 ): Promise<T> {
-  const scope = getAgentToolExecutionContext()?.assistantMessage ?? keyAdmissions.fallbackScope;
+  // Observe the key resolution before any await: callers derive filePaths and keys from the
+  // same path resolution, so a rejected path (e.g. a sandbox escape) must surface once through
+  // filePaths instead of also leaving keysResolution as an unhandled rejection that ends the
+  // Gateway process.
   void keysResolution.catch(() => undefined);
-  let operation!: Promise<T>;
-  const admission = enqueueKeyedTask({
-    tails: keyAdmissions.tails,
-    key: scope,
-    signal,
-    task: async () => {
-      const keys = [
-        ...new Set(await racePromiseWithAbortSignal(keysResolution, signal)),
-      ].toSorted();
-      let predecessors = keys.flatMap((key) => {
-        const tail = fileMutationTails.get(key);
-        return tail ? [{ key, tail }] : [];
-      });
-      const queuedAt = Date.now();
-      let startedAt: number | undefined;
-      const timeout = new AbortController();
-      const waitingSignal = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
-      const runningSince = (): number | undefined => {
-        const starts = predecessors.flatMap(({ tail }) => {
-          const start = tail.runningSince();
-          return start === undefined ? [] : [start];
-        });
-        return startedAt ?? (starts.length ? Math.min(...starts) : undefined);
-      };
-      const firstPredecessor = predecessors[0];
-      const timer = firstPredecessor
-        ? setTimeout(() => {
-            const now = Date.now();
-            const blocker =
-              predecessors.find(({ tail }) => tail.runningSince() !== undefined) ??
-              firstPredecessor;
-            const holderAgeMs = now - (blocker.tail.runningSince() ?? queuedAt);
-            log.warn("File queue wait expired", {
-              keyHash: createHash("sha256").update(blocker.key).digest("hex").slice(0, 16),
-              holderAgeMs,
-              waitMs: now - queuedAt,
-            });
-            timeout.abort(
-              new ToolInputError(
-                `The file is busy with an earlier operation that has not finished (running for ${Math.floor(holderAgeMs / 1000)} seconds). Retry later, work on another file, or ask the operator to restart the Gateway if this persists.`,
-              ),
-            );
-          }, FILE_QUEUE_WAIT_MS)
-        : undefined;
-      operation = enqueueKeyedTask({
-        tails: {
-          get: (key: string) => fileMutationTails.get(key),
-          set: (key: string, tail: Promise<void>) => {
-            void tail.then(() => {
-              predecessors = [];
-              startedAt = undefined;
-            });
-            fileMutationTails.set(key, Object.assign(tail, { runningSince }));
-          },
-          delete: (key: string) => fileMutationTails.delete(key),
-        },
-        keys,
-        signal: waitingSignal,
-        task: async () => {
-          clearTimeout(timer);
-          predecessors = [];
-          startedAt = Date.now();
-          return fn();
-        },
-      })
-        .catch((error: unknown) => {
-          if (timeout.signal.aborted) {
-            throw timeout.signal.reason;
-          }
-          throw error;
-        })
-        .finally(() => clearTimeout(timer));
-    },
-  });
-  await admission;
-  return await operation;
+  const releaseClaims = options?.filePaths
+    ? await claimGuardPaths(await options.filePaths, options.toolName ?? "unknown")
+    : undefined;
+  try {
+    const scope = getAgentToolExecutionContext()?.assistantMessage ?? keyAdmissions.fallbackScope;
+    const previousAdmission = keyAdmissions.tails.get(scope) ?? Promise.resolve();
+    let operation!: Promise<T>;
+    const admission = previousAdmission.then(async () => {
+      const keys = await keysResolution;
+      operation = enqueueFileMutationQueueKeys(keys, fn);
+    });
+    const tail = admission.then(
+      () => undefined,
+      () => undefined,
+    );
+    keyAdmissions.tails.set(scope, tail);
+    const cleanup = () => {
+      if (keyAdmissions.tails.get(scope) === tail) {
+        keyAdmissions.tails.delete(scope);
+      }
+    };
+    tail.then(cleanup, cleanup);
+    await admission;
+    return await operation;
+  } finally {
+    releaseClaims?.();
+  }
+}
+
+/**
+ * Serialize file mutation operations targeting the same file.
+ * Operations for different files still run in parallel.
+ *
+ * When session-awareness is active (AsyncLocalStorage has session context),
+ * checks for cross-session write conflicts before queueing. If another session
+ * has claimed this file, throws an error with conflict details.
+ */
+export async function withFileMutationQueue<T>(
+  filePath: string,
+  fn: () => Promise<T>,
+  options?: FileMutationQueueOptions,
+): Promise<T> {
+  const keyResolution = resolveFileMutationQueueKey(
+    filePath,
+    options?.resolveQueueKey,
+    options?.signal,
+  );
+  return await withFileMutationQueueKeysResolution(
+    keyResolution.then((key) => [key]),
+    fn,
+    { toolName: options?.toolName, filePaths: [filePath] },
+  );
+}
+
+function enqueueFileMutationQueueKeys<T>(
+  queueKeys: readonly string[],
+  fn: () => Promise<T>,
+): Promise<T> {
+  const keys = [...new Set(queueKeys)].toSorted();
+  const current = Promise.all(
+    keys.map((key) => (fileMutationTails.get(key) ?? Promise.resolve()).catch(() => undefined)),
+  ).then(fn);
+  const tail = current.then(
+    () => undefined,
+    () => undefined,
+  );
+  const cleanup = () => {
+    for (const key of keys) {
+      if (fileMutationTails.get(key) === tail) {
+        fileMutationTails.delete(key);
+      }
+    }
+  };
+  tail.then(cleanup, cleanup);
+  return current;
 }

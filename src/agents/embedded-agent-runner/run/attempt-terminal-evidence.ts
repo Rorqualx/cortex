@@ -1,3 +1,4 @@
+import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../../../auto-reply/tokens.js";
 import {
   hasAcceptedSessionSpawn,
   hasCompletionMessageSessionSpawn,
@@ -67,6 +68,9 @@ type TerminalAttemptState = Pick<
   | "clientToolCalls"
   | "yieldDetected"
   | "didSendDeterministicApprovalPrompt"
+  | "heartbeatToolResponse"
+  | "lastToolError"
+  | "lastToolRecovery"
   | "toolMediaUrls"
   | "toolAudioAsVoice"
   | "toolTrustedLocalMedia"
@@ -88,12 +92,16 @@ type TerminalAttemptState = Pick<
     toolMetas?: readonly { asyncStarted?: boolean }[];
   };
 
-/** A failed tool is not delivery or durable progress for the turn. */
 export function hasAttemptTerminalState(attempt: TerminalAttemptState): boolean {
   return Boolean(
+    attempt.lastToolError ||
+    // Fork: a tool that succeeded after retry is failure-dependent terminal
+    // evidence (the recovery counterpart of lastToolError).
+    attempt.lastToolRecovery ||
     attempt.clientToolCalls ||
     attempt.yieldDetected ||
     attempt.didSendDeterministicApprovalPrompt ||
+    attempt.heartbeatToolResponse ||
     attempt.toolMediaUrls?.some((url) => url.trim().length > 0) ||
     attempt.toolAudioAsVoice ||
     attempt.toolTrustedLocalMedia ||
@@ -111,6 +119,20 @@ export function hasAsyncActivity(toolMetas?: readonly { asyncStarted?: boolean }
   return (toolMetas ?? []).some((entry) => entry.asyncStarted === true);
 }
 
+type AcceptedSessionSpawnContinuationAttempt = Pick<
+  EmbeddedRunAttemptResult,
+  | Exclude<keyof TerminalAttemptState, "hasToolMediaBlockReply">
+  | "assistantTexts"
+  | "terminal"
+  | "sourceReplyDelivered"
+  | "sourceReplyDeliveryState"
+>;
+
+type AcceptedSessionSpawnContinuationRun = Pick<
+  RunEmbeddedAgentParams,
+  "currentInboundEventKind" | "inputProvenance" | "replyOperation" | "silentExpected"
+>;
+
 /**
  * A visible parent that delegates its entire response to completion children or
  * to a still-running detached media run must remain alive for completion delivery.
@@ -118,19 +140,8 @@ export function hasAsyncActivity(toolMetas?: readonly { asyncStarted?: boolean }
  * terminal ownership instead.
  */
 export function shouldContinueInteractiveAcceptedSessionSpawns(params: {
-  attempt: Pick<
-    EmbeddedRunAttemptResult,
-    | Exclude<keyof TerminalAttemptState, "hasToolMediaBlockReply">
-    | "assistantTexts"
-    | "terminal"
-    | "sourceReplyDelivered"
-    | "preparedTerminalReply"
-    | "sourceReplyDeliveryState"
-  >;
-  run: Pick<
-    RunEmbeddedAgentParams,
-    "currentInboundEventKind" | "inputProvenance" | "replyOperation" | "silentExpected"
-  >;
+  attempt: AcceptedSessionSpawnContinuationAttempt;
+  run: AcceptedSessionSpawnContinuationRun;
 }): boolean {
   const { attempt, run } = params;
   // Only an in-flight media run still owes this turn its result.
@@ -152,7 +163,11 @@ export function shouldContinueInteractiveAcceptedSessionSpawns(params: {
   ) {
     return false;
   }
-  if (attempt.preparedTerminalReply?.terminalReply.disposition === "visible") {
+  if (
+    attempt.assistantTexts.some(
+      (text) => text.trim().length > 0 && !isSilentReplyText(text, SILENT_REPLY_TOKEN),
+    )
+  ) {
     return false;
   }
   // The media run delivers the result, so progress sends do not replace the owed reply.

@@ -2,27 +2,23 @@
 import path from "node:path";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import {
-  normalizeLowercaseStringOrEmpty,
   normalizeOptionalString,
+  readStringValue,
   resolvePrimaryStringValue,
 } from "@openclaw/normalization-core/string-coerce";
 import { formatCliCommand } from "../cli/command-format.js";
+import { getRetainedLegacyDefaultAgentId } from "../config/legacy.default-agent-owner-state.js";
 import { hasExplicitModelPolicyAllow } from "../config/model-policy-allowlist-migration.js";
 import { resolveStateDir } from "../config/paths.js";
-import { resolvePersistedSessionStoreOwnerForKey } from "../config/sessions/session-store-owner.js";
+import { runtimeConfigPublication } from "../config/runtime-config-publication.js";
 import type {
   AgentContextLimitsConfig,
   AgentDefaultsConfig,
 } from "../config/types.agent-defaults.js";
 import type { AgentConfig } from "../config/types.agents.js";
 import type { OpenClawConfig } from "../config/types.js";
-import {
-  classifySessionKeyShape,
-  LEGACY_IMPLICIT_AGENT_ID,
-  normalizeAgentId,
-  normalizeAgentIdStrict,
-  parseAgentSessionKey,
-} from "../routing/session-key.js";
+import { LEGACY_IMPLICIT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
+import { isDeeplyFrozenPlainData } from "../shared/immutable-data.js";
 import { resolveUserPath } from "../utils.js";
 import { registerResolvedAgentDir } from "./agent-dir-registry.js";
 import {
@@ -30,7 +26,6 @@ import {
   listAgentEntriesWithSource,
   listAgentIds,
   readAgentRosterProperty,
-  readAgentRosterFacts,
   tryResolveLegacyDataOwner,
   tryResolveRawLegacyDefaultAgentId,
   tryResolveSoleAgentId,
@@ -43,9 +38,7 @@ export {
   listAgentEntriesWithSource,
   listAgentIds,
   readAgentRosterProperty,
-  tryResolveDefaultAgentId,
   tryResolveSoleAgentId,
-  withAgentRosterFactsBatch,
   type ListedAgentEntry,
 } from "./agent-roster.js";
 
@@ -60,6 +53,7 @@ export type AgentSelectionContext = {
 export class AgentSelectionRequiredError extends Error {
   readonly code = "AGENT_SELECTION_REQUIRED";
   readonly agentIds: string[];
+  readonly surface: string;
   readonly hint: string;
 
   constructor(agentIds: string[], context?: AgentSelectionContext) {
@@ -70,6 +64,7 @@ export class AgentSelectionRequiredError extends Error {
     super(`Multiple agents are configured, but ${surface} has no explicit owner. ${hint}`);
     this.name = "AgentSelectionRequiredError";
     this.agentIds = agentIds;
+    this.surface = surface;
     this.hint = hint;
   }
 }
@@ -77,10 +72,7 @@ export class AgentSelectionRequiredError extends Error {
 /** Per-agent config after applying agent defaults and normalizing scalar fields. */
 export type ResolvedAgentConfig = {
   name?: string;
-  description?: string;
-  recommendedPrompts?: AgentEntry["recommendedPrompts"];
   workspace?: string;
-  workspaceFileMode?: AgentEntry["workspaceFileMode"];
   agentDir?: string;
   model?: AgentEntry["model"];
   models?: AgentEntry["models"];
@@ -94,11 +86,9 @@ export type ResolvedAgentConfig = {
   toolProgressDetail?: AgentDefaultsConfig["toolProgressDetail"];
   reasoningDefault?: AgentEntry["reasoningDefault"];
   fastModeDefault?: AgentEntry["fastModeDefault"];
-  newSessionPermissionMode?: AgentEntry["newSessionPermissionMode"];
   contextInjection?: AgentEntry["contextInjection"];
   bootstrapMaxChars?: AgentEntry["bootstrapMaxChars"];
   bootstrapTotalMaxChars?: AgentEntry["bootstrapTotalMaxChars"];
-  sharedUserDir?: AgentEntry["sharedUserDir"];
   experimental?: AgentDefaultsConfig["experimental"];
   skills?: AgentEntry["skills"];
   memory?: AgentEntry["memory"];
@@ -110,6 +100,7 @@ export type ResolvedAgentConfig = {
   identity?: AgentEntry["identity"];
   groupChat?: AgentEntry["groupChat"];
   subagents?: AgentEntry["subagents"];
+  runRetries?: AgentEntry["runRetries"];
   embeddedAgent?: AgentEntry["embeddedAgent"];
   sandbox?: AgentEntry["sandbox"];
   tools?: AgentEntry["tools"];
@@ -124,7 +115,7 @@ export function resolveAgentModelConfigForRuntime(
   if (runtime === "acp" || agent?.runtime?.type !== "acp") {
     return model;
   }
-  return model && typeof model === "object" && model.fallbacks
+  return model && typeof model === "object" && Array.isArray(model.fallbacks)
     ? { fallbacks: model.fallbacks }
     : undefined;
 }
@@ -153,6 +144,52 @@ export function resolveNativeModelPrimary(
 /** Strip null bytes from paths to prevent ENOTDIR errors. */
 function stripNullBytes(s: string): string {
   return s.replaceAll("\0", "");
+}
+
+type AgentRosterFacts = {
+  compatibilityAgentId?: { value: string | undefined };
+  legacyDataOwnerAgentId?: { value: string | undefined };
+  entryByNormalizedId?: Map<string, { clone: boolean; entry: AgentEntry }>;
+};
+
+type AgentRosterFactsBatch = {
+  config: OpenClawConfig;
+  facts: AgentRosterFacts;
+};
+
+let activeAgentRosterFactsBatch: AgentRosterFactsBatch | undefined;
+const agentRosterFacts = new WeakMap<
+  OpenClawConfig,
+  { publication: object | undefined; facts: AgentRosterFacts }
+>();
+
+/** Share roster reads synchronously; unbound mutable configs expire when the callback returns. */
+export function withAgentRosterFactsBatch<T>(config: OpenClawConfig, callback: () => T): T {
+  const parent = activeAgentRosterFactsBatch;
+  activeAgentRosterFactsBatch =
+    parent?.config === config ? parent : { config, facts: readAgentRosterFacts(config) ?? {} };
+  try {
+    return callback();
+  } finally {
+    activeAgentRosterFactsBatch = parent;
+  }
+}
+
+function readAgentRosterFacts(cfg: OpenClawConfig): AgentRosterFacts | undefined {
+  if (activeAgentRosterFactsBatch?.config === cfg) {
+    return activeAgentRosterFactsBatch.facts;
+  }
+  const current = runtimeConfigPublication.current;
+  const publication = current?.config === cfg ? current.revision : undefined;
+  if (publication === undefined && !isDeeplyFrozenPlainData(cfg)) {
+    return undefined;
+  }
+  let cached = agentRosterFacts.get(cfg);
+  if (!cached || cached.publication !== publication) {
+    cached = { publication, facts: {} };
+    agentRosterFacts.set(cfg, cached);
+  }
+  return cached.facts;
 }
 
 /** Converts either supported roster representation into the canonical keyed shape. */
@@ -187,6 +224,24 @@ export function resolveSoleAgentId(cfg: OpenClawConfig, context?: AgentSelection
     throw new Error("No agents configured. Run `openclaw onboard` or `openclaw agents add` first.");
   }
   throw new AgentSelectionRequiredError(agentIds, context);
+}
+
+// The H2-1 migration strips the raw default marker and records the single legacy owner in two
+// forms: an in-process retained fact (WeakMap on the config) and the durable materialized ambient
+// owner `agents.defaults.systemAgent.agentId`. Generic default-owner callers receive the migrated
+// config, and gateway runtime paths (channel monitors, prepared model catalog, session lists) clone
+// it — dropping the identity-keyed WeakMap — so resolution falls back to the durable field, the
+// documented owner for ambient system-agent operations. Fail-closed holds: with no retained fact and
+// no configured ambient owner, an ambiguous multi-agent roster still throws.
+function tryResolveRetainedLegacyDefaultAgentId(cfg: OpenClawConfig): string | undefined {
+  const candidate =
+    getRetainedLegacyDefaultAgentId(cfg) ??
+    readStringValue(cfg.agents?.defaults?.systemAgent?.agentId);
+  if (!candidate) {
+    return undefined;
+  }
+  const agentId = normalizeAgentId(candidate);
+  return listAgentIds(cfg).includes(agentId) ? agentId : undefined;
 }
 
 /** Preserves legacy data locators independently of the configured runtime owner. */
@@ -266,114 +321,29 @@ export function resolveAgentOperationAgentId(
   return tryResolveAgentOperationAgentId(cfg, requestedAgentId) ?? resolveSoleAgentId(cfg, context);
 }
 
-/**
- * @deprecated Ambient system work uses resolveAmbientOwnerAgentId so the configured
- * system agent is honored; explicit-selection surfaces use resolveSoleAgentId. This
- * accepts raw shipped markers only for input compatibility.
- */
+/** @deprecated Use resolveSoleAgentId; resolves shipped markers plus the retained migration owner. */
 export function resolveDefaultAgentId(
   cfg: OpenClawConfig,
   context?: AgentSelectionContext,
 ): string {
-  return tryResolveRawLegacyDefaultAgentId(cfg) ?? resolveSoleAgentId(cfg, context);
+  return tryResolveDefaultAgentId(cfg) ?? resolveSoleAgentId(cfg, context);
 }
 
-type SessionAgentResolutionParams = {
-  sessionKey?: string;
-  config?: OpenClawConfig;
-  agentId?: string | undefined;
-  fallbackAgentId?: string;
-};
-
-const SESSION_AGENT_SELECTION_CONTEXT = {
-  surface: "session agent resolution",
-  hint: "Pass an agentId, an agent-scoped session key, or a prepared fallbackAgentId.",
-};
-
-function resolveSelectedSessionAgentId(params: SessionAgentResolutionParams): string | undefined {
-  if (classifySessionKeyShape(params.sessionKey) === "malformed_agent") {
-    throw new Error("Malformed agent session key; refusing default-agent resolution.");
-  }
-  const explicit = params.agentId === undefined ? null : normalizeAgentIdStrict(params.agentId);
-  if (explicit && !explicit.ok) {
-    throw new Error("Invalid explicit agent id; refusing default-agent resolution.");
-  }
-  const explicitAgentId = explicit?.value;
-  const fallbackAgentIdRaw = normalizeLowercaseStringOrEmpty(params.fallbackAgentId);
-  const fallbackAgentId = fallbackAgentIdRaw ? normalizeAgentId(fallbackAgentIdRaw) : null;
-  const sessionKey = params.sessionKey?.trim();
-  const parsed = parseAgentSessionKey(sessionKey);
-  const sessionKeyAgentId = parsed?.agentId ? normalizeAgentId(parsed.agentId) : null;
-  const cfg = params.config ?? {};
-  const persistedStoreOwner = resolvePersistedSessionStoreOwnerForKey(cfg, sessionKey);
-  if (sessionKeyAgentId && explicitAgentId && explicitAgentId !== sessionKeyAgentId) {
-    throw new AgentSelectionRequiredError(listAgentIds(cfg), {
-      surface: "session agent resolution",
-      hint: `The agent-scoped session key belongs to "${sessionKeyAgentId}", not "${explicitAgentId}".`,
-    });
-  }
-  const requestedUnscopedAgentId = explicitAgentId ?? fallbackAgentId;
-  if (!sessionKeyAgentId && persistedStoreOwner.kind === "retired") {
-    throw new AgentSelectionRequiredError(listAgentIds(cfg), {
-      surface: "session agent resolution",
-      hint: `The shared fixed-store row belongs to retired agent "${persistedStoreOwner.agentId}".`,
-    });
-  }
-  if (
-    !sessionKeyAgentId &&
-    persistedStoreOwner.kind === "configured" &&
-    requestedUnscopedAgentId &&
-    requestedUnscopedAgentId !== persistedStoreOwner.agentId
-  ) {
-    throw new AgentSelectionRequiredError(listAgentIds(cfg), {
-      surface: "session agent resolution",
-      hint: `The shared fixed-store row belongs to "${persistedStoreOwner.agentId}", not "${requestedUnscopedAgentId}".`,
-    });
-  }
+/** @deprecated Use tryResolveSoleAgentId; resolves shipped markers plus the retained migration owner. */
+export function tryResolveDefaultAgentId(cfg: OpenClawConfig): string | undefined {
   return (
-    sessionKeyAgentId ??
-    (persistedStoreOwner.kind === "configured" ? persistedStoreOwner.agentId : undefined) ??
-    requestedUnscopedAgentId ??
-    undefined
+    tryResolveRawLegacyDefaultAgentId(cfg) ??
+    tryResolveRetainedLegacyDefaultAgentId(cfg) ??
+    tryResolveSoleAgentId(cfg)
   );
 }
-
-/** Strict session selection uses explicit context and legacy data ownership. */
-export function resolveSessionAgentIdsStrict(params: SessionAgentResolutionParams): {
-  defaultAgentId: string;
-  sessionAgentId: string;
-} {
-  const selectedAgentId = resolveSelectedSessionAgentId(params);
-  const cfg = params.config ?? {};
-  const compatibilityAgentId = tryResolveLegacyDataOwnerAgentId(cfg);
-  const sessionAgentId =
-    selectedAgentId ??
-    compatibilityAgentId ??
-    resolveDefaultAgentId(cfg, SESSION_AGENT_SELECTION_CONTEXT);
-  const defaultAgentId = compatibilityAgentId ?? sessionAgentId;
-  return { defaultAgentId, sessionAgentId };
-}
-
-export const resolveSessionAgentIds = resolveSessionAgentIdsStrict;
-
-export function resolveSessionAgentIdStrict(params: SessionAgentResolutionParams): string {
-  const selectedAgentId = resolveSelectedSessionAgentId(params);
-  const cfg = params.config ?? {};
-  return (
-    selectedAgentId ??
-    tryResolveLegacyDataOwnerAgentId(cfg) ??
-    resolveDefaultAgentId(cfg, SESSION_AGENT_SELECTION_CONTEXT)
-  );
-}
-
-export const resolveSessionAgentId = resolveSessionAgentIdStrict;
 
 export function resolveAgentEntry(cfg: OpenClawConfig, agentId: string): AgentEntry | undefined {
   const id = normalizeAgentId(agentId);
   const facts = readAgentRosterFacts(cfg);
   if (facts) {
     // Point lookups inside a batch reuse one first-match index instead of
-    // re-traversing the roster per model ref.
+    // re-traversing the roster per model ref (#135743).
     const byId = (facts.entryByNormalizedId ??= buildAgentEntryIndex(cfg));
     const found = byId.get(id);
     return found ? (found.clone ? { ...found.entry } : found.entry) : undefined;
@@ -440,79 +410,69 @@ export function resolveMutableAgentEntry(
   return undefined;
 }
 
-/** Borrow the roster owner's prepared entry; mutable public callers keep clone-on-read. */
-export function readAgentConfigEntry(
-  cfg: OpenClawConfig,
-  agentId: string,
-): Readonly<AgentEntry> | undefined {
-  const id = normalizeAgentId(agentId);
-  const facts = readAgentRosterFacts(cfg);
-  const entry = facts
-    ? (facts.entryByNormalizedId ??= buildAgentEntryIndex(cfg)).get(id)?.entry
-    : resolveAgentEntry(cfg, id);
-  return (
-    entry ?? (!hasAgentRosterProperty(cfg) && id === LEGACY_IMPLICIT_AGENT_ID ? { id } : undefined)
-  );
-}
-
 /** Resolves merged config for one agent id. */
 export function resolveAgentConfig(
   cfg: OpenClawConfig,
   agentId: string,
 ): ResolvedAgentConfig | undefined {
-  const entry = readAgentConfigEntry(cfg, agentId);
+  const id = normalizeAgentId(agentId);
+  const entry: AgentEntry | undefined =
+    resolveAgentEntry(cfg, id) ??
+    (!hasAgentRosterProperty(cfg) && id === LEGACY_IMPLICIT_AGENT_ID ? { id } : undefined);
   if (!entry) {
     return undefined;
   }
   const agentDefaults = cfg.agents?.defaults;
   return {
-    name: entry.name,
-    description: entry.description,
-    recommendedPrompts: entry.recommendedPrompts,
-    workspace: entry.workspace,
-    workspaceFileMode: entry.workspaceFileMode ?? agentDefaults?.workspaceFileMode,
-    agentDir: entry.agentDir,
-    model: entry.model,
+    name: readStringValue(entry.name),
+    workspace: readStringValue(entry.workspace),
+    agentDir: readStringValue(entry.agentDir),
+    model:
+      typeof entry.model === "string" || (entry.model && typeof entry.model === "object")
+        ? entry.model
+        : undefined,
     ...(entry.models ? { models: entry.models } : {}),
     ...(entry.params ? { params: entry.params } : {}),
     ...(entry.runtime ? { runtime: entry.runtime } : {}),
     ...(hasExplicitModelPolicyAllow(entry.modelPolicy) ? { modelPolicy: entry.modelPolicy } : {}),
-    utilityModel: entry.utilityModel,
-    decisionModel: entry.decisionModel,
+    utilityModel: readStringValue(entry.utilityModel),
+    decisionModel: readStringValue(entry.decisionModel),
     thinkingDefault: entry.thinkingDefault,
     verboseDefault: entry.verboseDefault ?? agentDefaults?.verboseDefault,
     toolProgressDetail: entry.toolProgressDetail ?? agentDefaults?.toolProgressDetail,
     reasoningDefault: entry.reasoningDefault,
     fastModeDefault: entry.fastModeDefault ?? agentDefaults?.fastModeDefault,
-    newSessionPermissionMode: entry.newSessionPermissionMode,
     contextInjection: entry.contextInjection,
     bootstrapMaxChars: entry.bootstrapMaxChars,
     bootstrapTotalMaxChars: entry.bootstrapTotalMaxChars,
-    sharedUserDir: entry.sharedUserDir,
-    experimental: entry.experimental
-      ? { ...agentDefaults?.experimental, ...entry.experimental }
-      : agentDefaults?.experimental,
-    skills: entry.skills,
+    experimental:
+      typeof entry.experimental === "object" && entry.experimental
+        ? { ...agentDefaults?.experimental, ...entry.experimental }
+        : agentDefaults?.experimental,
+    skills: Array.isArray(entry.skills) ? entry.skills : undefined,
     memory: entry.memory,
     humanDelay: entry.humanDelay,
     typingMode: entry.typingMode ?? agentDefaults?.typingMode,
     tts: entry.tts,
-    contextLimits: entry.contextLimits
-      ? { ...agentDefaults?.contextLimits, ...entry.contextLimits }
-      : agentDefaults?.contextLimits,
+    contextLimits:
+      typeof entry.contextLimits === "object" && entry.contextLimits
+        ? { ...agentDefaults?.contextLimits, ...entry.contextLimits }
+        : agentDefaults?.contextLimits,
     heartbeat: entry.heartbeat,
     identity: entry.identity,
     groupChat: entry.groupChat,
-    subagents: entry.subagents,
-    embeddedAgent: entry.embeddedAgent,
+    subagents: typeof entry.subagents === "object" && entry.subagents ? entry.subagents : undefined,
+    runRetries:
+      typeof entry.runRetries === "object" && entry.runRetries
+        ? { ...agentDefaults?.runRetries, ...entry.runRetries }
+        : agentDefaults?.runRetries,
+    embeddedAgent:
+      typeof entry.embeddedAgent === "object" && entry.embeddedAgent
+        ? entry.embeddedAgent
+        : undefined,
     sandbox: entry.sandbox,
     tools: entry.tools,
   };
-}
-
-/** The agent's verbose default; agents without an entry inherit the global default. */
-export function resolveAgentVerboseDefault(cfg: OpenClawConfig, agentId: string) {
-  return resolveAgentConfig(cfg, agentId)?.verboseDefault ?? cfg.agents?.defaults?.verboseDefault;
 }
 
 export function resolveAgentContextLimits(
@@ -532,7 +492,7 @@ export function resolveAgentWorkspaceDir(
   env: NodeJS.ProcessEnv = process.env,
 ) {
   const id = normalizeAgentId(agentId);
-  const configured = readAgentConfigEntry(cfg, id)?.workspace?.trim();
+  const configured = resolveAgentConfig(cfg, id)?.workspace?.trim();
   if (configured) {
     return stripNullBytes(resolveUserPath(configured, env));
   }
@@ -576,7 +536,7 @@ export type AgentWorkspaceProvisioning = "standard" | "runtime-managed-implicit"
  *   the resolved workspace is not distinct.
  *
  * Such agents must not get a scaffolded default workspace with bootstrap
- * files and `git init`. Every other shape — explicit workspaces,
+ * files and `git init` (#92015). Every other shape — explicit workspaces,
  * ACP agents that fall back to their workspace as cwd, and embedded agents —
  * keeps standard provisioning.
  */
@@ -591,7 +551,7 @@ export function resolveAgentWorkspaceProvisioning(
   },
 ): AgentWorkspaceProvisioning {
   const id = normalizeAgentId(agentId);
-  const entry = readAgentConfigEntry(cfg, id);
+  const entry = resolveAgentConfig(cfg, id);
   if (entry?.runtime?.type !== "acp") {
     return "standard";
   }
@@ -623,7 +583,7 @@ export function resolveAgentWorkspaceProvisioning(
  * (configured binding resolution) stay off embedded/default agent turns.
  */
 export function isImplicitAcpWorkspaceCandidate(cfg: OpenClawConfig, agentId: string): boolean {
-  const entry = readAgentConfigEntry(cfg, normalizeAgentId(agentId));
+  const entry = resolveAgentConfig(cfg, normalizeAgentId(agentId));
   return entry?.runtime?.type === "acp" && !entry.workspace?.trim();
 }
 
@@ -648,7 +608,7 @@ export function resolveEffectiveAgentDir(
   deps?: AgentDirResolutionEnv,
 ): string {
   const id = normalizeAgentId(agentId);
-  const configured = readAgentConfigEntry(cfg, id)?.agentDir?.trim();
+  const configured = resolveAgentConfig(cfg, id)?.agentDir?.trim();
   const env = deps?.env ?? process.env;
   return configured
     ? resolveUserPath(configured, env, deps?.homedir)

@@ -511,6 +511,7 @@ export async function emitToolResultOutput(params: {
         },
       );
       ctx.state.lastToolError = terminal.lastToolError;
+      ctx.state.lastToolRecovery = terminal.lastToolRecovery;
       // A later delivery failure does not undo an already delivered pending prompt.
     } finally {
       if (approvalPending) {

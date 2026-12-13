@@ -25,6 +25,11 @@ const NO_VNC_OBSERVER_TOKENS = createOneTimeTicketStore<NoVncObserverTokenPayloa
   ttlMs: NOVNC_TOKEN_TTL_MS,
 });
 
+/** Test-only: clears the in-process observer-token registry between cases. */
+export function resetNoVncObserverTokensForTests(): void {
+  NO_VNC_OBSERVER_TOKENS.clear();
+}
+
 export function isNoVncEnabled(params: { noVncEnabled: boolean; headless: boolean }) {
   return params.noVncEnabled && !params.headless;
 }

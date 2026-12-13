@@ -1,4 +1,4 @@
-import { sanitizeForLog } from "../../packages/terminal-core/src/ansi-strip.js";
+import { sanitizeForLog } from "../../packages/terminal-core/src/ansi.js";
 import { normalizePluginsConfigWithResolverCore } from "../plugins/config-normalization-shared.js";
 import {
   normalizePluginId,
@@ -62,6 +62,9 @@ export function resolveDeferredChannelConfigWarning(params: {
 }
 
 function formatRemovedPluginConfigWarning(pluginId: string): string {
+  if (pluginId === "skill-workshop") {
+    return 'plugin removed: skill-workshop (stale plugin config ignored; Skill Workshop is built into OpenClaw skills now. Set skills.forge.autonomous.mode to "auto" or "off" and use openclaw skills workshop commands, then remove this plugins config entry)';
+  }
   return `plugin removed: ${pluginId} (stale config entry ignored; remove it from plugins config)`;
 }
 
@@ -73,12 +76,10 @@ function formatMissingOfficialExternalPluginWarning(
   if (!catalogEntry) {
     return null;
   }
-  const installSource = resolveOfficialExternalPluginInstallSources(catalogEntry)[0];
-  if (!installSource) {
+  const installSpec = resolveOfficialExternalPluginInstallSources(catalogEntry)[0]?.spec;
+  if (!installSpec) {
     return null;
   }
-  const installSpec =
-    installSource.source === "npm" ? `npm:${installSource.spec}` : installSource.spec;
   if (pluginId === "memory-lancedb" && opts?.selectedMissingMemorySlot) {
     return `plugin not installed: ${pluginId} — gateway will run without persistent memory until installed; install the official external plugin with: openclaw plugins install ${installSpec}`;
   }
@@ -90,8 +91,8 @@ export function validateExplicitPluginConfig(params: {
   config: OpenClawConfig;
   env?: NodeJS.ProcessEnv;
   applyDefaults: boolean;
+  schemaValidations?: PreparedPluginSchemaValidations;
   registry: PluginManifestRegistry;
-  schemaValidations: PreparedPluginSchemaValidations;
   deferredPluginIds?: ReadonlySet<string>;
   ensureCompatPluginIds: () => ReadonlySet<string>;
   ensureOverriddenPluginIds: () => Set<string>;
@@ -303,30 +304,13 @@ export function validateExplicitPluginConfig(params: {
         slot: memorySlot,
         selectedId: selectedMemoryPluginId,
       });
-      // A passive backend still loads, so its config validates like any enabled plugin.
-      if (
-        !memoryDecision.enabled &&
-        !(entry?.memoryBackend === true && typeof memorySlot === "string")
-      ) {
+      if (!memoryDecision.enabled) {
         enabled = false;
         reason = memoryDecision.reason;
       }
       if (memoryDecision.selected && hasKind(record.kind, "memory")) {
         selectedMemoryPluginId = pluginId;
       }
-    }
-    if (
-      entry?.memoryBackend === true &&
-      (!hasKind(record.kind, "memory") || typeof memorySlot !== "string" || memorySlot === pluginId)
-    ) {
-      warnings.push({
-        path: `plugins.entries.${entryId}.memoryBackend`,
-        message: !hasKind(record.kind, "memory")
-          ? `memoryBackend has no effect: ${pluginId} is not a memory plugin`
-          : memorySlot === pluginId
-            ? `memoryBackend has no effect: ${pluginId} owns plugins.slots.memory`
-            : 'memoryBackend has no effect while plugins.slots.memory is "none"',
-      });
     }
     if (enabled || entryHasConfig) {
       if (record.configSchema) {
@@ -337,7 +321,7 @@ export function validateExplicitPluginConfig(params: {
             cacheKey: record.schemaCacheKey ?? record.manifestPath ?? pluginId,
             value: entry?.config ?? {},
             applyDefaults: true, // Always apply defaults for AJV schema validation;
-            // writeConfigFile persists persistCandidate, not validated.config
+            // writeConfigFile persists persistCandidate, not validated.config (#61841)
           },
           params.schemaValidations,
         );

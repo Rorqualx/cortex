@@ -20,6 +20,10 @@ import type {
 import { resetMcpStartupBackoff } from "./mcp-startup-backoff.js";
 export { captureSessionMcpRuntimeRetirement } from "./agent-bundle-mcp-manager-cleanup.js";
 
+// fork: keep manager-api re-export surface — fork ui consumers import releaseSessionMcpRuntime from here
+// (upstream moved the implementation to agent-bundle-mcp-manager-cleanup.ts).
+export { releaseSessionMcpRuntime };
+
 function getSessionMcpRuntimeManager() {
   const manager = peekSessionMcpRuntimeManager();
   if (!manager) {

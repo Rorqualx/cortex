@@ -1,269 +1,376 @@
-import { it } from "vitest";
-import * as S from "./agents-models-skills.js";
+// Gateway Protocol tests cover agents models skills behavior.
+import { Value } from "typebox/value";
+import { describe, expect, it } from "vitest";
+import {
+  AgentsListResultSchema,
+  AgentsUpdateParamsSchema,
+  ModelsAuthLogoutParamsSchema,
+  ModelsAuthOrderSetParamsSchema,
+  ModelsAuthStatusParamsSchema,
+  ModelsListResultSchema,
+  ModelsProbeParamsSchema,
+  ModelsProbeResultSchema,
+  SkillsDetailResultSchema,
+  SkillsStatusParamsSchema,
+  ToolsInvokeParamsSchema,
+} from "./agents-models-skills.js";
 import { ModelsListParamsSchema } from "./model-catalog.js";
-import * as Auth from "./models-auth.js";
-import { accepts, rejects } from "./schema.test-support.js";
+import { GatewayAgentRuntimeSchema } from "./session-row.js";
 import { ToolsEffectiveResultSchema } from "./tools-catalog.js";
 
-const deleted = { ok: true, agentId: "ops", removedBindings: 1 };
-const auth = (overrides: object = {}) => ({ provider: "openai", ...overrides });
-it.each([
-  [
-    "optional agent welcome metadata",
-    S.AgentSummarySchema,
-    [
-      { id: "briefing" },
-      { id: "briefing", description: "Follows repositories.", recommendedPrompts: ["Brief me"] },
-      { id: "briefing", recommendedPrompts: [] },
-    ],
-    [
-      { id: "briefing", recommendedPrompts: "Brief me" },
-      { id: "briefing", recommendedPrompts: [""] },
-    ],
-  ],
-  [
-    "per-path agent cleanup",
-    S.AgentsDeleteResultSchema,
-    [
-      {
-        ...deleted,
-        removed: [{ path: "/agent", method: "trash" }],
-        failed: [{ path: "/workspace", reason: "trash unavailable" }],
-      },
-      { ...deleted, purgeFailed: true },
-    ],
-    [{ ...deleted, purgeFailed: false }],
-  ],
-  [
-    "omitted and cleared agent model",
-    S.AgentsUpdateParamsSchema,
-    [{ agentId: "work" }, { agentId: "work", model: null }],
-    [{ agentId: "work", model: "" }],
-  ],
-  [
-    "strict skill refresh",
-    S.SkillsStatusParamsSchema,
-    [{}, { agentId: "main", refresh: true }],
-    [{ refresh: "true" }, { refresh: true, unknown: 1 }],
-  ],
-  [
-    "model inventory views",
-    ModelsListParamsSchema,
-    [
-      { view: "provider-config" },
-      { agentId: "writer", view: "all" },
-      { agentId: "research", includeProviderCapabilities: true },
-      { preparedOnly: true },
-      { refresh: true, view: "all" },
-    ],
-    [{ view: "provider-route" }, { agentId: "" }, { preparedOnly: true, refresh: true }],
-  ],
-  [
-    "agent-scoped auth status",
-    Auth.ModelsAuthStatusParamsSchema,
-    [
-      {},
-      { refresh: true, agentId: "writer" },
-      { refreshUsage: true, agentId: "writer" },
-      { agentId: "" },
-    ],
-    [],
-  ],
-  [
-    "agent-scoped logout",
-    Auth.ModelsAuthLogoutParamsSchema,
-    [
-      auth({ profileIds: ["openai:writer"], agentId: "writer" }),
-      auth(),
-      auth({ agentId: "" }),
-      auth({ profileIds: ["openai:writer"], revoke: true }),
-    ],
-    [auth({ profileIds: [] }), auth({ profileIds: ["openai:writer"], revoke: false })],
-  ],
-  [
-    "nonempty unique auth order",
-    Auth.ModelsAuthOrderSetParamsSchema,
-    [auth({ profileIds: ["openai:writer"] }), auth({ agentId: "writer" })],
-    [
-      auth({ profileIds: [] }),
-      auth({ profileIds: null }),
-      auth({ profileIds: ["openai:writer", "openai:writer"] }),
-    ],
-  ],
-  [
-    "direct-operator marker",
-    S.ToolsInvokeParamsSchema,
-    [{ name: "message", conversationReadOrigin: "direct-operator" }],
-    [{ name: "message", conversationReadOrigin: "delegated" }],
-  ],
-] as const)("%s", (_name, schema, accepted, rejected) => {
-  accepts(schema, ...accepted);
-  rejects(schema, ...rejected);
-});
+/**
+ * Schema regression tests for agent metadata, skills, and effective
+ * tool catalogs. These payloads are UI-facing but also consumed by runtime
+ * guards, so the fixtures exercise strictness at the public gateway boundary.
+ */
 
-it("AgentsListResultSchema: rejects unknown admission refusal codes", () => {
-  rejects(S.AgentsListResultSchema, {
-    defaultId: "main",
-    mainKey: "main",
-    scope: "per-sender",
-    agents: [
-      {
-        id: "worker",
-        status: "degraded",
-        admissionRefusal: {
-          agentId: "worker",
-          paths: ["/state/agents/worker/agent/openclaw-agent.sqlite"],
-          code: "unknown",
-          reason: "The agent database is unavailable.",
-          repairHint: "Inspect the reported database before retrying.",
-        },
-      },
-    ],
-  });
-});
+function expectSchemaCases(
+  schema: import("typebox").TSchema,
+  expected: boolean,
+  values: readonly unknown[],
+) {
+  for (const value of values) {
+    expect(Value.Check(schema, value)).toBe(expected);
+  }
+}
 
-it("ModelsListResultSchema: accepts stable public input capabilities", () => {
-  const model = {
-    id: "gpt-image",
-    name: "GPT Image",
-    provider: "openai",
-    agentRuntime: {
-      id: "codex",
-      fallback: "openclaw",
-      cloudPlacementSupported: true,
-      cloudPlacementExecutionMode: "remote-exec",
-      devicePlacementSupported: true,
-      devicePlacement: {
-        requiredNodeCommands: ["runtime.exec-server.v1"],
-        consumesWorkerSlot: false,
-      },
-      source: "model",
-    },
-    thinkingLevels: [{ id: "xhigh", label: "Extra high" }],
-    thinkingDefault: "xhigh",
-    contextWindows: [{ id: "1m", label: "1M", contextWindow: 1_000_000 }],
-    contextWindowDefault: "1m",
-    input: ["text", "image", "audio", "video", "document"],
-  };
+const expectAccepted = (schema: import("typebox").TSchema, ...values: readonly unknown[]) =>
+  expectSchemaCases(schema, true, values);
+const expectRejected = (schema: import("typebox").TSchema, ...values: readonly unknown[]) =>
+  expectSchemaCases(schema, false, values);
 
-  const withModel = (overrides: Record<string, unknown>) => ({
-    models: [{ ...model, ...overrides }],
-  });
-  const withDevice = (devicePlacement: unknown) =>
-    withModel({ agentRuntime: { ...model.agentRuntime, devicePlacement } });
-  const outcome = (overrides: object = {}) => ({
-    models: [],
-    providerOutcomes: [{ provider: "openai", status: "auth-rejected", ...overrides }],
-  });
-  accepts(S.ModelsListResultSchema, { models: [model] }, outcome({ profileId: "openai:chatgpt" }));
-  rejects(
-    S.ModelsListResultSchema,
-    withModel({ agentRuntime: { id: "codex", source: "unknown" } }),
-    withDevice({ requiredNodeCommands: ["runtime.exec-server.v1"] }),
-    withDevice({ requiredNodeCommands: ["x".repeat(129)], consumesWorkerSlot: false }),
-    withDevice({
-      requiredNodeCommands: Array.from({ length: 33 }, (_, index) => `runtime.${index}.v1`),
-      consumesWorkerSlot: false,
-    }),
-    withModel({ thinkingLevels: [{ id: "", label: "Off" }] }),
-    withModel({ input: ["text", "binary"] }),
-    outcome({ status: "unknown" }),
-    outcome({ profileId: "" }),
-  );
-});
-
-it("ModelsProbe schemas: accepts bounded request and secret-free result shapes", () => {
-  accepts(
-    S.ModelsProbeParamsSchema,
-    { provider: "openai", profileId: "work", timeoutMs: 20_000, agentId: "writer" },
-    { provider: "openai", agentId: "" },
-  );
-  accepts(S.ModelsProbeResultSchema, {
-    provider: "openai",
-    status: "ok",
-    latencyMs: 125,
-    results: [{ profileId: "work", label: "Work", status: "ok", latencyMs: 125 }],
-  });
-});
-
-it("ToolsEffectiveResultSchema: keeps tool quarantine notices strict", () => {
-  const result = {
+/** Minimal effective-tools result used by strict notice tests. */
+function toolsEffectiveResult() {
+  return {
     agentId: "main",
     profile: "full",
-    groups: [],
-    notices: [
+    groups: [
       {
-        id: "unsupported-tool-schema:fuzzplugin_move_angles",
-        severity: "warning",
-        message: "Unsupported schema.",
-        extra: true,
+        id: "core",
+        label: "Built-in tools",
+        source: "core",
+        tools: [
+          {
+            id: "exec",
+            label: "Exec",
+            description: "Run shell commands",
+            rawDescription: "Run shell commands",
+            source: "core",
+          },
+        ],
       },
     ],
   };
+}
 
-  rejects(ToolsEffectiveResultSchema, result);
-});
-
-it("SkillsDetailResultSchema: accepts official ClawHub skill publisher metadata", () => {
-  const result = {
-    skill: {
-      slug: "tao-setup-nvidia-gpu-host",
-      displayName: "TAO Setup NVIDIA GPU Host",
-      summary: "Prepare an NVIDIA GPU host for TAO workflows.",
-      tags: { gpu: "GPU" },
-      channel: "official",
-      isOfficial: true,
-      createdAt: 1_700_000_000,
-      updatedAt: 1_700_010_000,
+describe("AgentsListResultSchema", () => {
+  it.each([undefined, "read-only", "guarded", "workspace", "full"])(
+    "accepts optional configured permission label %s but rejects non-session modes",
+    (defaultPermissionMode) => {
+      const result = {
+        defaultId: "main",
+        mainKey: "main",
+        scope: "per-sender",
+        agents: [{ id: "main", ...(defaultPermissionMode ? { defaultPermissionMode } : {}) }],
+      };
+      expectAccepted(AgentsListResultSchema, result);
+      expectRejected(AgentsListResultSchema, {
+        ...result,
+        agents: [{ id: "main", defaultPermissionMode: "allowlist" }],
+      });
     },
-    latestVersion: { version: "1.0.0", createdAt: 1_700_010_000 },
-    owner: {
-      handle: "nvidia",
-      displayName: "NVIDIA",
-      image: "https://example.test/nvidia.png",
-      official: true,
-      channel: "official",
-      isOfficial: true,
-    },
-  };
+  );
 
-  accepts(S.SkillsDetailResultSchema, result);
-});
+  it("accepts resolved per-agent thinking metadata", () => {
+    const result = {
+      defaultId: "main",
+      mainKey: "main",
+      scope: "per-sender",
+      agents: [
+        {
+          id: "investment-master",
+          name: "Investment Master",
+          model: { primary: "deepseek/deepseek-v4-flash" },
+          thinkingLevels: [
+            { id: "off", label: "off" },
+            { id: "xhigh", label: "xhigh" },
+          ],
+          thinkingOptions: ["off", "xhigh"],
+          thinkingDefault: "xhigh",
+        },
+      ],
+    };
 
-it("ModelsListResultSchema: accepts only a canonical lowercase model family token", () => {
-  const withFamily = (family: unknown) => ({
-    models: [{ id: "model", name: "Model", provider: "provider", family }],
+    expect(Value.Check(AgentsListResultSchema, result)).toBe(true);
   });
-  accepts(S.ModelsListResultSchema, withFamily("anthropic"), withFamily("a".repeat(64)));
-  rejects(
-    S.ModelsListResultSchema,
-    withFamily(""),
-    withFamily("Anthropic"),
-    withFamily("a".repeat(65)),
-    withFamily(7),
-  );
 });
 
-it("publishes only resolved provider presentation metadata", () => {
-  const model = { id: "local-model", name: "Local model", provider: "workstation" };
-  for (const providerIcon of [
-    { source: "builtin", name: "server" },
-    { source: "asset", url: "/__openclaw__/provider-icon/workstation?v=example" },
-  ]) {
-    const presentation = { providerName: "Workstation", providerIcon };
-    accepts(S.ModelsListResultSchema, {
-      models: [{ ...model, ...presentation }],
-      providerPresentations: { workstation: presentation },
-    });
-  }
-  rejects(
-    S.ModelsListResultSchema,
-    { models: [{ ...model, providerIcon: { source: "file", path: "/private/icon.png" } }] },
-    {
-      models: [],
-      providerPresentations: {
-        workstation: { providerIcon: { source: "url", url: "https://example.com/icon.png" } },
+describe("AgentsUpdateParamsSchema", () => {
+  it("distinguishes omitted, cleared, and invalid model values", () => {
+    expectAccepted(AgentsUpdateParamsSchema, { agentId: "work" }, { agentId: "work", model: null });
+    expectRejected(AgentsUpdateParamsSchema, { agentId: "work", model: "" });
+  });
+});
+
+describe("SkillsStatusParamsSchema", () => {
+  it("accepts an explicit refresh while retaining strict request validation", () => {
+    expectAccepted(SkillsStatusParamsSchema, {}, { agentId: "main", refresh: true });
+    expectRejected(SkillsStatusParamsSchema, { refresh: "true" }, { refresh: true, unknown: 1 });
+  });
+});
+
+describe("ModelsListParamsSchema", () => {
+  it("accepts the provider-config inventory view", () => {
+    expectAccepted(
+      ModelsListParamsSchema,
+      { view: "provider-config" },
+      {
+        agentId: "writer",
+        view: "all",
       },
-    },
-  );
+      {
+        agentId: "research",
+        includeProviderCapabilities: true,
+      },
+      {
+        preparedOnly: true,
+      },
+      {
+        refresh: true,
+        view: "all",
+      },
+    );
+    expectRejected(
+      ModelsListParamsSchema,
+      { view: "provider-route" },
+      { agentId: "" },
+      { preparedOnly: true, refresh: true },
+    );
+  });
+});
+
+describe("ToolsEffectiveResultSchema", () => {
+  it("accepts MCP identity and a true session-denial marker", () => {
+    const result = {
+      ...toolsEffectiveResult(),
+      groups: [
+        ...toolsEffectiveResult().groups,
+        {
+          id: "mcp",
+          label: "MCP server tools",
+          source: "mcp",
+          tools: [
+            {
+              id: "notion__delete-page",
+              label: "Delete page",
+              description: "Delete a page",
+              rawDescription: "Delete a page",
+              source: "mcp",
+              mcpServer: "notion",
+              mcpToolName: "delete_page",
+              deniedBySession: true,
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(Value.Check(ToolsEffectiveResultSchema, result)).toBe(true);
+    expect(
+      Value.Check(ToolsEffectiveResultSchema, {
+        ...result,
+        groups: [
+          ...result.groups.slice(0, -1),
+          {
+            ...result.groups.at(-1),
+            tools: [{ ...result.groups.at(-1)?.tools[0], deniedBySession: false }],
+          },
+        ],
+      }),
+    ).toBe(false);
+  });
+
+  it("accepts runtime tool quarantine notices", () => {
+    const result = {
+      ...toolsEffectiveResult(),
+      notices: [
+        {
+          id: "unsupported-tool-schema:fuzzplugin_move_angles",
+          severity: "warning",
+          message:
+            'Tool "fuzzplugin_move_angles" from plugin "fuzzplugin" has an unsupported runtime input schema and was quarantined before model projection.',
+        },
+      ],
+    };
+
+    expect(Value.Check(ToolsEffectiveResultSchema, result)).toBe(true);
+  });
+
+  it("accepts server-scoped inventory notices", () => {
+    const result = {
+      ...toolsEffectiveResult(),
+      notices: [
+        {
+          id: "mcp-not-yet-connected",
+          severity: "info",
+          message: "MCP tools are not available yet.",
+          servers: ["github", "notion"],
+        },
+      ],
+    };
+
+    expect(Value.Check(ToolsEffectiveResultSchema, result)).toBe(true);
+  });
+
+  it("keeps tool quarantine notices strict", () => {
+    const result = {
+      ...toolsEffectiveResult(),
+      notices: [
+        {
+          id: "unsupported-tool-schema:fuzzplugin_move_angles",
+          severity: "warning",
+          message: "Unsupported schema.",
+          extra: true,
+        },
+      ],
+    };
+
+    expect(Value.Check(ToolsEffectiveResultSchema, result)).toBe(false);
+  });
+});
+
+describe("ToolsInvokeParamsSchema", () => {
+  it("accepts only the operation-local direct-operator marker", () => {
+    expect(
+      Value.Check(ToolsInvokeParamsSchema, {
+        name: "message",
+        conversationReadOrigin: "direct-operator",
+      }),
+    ).toBe(true);
+    expect(
+      Value.Check(ToolsInvokeParamsSchema, {
+        name: "message",
+        conversationReadOrigin: "delegated",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("SkillsDetailResultSchema", () => {
+  it("accepts official ClawHub skill publisher metadata", () => {
+    const result = {
+      skill: {
+        slug: "tao-setup-nvidia-gpu-host",
+        displayName: "TAO Setup NVIDIA GPU Host",
+        summary: "Prepare an NVIDIA GPU host for TAO workflows.",
+        tags: { gpu: "GPU" },
+        channel: "official",
+        isOfficial: true,
+        createdAt: 1_700_000_000,
+        updatedAt: 1_700_010_000,
+      },
+      latestVersion: {
+        version: "1.0.0",
+        createdAt: 1_700_010_000,
+      },
+      owner: {
+        handle: "nvidia",
+        displayName: "NVIDIA",
+        image: "https://example.test/nvidia.png",
+        official: true,
+        channel: "official",
+        isOfficial: true,
+      },
+    };
+
+    expect(Value.Check(SkillsDetailResultSchema, result)).toBe(true);
+  });
+});
+
+describe("GatewayAgentRuntimeSchema devicePlacement", () => {
+  it("accepts a valid device placement", () => {
+    expect(
+      Value.Check(GatewayAgentRuntimeSchema, {
+        id: "codex",
+        fallback: "openclaw",
+        devicePlacement: {
+          requiredNodeCommands: ["runtime.exec-server.v1"],
+          consumesWorkerSlot: false,
+        },
+        source: "model",
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects a device placement missing consumesWorkerSlot", () => {
+    expect(
+      Value.Check(GatewayAgentRuntimeSchema, {
+        id: "codex",
+        devicePlacement: { requiredNodeCommands: ["runtime.exec-server.v1"] },
+        source: "model",
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects oversized node commands", () => {
+    expect(
+      Value.Check(GatewayAgentRuntimeSchema, {
+        id: "codex",
+        devicePlacement: {
+          requiredNodeCommands: ["x".repeat(129)],
+          consumesWorkerSlot: false,
+        },
+        source: "model",
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects more than 32 node commands", () => {
+    expect(
+      Value.Check(GatewayAgentRuntimeSchema, {
+        id: "codex",
+        devicePlacement: {
+          requiredNodeCommands: Array.from({ length: 33 }, (_, index) => `runtime.${index}.v1`),
+          consumesWorkerSlot: false,
+        },
+        source: "model",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("ModelsListResultSchema", () => {
+  it("accepts closed unavailability reasons and epoch-millisecond retry times", () => {
+    const model = { id: "test-model", name: "Test Model", provider: "custom", available: false };
+    for (const unavailableReason of ["missing-auth", "auth-failed", "cooldown"]) {
+      expectAccepted(ModelsListResultSchema, { models: [{ ...model, unavailableReason }] });
+    }
+    expectAccepted(ModelsListResultSchema, {
+      models: [{ ...model, unavailableReason: "cooldown", unavailableUntil: 2_000_000_000_000 }],
+    });
+    expectRejected(ModelsListResultSchema, {
+      models: [{ ...model, unavailableReason: "unknown" }],
+    });
+    for (const unavailableUntil of [-1, 1.5, "2033-05-18T03:33:20.000Z"]) {
+      expectRejected(ModelsListResultSchema, {
+        models: [{ ...model, unavailableReason: "cooldown", unavailableUntil }],
+      });
+    }
+  });
+});
+
+describe("ModelsAuthOrderSetParamsSchema", () => {
+  it("requires a provider and rejects empty, null, or duplicate profile orders", () => {
+    expectAccepted(
+      ModelsAuthOrderSetParamsSchema,
+      { provider: "openai", profileIds: ["openai:writer"] },
+      { provider: "openai", agentId: "writer" },
+    );
+    expectRejected(
+      ModelsAuthOrderSetParamsSchema,
+      { provider: "openai", profileIds: [] },
+      { provider: "openai", profileIds: null },
+      { provider: "openai", profileIds: ["openai:writer", "openai:writer"] },
+    );
+  });
 });

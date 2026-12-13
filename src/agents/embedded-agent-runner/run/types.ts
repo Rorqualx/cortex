@@ -1,5 +1,6 @@
 import type { AgentRunTimeoutPhase } from "@openclaw/normalization-core/agent-run-terminal-outcome";
 import type { FastMode } from "@openclaw/normalization-core/string-coerce";
+import type { HeartbeatToolResponse } from "../../../auto-reply/heartbeat-tool-response.js";
 import type { ThinkLevel } from "../../../auto-reply/thinking.js";
 import type {
   SessionContextBudgetStatus,
@@ -7,15 +8,12 @@ import type {
 } from "../../../config/sessions/types.js";
 import type { ContextEngine, ContextEnginePromptCacheInfo } from "../../../context-engine/types.js";
 import type { DiagnosticTraceContext } from "../../../infra/diagnostic-trace-context.js";
-import type { MessagePresentation } from "../../../interactive/payload.js";
-import type { AssistantHistoryMessage, Model } from "../../../llm/types.js";
+import type { AssistantMessage, Model } from "../../../llm/types.js";
 import type { CommandQueueTaskDeadline } from "../../../process/command-queue.types.js";
-import type { AccessProgramFallback } from "../../../shared/access-program-notice.js";
 import type { AcceptedSessionSpawn } from "../../accepted-session-spawn.js";
 import type { AgentHarnessCompletionScope } from "../../agent-harness-completion-scope.js";
 import type { AgentRunAttemptTerminal } from "../../agent-run-terminal-outcome.js";
-import type { PreparedAgentRunTerminalReply } from "../../agent-run-terminal-reply.js";
-import type { AgentTerminalSnapshot } from "../../agent-terminal-snapshot.js";
+import type { ToolOutcomeObserver } from "../../agent-tools.before-tool-call.types.js";
 import type { AuthProfileStore } from "../../auth-profiles/types.js";
 import type { ContextWindowInfo } from "../../context-window-guard.js";
 import type { DelegationCapability } from "../../delegation-capability.js";
@@ -35,8 +33,7 @@ import type { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.j
 import type { SandboxContext } from "../../sandbox/types.js";
 import type { AuthStorage, ModelRegistry } from "../../sessions/index.js";
 import type { ToolEffectReceipt } from "../../tool-effect-receipt.js";
-import type { ToolErrorSummary } from "../../tool-error-summary.js";
-import type { ToolOutcomeObserver } from "../../tool-outcome-observation.js";
+import type { ToolErrorSummary, ToolRecoverySummary } from "../../tool-error-summary.js";
 import type { NormalizedUsage } from "../../usage.js";
 import type { EmbeddedRunReplayMetadata, EmbeddedRunReplayState } from "../replay-state.js";
 import type { EmbeddedRunLivenessState } from "../types.js";
@@ -45,6 +42,7 @@ import type {
   EmbeddedAttemptDeferredLifecycleOwner,
 } from "./deferred-lifecycle-owner.js";
 import type { RunEmbeddedAgentParams } from "./params.js";
+import type { PreemptiveCompactionRoute } from "./preemptive-compaction.types.js";
 
 export type StreamRunState = {
   aborted: boolean;
@@ -54,13 +52,10 @@ export type StreamRunState = {
 };
 
 export type EmbeddedAttemptExecutionState = {
-  agentTerminal?: AgentTerminalSnapshot;
   beforeAgentRunBlockedBy: string | undefined;
   deferredLifecycleOwner?: EmbeddedAttemptDeferredLifecycleOwner;
   terminal: AgentRunAttemptTerminal;
   trajectoryEndRecorded: boolean;
-  /** Final assistant text captured for the run-completed diagnostic event; gated before export. */
-  diagnosticFinalResponse?: string;
 };
 
 export type EmbeddedAttemptExternalAbortController = {
@@ -98,9 +93,54 @@ export type EmbeddedRunAttemptBase = Omit<
   | "admittedRunContext"
 >;
 
+// Attempt-level fast mode is the resolved effective setting, not the raw "auto"
+// union: a thunk lets the harness re-read it as the auto timer elapses mid-run,
+// while `fastModeAuto` records whether the auto policy is the source.
 export type EmbeddedRunFastModeParam =
   | Exclude<FastMode, "auto">
   | (() => Exclude<FastMode, "auto"> | undefined);
+type EmbeddedRunAttemptOperation = "attempt" | "settled-tool-finalization";
+
+type EmbeddedRunAttemptToolTerminalObservation = {
+  toolCallId?: string;
+  toolName: string;
+  arguments?: unknown;
+  /** Original host result or error; public fields cannot supply effect provenance. */
+  result?: unknown;
+  meta?: string;
+  executionStarted?: boolean;
+  /** Exact-instance replay classification resolved by the host tool catalog. */
+  replaySafe?: boolean;
+  outcome: "success" | "failure";
+  failure?: Omit<
+    ToolErrorSummary,
+    "toolName" | "meta" | "mutatingAction" | "ownerKey" | "actionFingerprint" | "fileTarget"
+  >;
+  /** Protocol-owned mutation facts for native tools that do not use OpenClaw definitions. */
+  nativeMutation?: {
+    mutatingAction: boolean;
+    replaySafe: boolean;
+    actionFingerprint?: string;
+    fileTarget?: ToolErrorSummary["fileTarget"];
+  };
+  /** Concrete plugin owner; the terminal observer derives mutation facts from executed args. */
+  ownerMutation?: {
+    ownerKey: string;
+  };
+};
+
+type EmbeddedRunAttemptToolTerminalResolution = {
+  lastToolError?: ToolErrorSummary;
+  lastToolRecovery?: ToolRecoverySummary;
+  executionStarted: boolean;
+  executedArguments?: Record<string, unknown>;
+  sideEffectEvidence: boolean;
+  effectReceipt: ToolEffectReceipt;
+};
+
+type EmbeddedRunAttemptToolTerminalObserver = (
+  observation: EmbeddedRunAttemptToolTerminalObservation,
+) => EmbeddedRunAttemptToolTerminalResolution;
 
 /** Host-owned trajectory recorder supplied to plugin harnesses for attempt-local runtime events. */
 export type EmbeddedRunAttemptTrajectoryRecorder = {
@@ -109,29 +149,13 @@ export type EmbeddedRunAttemptTrajectoryRecorder = {
 };
 
 export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
-  /** The detached source prefix; unlike a side question this never replays a prepared transport. */
-  memoryFlushPin?: import("../session-fork-request.js").SessionForkPin & {
-    dispatcher?: "tool-search" | "code-mode";
-  };
-  /** Resume an admitted turn's history without re-admitting its original input after steering. */
-  replayCurrentTranscript?: true | "with_tool_failure_instruction";
-  afterRepetition?: true;
-  /** Set only by prompt admission after validating an already-delivered input. */
-  inputAlreadyDelivered?: true;
-  /** Transport hooks follow the current endpoint without changing admitted request policy. */
-  transportConfig?: RunEmbeddedAgentParams["config"];
   modelCallSequence?: { value: number };
-  projectMemoryBudget?: import("../../../plugins/project-memory-budget.js").ProjectMemoryBudget;
   /** Recomputed by the host for this attempt; never inherited from the requesting turn. */
   githubPublicationAvailable?: boolean;
   disableToolSearch?: true;
-  /** Recovery checkpoints preserve their input until memory extraction finishes. */
-  compactionForbidden?: boolean;
   sessionReadScopeKey?: string;
+  /** Recomputed by the host for this attempt; never inherited from the requesting turn. */
   admittedRunContext: NonNullable<RunEmbeddedAgentParams["admittedRunContext"]>;
-  /** Looks up move destinations under the admitted requester when the harness offers session_project. */
-  prepareSessionProjectGuidance?: () => Promise<string | undefined>;
-  sessionProjectMoveEligible?: boolean;
   /**
    * Run-owned start timestamp captured by the embedded-run orchestrator before
    * admission. Flows onto the queue handle so recovery can project the active
@@ -145,20 +169,9 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   /** Host-created authority available only after harness selection. */
   hostCapabilities?: import("../../harness/host-capability-types.js").AgentHarnessHostCapabilities;
   /** Sticky operation identity used to suppress ordinary retry and hook policy. */
-  operation?: "attempt" | "settled-tool-finalization";
+  operation?: EmbeddedRunAttemptOperation;
   /** Core-prepared fact that explicit requester/config policy restricts plugin-native tools. */
   pluginHarnessToolPolicyRestricted?: boolean;
-  /** Requester policy prepared by core; turn-specific tool restrictions still apply. */
-  preparedWebSearchPolicy?: {
-    allowed: boolean;
-    persistentAllowed: boolean;
-    /** Core binds the policy to this tuple; optional for existing SDK callers. */
-    modelRef?: ModelRef;
-    /** Exact requester reads used during preparation; absence preserves existing SDK callers. */
-    requesterFacts?: import("../../subagents/spawn/subagent-session-store.js").SessionCapabilitySnapshot[];
-  };
-  /** Host-prepared policy lifetime; turn-scoped policy can still allow every native tool. */
-  pluginHarnessToolPolicyScope?: "conversation" | "turn";
   /** Audited exact denies that the plugin harness must enforce against native equivalents. */
   pluginHarnessToolPolicySafeDeniedTools?: readonly string[];
   preparedModelRuntime?: PreparedModelRuntimeSnapshot;
@@ -168,6 +181,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   initialReplayState?: EmbeddedRunReplayState;
   /** Pluggable context engine for ingest/assemble/compact lifecycle. */
   contextEngine?: ContextEngine;
+  /** Resolved model context window in tokens for assemble/compact budgeting. */
+  contextTokenBudget?: number;
   /** Native model context window before session or operator caps are applied. */
   modelContextWindow?: number;
   /** Per-model contextTokens cap authored by the operator; absent when none was authored. */
@@ -192,6 +207,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   delegationCapability?: DelegationCapability;
   /** Concrete degraded-runtime reason for this attempt, when known. */
   degradedReason?: string | null;
+  /** Final prepared harness for this attempt; not evidence of native session/model ownership. */
+  agentHarnessId?: string;
   /** Actual embedded harness declaration, supplied by its invocation owner. */
   supportsTurnScopedToolRestrictions?: boolean;
   /** Non-authorizing expectation; the harness must verify its current private binding. */
@@ -208,34 +225,7 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   /** OpenClaw-owned runtime policy prepared by the orchestrator for this attempt. */
   runtimePlan?: AgentRuntimePlan;
   /** Reports terminal tool facts to the host-owned attempt outcome accumulator. */
-  observeToolTerminal?: (observation: {
-    toolCallId?: string;
-    toolName: string;
-    arguments?: unknown;
-    /** Original host result or error; public fields cannot supply effect provenance. */
-    result?: unknown;
-    meta?: string;
-    executionStarted?: boolean;
-    /** Exact-instance replay classification resolved by the host tool catalog. */
-    replaySafe?: boolean;
-    outcome: "success" | "failure";
-    failure?: Omit<ToolErrorSummary, "toolName" | "meta" | "mutatingAction">;
-    /** Protocol-owned mutation facts for native tools that do not use OpenClaw definitions. */
-    nativeMutation?: {
-      mutatingAction: boolean;
-      replaySafe: boolean;
-    };
-    /** Concrete plugin owner; the terminal observer derives mutation facts from executed args. */
-    ownerMutation?: {
-      ownerKey: string;
-    };
-  }) => {
-    lastToolError?: ToolErrorSummary;
-    executionStarted: boolean;
-    executedArguments?: Record<string, unknown>;
-    sideEffectEvidence: boolean;
-    effectReceipt: ToolEffectReceipt;
-  };
+  observeToolTerminal?: EmbeddedRunAttemptToolTerminalObserver;
   /** Host-issued scope for harness-owned child completion. */
   agentHarnessCompletionScope?: AgentHarnessCompletionScope;
   /** Host-only originals retained across native image projection. */
@@ -252,13 +242,6 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   onAttemptDeadlineChanged?: (deadline: CommandQueueTaskDeadline) => void;
   /** Signals that this attempt's timeout has fired and must unwind promptly. */
   onAttemptTimeout?: (reason: Error) => void;
-  /** Signals an explicit cancellation through the active native run handle. */
-  onAttemptAbort?: () => void;
-  /** Called before attempt cleanup; only core decides whether to request verified context. */
-  onSettledTurn?: (
-    attempt: EmbeddedRunAttemptResult,
-    captureContext: () => Promise<EmbeddedRunAttemptResult["settledTurnFinalizationContext"]>,
-  ) => Promise<void>;
   onDeferredLifecycleOwner?: (owner: DeferredEmbeddedRunLifecycleOwner) => void;
   onDeferredLifecycleAbort?: (reason?: "user_abort" | "restart" | "superseded") => void;
   /** Host-requested runtime replacement takes effect after the current tool batch is persisted. */
@@ -267,12 +250,6 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   registerPluginRuntimeRefreshConsumer?: (isCurrent: () => boolean) => void;
   /** Completed native attempt results excluded by the original admission read fence. */
   pluginRuntimeRefreshMessages?: AgentMessage[];
-  /**
-   * Set on a plugin-runtime refresh continuation: the logical turn's user prompt.
-   * Prompt hooks see it instead of the synthetic continuation prompt, and turn-start
-   * work (next-turn injections, agent_turn_prepare) is not repeated.
-   */
-  pluginRuntimeRefreshUserPrompt?: string;
   /** Host-owned same-turn recovery context; never a new user turn or execution authority. */
   continuation?: {
     /** Original current request, retained outside bounded historical projections. */
@@ -284,7 +261,6 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   permissionChange?: {
     readonly owner: object;
     readonly baseExecOverrides: Readonly<NonNullable<RunEmbeddedAgentParams["execOverrides"]>>;
-    readonly fullAccessConsentSessionId?: string;
     readonly notice?: string;
     request: (
       mode: NonNullable<RunEmbeddedAgentParams["permissionMode"]> | null,
@@ -295,7 +271,13 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   };
   /** Supplies run-global model-call ordering for parallel tool outcomes. */
   allocateToolOutcomeOrdinal?: (toolCallId?: string) => number;
-  model: Model & { requestTimeoutMs?: number };
+  /**
+   * Invoked when an attempt is aborted externally (user/restart/supersede) so
+   * plugin harnesses (e.g. codex app-server) can tear down their in-flight run.
+   * Optional: core provides it in the general run path; harnesses call it best-effort.
+   */
+  onAttemptAbort?: () => void;
+  model: Model;
   authStorage: AuthStorage;
   /** Auth profile store already resolved during startup for this attempt. */
   authProfileStore: AuthProfileStore;
@@ -306,8 +288,6 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   toolAuthProfileStore?: AuthProfileStore;
   modelRegistry: ModelRegistry;
   thinkLevel: ThinkLevel;
-  /** On host-prepared plugin routes, the admitted effort before host defaults or retry adjustments. */
-  requestedThinkLevel?: ThinkLevel;
   fastMode?: EmbeddedRunFastModeParam;
   /** True when this attempt is running the auto fast-mode policy. */
   fastModeAuto?: boolean;
@@ -315,34 +295,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   maxBeforeAgentFinalizeRevisions?: number;
 };
 
-/** Host-private thinking decision, captured before dispatch and retained on retries. */
-export type EmbeddedRunThinking =
-  | { kind: "resolved"; level: ThinkLevel }
-  | { kind: "native"; requestedLevel?: ThinkLevel };
-
-/** Internal native-aware carrier; the shipped concrete attempt type stays unchanged. */
-export type NativeAwareEmbeddedRunAttemptParams =
-  | EmbeddedRunAttemptParams
-  | (Omit<EmbeddedRunAttemptParams, "thinkLevel" | "expectedSessionRuntimeOwnership"> & {
-      expectedSessionRuntimeOwnership: NonNullable<
-        EmbeddedRunAttemptParams["expectedSessionRuntimeOwnership"]
-      > & { model: "native"; auth: "native" };
-      thinkLevel?: ThinkLevel;
-    });
-
 export type EmbeddedRunAttemptResult = {
-  /** Captured by the current attempt's agent_end owner; never carried across retries. */
-  agentTerminal?: AgentTerminalSnapshot;
-  /** Exact historical input acknowledged without another model turn. */
-  inputAlreadyDelivered?: true;
-  cyberAccessProgram?: "standard" | "daybreak_blue" | "daybreak_red";
-  cyberAccessProgramFallback?: AccessProgramFallback;
-  cyberAccessProgramRepair?: {
-    previous: "standard" | "daybreak_blue" | "daybreak_red";
-    program: "standard" | "daybreak_blue" | "daybreak_red";
-  };
   terminal: AgentRunAttemptTerminal;
-  preparedTerminalReply?: PreparedAgentRunTerminalReply;
   /** Prepared policy that explains unavailable tools without another session read. */
   sandboxRuntime?: ReturnType<typeof resolveSandboxRuntimeStatus>;
   /** True when the runtime made the authoritative final-assistant transcript decision. */
@@ -351,10 +305,24 @@ export type EmbeddedRunAttemptResult = {
   assistantTranscriptIdempotencyKey?: string;
   /** Host-private terminal identity used to close the accepted transcript turn. */
   contextEngineTerminalAnchor?: import("../../../config/sessions/transcript-entry-anchor.js").TranscriptEntryAnchor;
-  /** The request boundary committed a compaction and stopped the attempt to continue from it. */
-  requestBoundaryCompacted?: true;
-  /** The context engine asked for a compaction at that boundary; recovery runs it before continuing. */
-  engineCompactionRequested?: true;
+  preflightRecovery?:
+    | {
+        route: Exclude<PreemptiveCompactionRoute, "fits">;
+        source?: "mid-turn";
+        estimatedPromptTokens?: number;
+        promptBudgetBeforeReserve?: number;
+        overflowTokens?: number;
+        handled: true;
+        truncatedCount?: number;
+      }
+    | {
+        route: Exclude<PreemptiveCompactionRoute, "fits">;
+        source?: "mid-turn";
+        estimatedPromptTokens?: number;
+        promptBudgetBeforeReserve?: number;
+        overflowTokens?: number;
+        handled?: false;
+      };
   sessionIdUsed: string;
   sessionFileUsed?: string;
   diagnosticTrace?: DiagnosticTraceContext;
@@ -417,8 +385,6 @@ export type EmbeddedRunAttemptResult = {
   modelIterations?: number;
   /** Saved provider retry setting resolved by the prepared session owner. */
   providerRetryMaxRetries?: number;
-  /** Explicit provider/session request timeouts retain their configured retry policy. */
-  providerRequestTimeoutExplicit?: boolean;
   /** Saved retry.provider.maxRetryDelayMs from the same owner; 0 disables the cap. */
   providerRetryMaxDelayMs?: number;
   messagesSnapshot: AgentMessage[];
@@ -429,17 +395,17 @@ export type EmbeddedRunAttemptResult = {
     | { readonly source: "harness"; readonly data: unknown }
     | { readonly source: "unavailable" };
   beforeAgentFinalizeRevisionReason?: string;
-  /** Presentation accepted for this attempt's ordinary final, never evidence of completion. */
-  finalPresentation?: MessagePresentation;
   assistantTexts: string[];
-  /** The final reply imitates a call without a native call; only an available tool can be retried. */
-  textToolCallAttempt?: boolean;
-  textToolCallName?: string;
   /** Immutable delivery facts prepared before a remote harness releases its file reader. */
   preparedReplyMedia?: import("../../../auto-reply/reply/reply-media-paths.js").PreparedReplyMedia;
   latestMcpAppChannelView?: McpAppChannelView;
   latestMcpConnectAction?: McpConnectAction;
   lastAssistantTextMessageIndex?: number;
+  /**
+   * True when this attempt took ownership of mirroring the assistant transcript
+   * (plugin harnesses like codex app-server that persist their own transcript).
+   * Consumed by the caller to skip a redundant core-side transcript write.
+   */
   toolMetas: Array<{
     toolName: string;
     toolCallId?: string;
@@ -458,17 +424,14 @@ export type EmbeddedRunAttemptResult = {
   requesterContinuationSettled?: true;
   /** This attempt accepted work whose future output has a runtime-owned delivery path. */
   runtimeContinuationStarted?: boolean;
-  lastAssistant: AssistantHistoryMessage | undefined;
-  /**
-   * Omission preserves the legacy `lastAssistant` fallback; explicit `undefined`
-   * means this attempt produced no assistant response.
-   */
-  currentAttemptAssistant?: AssistantHistoryMessage | undefined;
+  lastAssistant: AssistantMessage | undefined;
+  currentAttemptAssistant?: AssistantMessage | undefined;
   /** Completed message_end snapshot owned by this model attempt. */
-  currentAttemptCompletedAssistant?: AssistantHistoryMessage | undefined;
+  currentAttemptCompletedAssistant?: AssistantMessage | undefined;
+  lastToolError?: ToolErrorSummary;
+  lastToolRecovery?: ToolRecoverySummary;
   /** A real model response completed successfully during this attempt, before any later failure. */
   hasSuccessfulModelResponse?: boolean;
-  lastToolError?: ToolErrorSummary;
   didSendViaMessagingTool: boolean;
   didDeliverSourceReplyViaMessageTool?: boolean;
   sourceReplyDelivered?: true;
@@ -478,14 +441,13 @@ export type EmbeddedRunAttemptResult = {
   messagingToolSentMediaUrls: string[];
   messagingToolSentTargets: MessagingToolSend[];
   messagingToolSourceReplyPayloads?: MessagingToolSourceReplyPayload[];
+  heartbeatToolResponse?: HeartbeatToolResponse;
   toolMediaUrls?: string[];
   /**
    * Native artifacts produced and owned by the harness, never model-selected
    * dynamic-tool output. Core validates this as a subset of toolMediaUrls.
    */
   hostOwnedToolMediaUrls?: string[];
-  /** Images automatically projected from tool inspection, not generated artifacts. */
-  inspectedImageUrls?: string[];
   toolAudioAsVoice?: boolean;
   toolTrustedLocalMedia?: boolean;
   hasToolMediaBlockReply?: boolean;
@@ -514,8 +476,6 @@ export type EmbeddedRunAttemptResult = {
   yieldAcknowledgment?: string;
   /** The registry accepted this attempt's explicit incoming-message wait. */
   yieldMessageWaitRegistered?: boolean;
-  /** This attempt's sessions_yield armed background commands whose exit resumes the session. */
-  yieldExecWakeArmed?: boolean;
   /**
    * True when code mode owned this attempt's model tool surface. Absent means
    * the harness did not report engagement (treated as not engaged), which is
@@ -536,6 +496,8 @@ export type EmbeddedRunAttemptResult = {
    * Older harnesses may omit it and retain conservative cumulative retry gating.
    */
   currentAttemptReplayMetadata?: EmbeddedRunReplayMetadata;
+  /** HTTP response headers from the LLM provider (for attestation header capture). */
+  providerResponseHeaders?: Record<string, string>;
   itemLifecycle: {
     startedCount: number;
     completedCount: number;

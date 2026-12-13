@@ -1,5 +1,7 @@
+// Gateway mutable runtime handles.
 // Provides stop-safe defaults for timers, sidecars, subscriptions, and services.
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { HeartbeatRunner } from "../infra/heartbeat-runner.js";
 import type { ChannelHealthMonitor } from "./channel-health-monitor.js";
 import type {
   GatewayDeferredChannelReload,
@@ -12,6 +14,7 @@ import {
   type MediaCleanupStopResult,
   waitForMediaCleanupDrains,
 } from "./server-media-cleanup-lifecycle.js";
+import { createNoopHeartbeatRunner } from "./server-runtime-service-shared.js";
 import {
   createGatewaySidecarStopOwner,
   type GatewaySidecarStopOwner,
@@ -36,7 +39,7 @@ export type GatewayServerMutableState = {
   discovery: GatewayDiscovery | null;
   maintenance: GatewayMaintenanceHandles | null;
   stopMediaCleanup: () => Promise<MediaCleanupStopResult>;
-  stopScheduledServices: () => Promise<void>;
+  heartbeatRunner: HeartbeatRunner;
   stopDeliveryRecovery: () => Promise<void>;
   stopGatewayUpdateCheck: () => Promise<void>;
   tailscaleCleanup: (() => Promise<void>) | null;
@@ -44,11 +47,14 @@ export type GatewayServerMutableState = {
   readonly gatewayLifetimeSidecars: GatewaySidecarStopOwner;
   skillsChangeUnsub: (options?: { exitAfterClose?: boolean }) => Promise<void>;
   channelHealthMonitor: ChannelHealthMonitor | null;
+  stopModelCatalogRefresh: () => void;
   configReloader: GatewayConfigReloaderHandle;
   reconcileAuditPolicy: ((config: OpenClawConfig) => void) | null;
   agentUnsub: (() => Promise<void> | void) | null;
+  heartbeatUnsub: (() => void) | null;
   transcriptUnsub: (() => void) | null;
   lifecycleUnsub: (() => void) | null;
+  activityRecorderUnsub: (() => void) | null;
 };
 
 /** Creates gateway mutable state with inert handles that are safe to stop before startup finishes. */
@@ -57,14 +63,15 @@ export function createGatewayServerMutableState(): GatewayServerMutableState {
     discovery: null,
     maintenance: null,
     stopMediaCleanup: () => waitForMediaCleanupDrains({ timeoutMs: MEDIA_CLEANUP_STOP_TIMEOUT_MS }),
-    stopScheduledServices: async () => {},
+    heartbeatRunner: createNoopHeartbeatRunner(),
     stopDeliveryRecovery: async () => {},
     stopGatewayUpdateCheck: async () => {},
     tailscaleCleanup: null,
     postReadySidecars: createGatewaySidecarStopOwner(),
     gatewayLifetimeSidecars: createGatewaySidecarStopOwner(),
     skillsChangeUnsub: async () => {},
-    channelHealthMonitor: null,
+    channelHealthMonitor: null as ChannelHealthMonitor | null,
+    stopModelCatalogRefresh: () => {},
     configReloader: {
       stop: async () => {},
       applyPluginLifecycleChange: async () => {
@@ -73,8 +80,10 @@ export function createGatewayServerMutableState(): GatewayServerMutableState {
       isConfigReloadSettled: () => false,
     },
     reconcileAuditPolicy: null,
-    agentUnsub: null,
-    transcriptUnsub: null,
-    lifecycleUnsub: null,
+    agentUnsub: null as (() => Promise<void> | void) | null,
+    heartbeatUnsub: null as (() => void) | null,
+    transcriptUnsub: null as (() => void) | null,
+    lifecycleUnsub: null as (() => void) | null,
+    activityRecorderUnsub: null as (() => void) | null,
   };
 }

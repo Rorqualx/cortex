@@ -123,7 +123,25 @@ export default defineSingleProviderPluginEntry({
       return normalizedId === model.id ? undefined : { ...model, id: normalizedId };
     },
     normalizeModelId: ({ modelId }) => normalizeKimiCodingModelId(modelId),
-    resolveThinkingProfile,
+    // K3 models keep the shared policy profile (off/max + catalog-preserve).
+    // Other Kimi Code models (anthropic-messages) support graded
+    // extended-thinking budgets, not just on/off: low/medium/high map to
+    // 1024/4096/8192 budget_tokens via KIMI_ANTHROPIC_THINKING_BUDGETS in
+    // stream.ts. Surface those distinct tiers so callers get real depth
+    // control. minimal/xhigh/max collapse onto the same budgets, so they're
+    // intentionally not offered (would be indistinguishable).
+    resolveThinkingProfile: (ctx) =>
+      isKimiK3ModelId(ctx.modelId)
+        ? resolveThinkingProfile(ctx)
+        : {
+            levels: [
+              { id: "off", label: "off" },
+              { id: "low", label: "low" },
+              { id: "medium", label: "medium" },
+              { id: "high", label: "high" },
+            ],
+            defaultLevel: "off",
+          },
     wrapSimpleCompletionStreamFn: (ctx) =>
       isKimiK3ModelId(ctx.modelId) ? wrapKimiProviderStream(ctx) : ctx.streamFn,
     wrapStreamFn: wrapKimiProviderStream,

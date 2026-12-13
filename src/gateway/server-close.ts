@@ -70,6 +70,8 @@ export async function runGatewayClosePrelude(params: {
   stopDiagnostics?: () => void;
   skillsChangeUnsub?: () => void | Promise<void>;
   disposeNodeReapproval: () => void;
+  // Fork: live model-catalog discovery refresh (server-runtime-services.ts).
+  stopModelCatalogRefresh?: () => void;
   stopChannelHealthMonitor?: () => Promise<void>;
   stopReadinessEventLoopHealth?: () => void;
   closeMcpServer?: () => Promise<void>;
@@ -77,6 +79,7 @@ export async function runGatewayClosePrelude(params: {
   params.stopDiagnostics?.();
   await measureGatewayCloseStep("restart.close.skills-watcher", () => params.skillsChangeUnsub?.());
   params.disposeNodeReapproval();
+  params.stopModelCatalogRefresh?.();
   await measureGatewayCloseStep("restart.close.channel-health-monitor", () =>
     params.stopChannelHealthMonitor?.(),
   );
@@ -169,6 +172,8 @@ export type GatewayCloseParams = {
   agentUnsub: (() => Promise<void> | void) | null;
   transcriptUnsub: (() => void) | null;
   lifecycleUnsub: (() => void) | null;
+  // Fork activity feed: recorder subscription released on close.
+  activityRecorderUnsub: (() => void) | null;
   clients: Set<{
     connectionKind?: "gateway" | "worker";
     socket: { close: (code: number, reason: string) => void };
@@ -448,6 +453,9 @@ async function closeGatewayResources(
     }
     if (params.lifecycleUnsub) {
       await shutdownStep("lifecycle-unsub", () => params.lifecycleUnsub!());
+    }
+    if (params.activityRecorderUnsub) {
+      await shutdownStep("activity-recorder-unsub", () => params.activityRecorderUnsub!());
     }
     params.chatRunState.clear();
     let clientCloseFailures = 0;

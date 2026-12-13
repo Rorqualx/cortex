@@ -402,6 +402,9 @@ export async function generateVoiceResponse(params: VoiceResponseParams) {
 
         const result = await agentRuntime.runEmbeddedAgent({
           sessionId,
+          sessionFile: agentRuntime.session.resolveSessionFilePath(sessionId, sessionEntry, {
+            agentId,
+          }),
           sessionKey: resolvedSessionKey,
           sessionTarget: {
             agentId,

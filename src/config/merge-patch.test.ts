@@ -63,16 +63,34 @@ describe("applyMergePatch", () => {
   });
 });
 
-describe("createMergePatch", () => {
-  it("diffs id-keyed rows without dropping unchanged nulls", () => {
-    const base = {
-      models: [{ id: "m", name: "Old", contextTokens: 1, thinkingLevelMap: { off: null } }],
-    };
-    const target = { models: [{ id: "m", name: "New", thinkingLevelMap: { off: null } }] };
+// createMergePatch decides "did this value change" with a hand-rolled structural
+// walk (node:util's isDeepStrictEqual cannot be imported here — the Control UI
+// bundles this module and Vite externalizes node builtins). Pin the semantics
+// that swap depended on; a looser comparison silently drops real config edits.
+describe("createMergePatch value equality", () => {
+  it("omits unchanged nested arrays and objects", () => {
+    const base = { a: [1, 2, { b: "x" }], c: { d: [true, null] } };
+    const target = { a: [1, 2, { b: "x" }], c: { d: [true, null] } };
+    expect(createMergePatch(base, target)).toEqual({});
+  });
 
-    const patch = createMergePatch(base, target, { mergeObjectArraysById: true });
+  it("detects array order and length changes", () => {
+    expect(createMergePatch({ a: [1, 2] }, { a: [2, 1] })).toEqual({ a: [2, 1] });
+    expect(createMergePatch({ a: [1, 2] }, { a: [1, 2, 3] })).toEqual({ a: [1, 2, 3] });
+  });
 
-    expect(patch).toEqual({ models: [{ id: "m", name: "New", contextTokens: null }] });
-    expect(applyMergePatch(base, patch, { mergeObjectArraysById: true })).toEqual(target);
+  it("detects an added or removed key at equal key counts", () => {
+    expect(createMergePatch({ a: { x: 1, y: 2 } }, { a: { x: 1, z: 2 } })).toEqual({
+      a: { y: null, z: 2 },
+    });
+  });
+
+  it("treats NaN as unchanged and -0 as a change, matching isDeepStrictEqual", () => {
+    expect(createMergePatch({ a: Number.NaN }, { a: Number.NaN })).toEqual({});
+    expect(createMergePatch({ a: 0 }, { a: -0 })).toEqual({ a: -0 });
+  });
+
+  it("distinguishes null from a missing value", () => {
+    expect(createMergePatch({ a: null }, { a: undefined })).toEqual({ a: undefined });
   });
 });

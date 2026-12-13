@@ -1,29 +1,30 @@
+// TTS runtime tests cover speech synthesis behavior.
 import crypto from "node:crypto";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { OpenClawConfig, TtsConfig } from "openclaw/plugin-sdk/config-contracts";
-import { clearRuntimeConfigSnapshot } from "openclaw/plugin-sdk/runtime-config-snapshot";
+import { MAX_TIMER_TIMEOUT_MS as MAX_TIMER_TIMEOUT_MS_CORE } from "openclaw/plugin-sdk/number-runtime";
+import type { ReplyPayload } from "openclaw/plugin-sdk/reply-payload";
+import {
+  clearRuntimeConfigSnapshot as clearRuntimeConfigSnapshotCore,
+  setRuntimeConfigSnapshot as setRuntimeConfigSnapshotCore,
+} from "openclaw/plugin-sdk/runtime-config-snapshot";
 import type {
   SpeechListVoicesRequest,
   SpeechProviderPlugin,
   SpeechProviderPrepareSynthesisContext,
   SpeechSynthesisRequest,
+  SpeechTelephonySynthesisRequest,
 } from "openclaw/plugin-sdk/speech-core";
 import { expect, vi } from "vitest";
-import { createRequireRecord } from "../../test/helpers/record.js";
+import { CODE_HEAVY_SPOKEN_FALLBACK as CODE_HEAVY_SPOKEN_FALLBACK_CORE } from "./speech-text.js";
 import type { TtsAudioPersistence } from "./tts-synthesis.js";
 
 type MockSpeechSynthesisResult = Awaited<ReturnType<SpeechProviderPlugin["synthesize"]>>;
 
-const {
-  synthesizeMock,
-  prepareSynthesisMock,
-  listSpeechProvidersMock,
-  getSpeechProviderMock,
-  transcodeAudioBufferMock,
-} = vi.hoisted(() => ({
-  synthesizeMock: vi.fn(
+const synthesizeMock = vi.hoisted(() =>
+  vi.fn(
     async (request: SpeechSynthesisRequest): Promise<MockSpeechSynthesisResult> => ({
       audioBuffer: Buffer.from("voice"),
       fileExtension: ".ogg",
@@ -31,18 +32,41 @@ const {
       voiceCompatible: request.target === "voice-note",
     }),
   ),
-  prepareSynthesisMock: vi.fn(async (_ctx: SpeechProviderPrepareSynthesisContext) => undefined),
-  listSpeechProvidersMock: vi.fn<(cfg?: OpenClawConfig) => SpeechProviderPlugin[]>(),
-  getSpeechProviderMock:
-    vi.fn<(providerId: string, cfg?: OpenClawConfig) => SpeechProviderPlugin | null | undefined>(),
-  // Keep the real return union so individual cases can enable transcoding.
-  transcodeAudioBufferMock: vi.fn<
-    typeof import("../media/audio-transcode.js").transcodeAudioBuffer
-  >(async () => ({ ok: false, reason: "platform-unsupported" })),
-}));
+);
+const prepareSynthesisMock = vi.hoisted(() =>
+  vi.fn(async (_ctx: SpeechProviderPrepareSynthesisContext) => undefined),
+);
 
-vi.mock("../media/audio-transcode.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../media/audio-transcode.js")>()),
+const listSpeechProvidersMock = vi.hoisted(() =>
+  vi.fn<(cfg?: OpenClawConfig) => SpeechProviderPlugin[]>(),
+);
+const getSpeechProviderMock = vi.hoisted(() =>
+  vi.fn<(providerId: string, cfg?: OpenClawConfig) => SpeechProviderPlugin | null | undefined>(),
+);
+const transcodeAudioBufferMock = vi.hoisted(() =>
+  // Default off: most tests rely on the synthesized buffer reaching the
+  // channel unchanged. Tests that exercise the pre-transcode branch override
+  // per-call via `transcodeAudioBufferMock.mockResolvedValueOnce(...)`.
+  // Typed as the helper's full return shape so per-call overrides aren't
+  // narrowed to the default's literal.
+  vi.fn<
+    () => Promise<
+      | { ok: true; buffer: Buffer }
+      | {
+          ok: false;
+          reason:
+            | "platform-unsupported"
+            | "invalid-extension"
+            | "noop-same-container"
+            | "no-recipe"
+            | "transcoder-failed";
+          detail?: string;
+        }
+    >
+  >(async () => ({ ok: false, reason: "platform-unsupported" })),
+);
+
+vi.mock("../media/media-services.js", () => ({
   transcodeAudioBuffer: transcodeAudioBufferMock,
 }));
 
@@ -67,19 +91,38 @@ vi.mock("../channels/plugins/tts-capabilities.js", () => ({
   },
 }));
 
+vi.mock("./provider-registry.js", async () => {
+  const actual =
+    await vi.importActual<typeof import("./provider-registry.js")>("./provider-registry.js");
+  const mockProvider: SpeechProviderPlugin = {
+    id: "mock",
+    label: "Mock",
+    autoSelectOrder: 1,
+    isConfigured: () => true,
+    prepareSynthesis: prepareSynthesisMock,
+    synthesize: synthesizeMock,
+  };
+  listSpeechProvidersMock.mockImplementation(() => [mockProvider]);
+  getSpeechProviderMock.mockImplementation((providerId: string) =>
+    providerId === "mock" ? mockProvider : null,
+  );
+  return {
+    ...actual,
+    canonicalizeSpeechProviderId: (providerId: string | undefined) =>
+      providerId?.trim().toLowerCase() || undefined,
+    normalizeSpeechProviderId: (providerId: string | undefined) =>
+      providerId?.trim().toLowerCase() || undefined,
+    getSpeechProvider: getSpeechProviderMock,
+    listSpeechProviders: listSpeechProvidersMock,
+  };
+});
+
 vi.mock("../plugins/capability-provider-runtime.js", async () => {
   const actual = await vi.importActual<typeof import("../plugins/capability-provider-runtime.js")>(
     "../plugins/capability-provider-runtime.js",
   );
   return {
     ...actual,
-    resolvePluginCapabilityProvider: ({
-      providerId,
-      cfg,
-    }: Parameters<typeof actual.resolvePluginCapabilityProvider>[0]) =>
-      getSpeechProviderMock(providerId, cfg) ?? undefined,
-    resolvePluginCapabilityProviders: ({ cfg }: { cfg?: OpenClawConfig }) =>
-      listSpeechProvidersMock(cfg),
     preparePluginCapabilityProviderResolution: ({ cfg }: { cfg?: OpenClawConfig }) => ({
       load: undefined,
       resolve: () => listSpeechProvidersMock(cfg),
@@ -87,39 +130,57 @@ vi.mock("../plugins/capability-provider-runtime.js", async () => {
     preparePluginCapabilityProviderLookup: ({
       providerId,
       cfg,
-    }: Parameters<typeof actual.preparePluginCapabilityProviderLookup>[0]) => ({
+    }: {
+      providerId: string;
+      cfg?: OpenClawConfig;
+    }) => ({
       load: undefined,
       resolve: () => getSpeechProviderMock(providerId, cfg) ?? undefined,
     }),
   };
 });
 
-installSpeechProviders([createMockSpeechProvider("mock", { label: "Mock" })]);
+vi.mock("./tts-core.js", async () => {
+  const actual = await vi.importActual<typeof import("./tts-core.js")>("./tts-core.js");
+  return { ...actual, scheduleCleanup: vi.fn() };
+});
 
-const {
+export const {
+  testApi,
   buildTtsSystemPromptHint,
-
+  getTtsPersona,
+  getTtsProviderAsync,
+  isTtsProviderConfiguredAsync,
   listSpeechVoices,
+  prepareTtsRequest,
   resolveTtsConfig,
+  resolveTtsPrefsPath,
   setTtsMachinePrefsPathResolver,
-
+  setSummarizationEnabled,
+  setTtsMaxLength,
   synthesizeSpeech,
+  textToSpeechStream,
+  textToSpeechTelephony,
 } = await import("./runtime-api.js");
-export {
-  buildTtsSystemPromptHint,
-  listSpeechVoices,
-  resolveTtsConfig,
-  setTtsMachinePrefsPathResolver,
-  synthesizeSpeech,
-};
-export const { prepareTtsRequest } = await import("./tts-request.js");
 export const { maybeApplyTtsToPayloadCore } = await import("./tts-payload.js");
-export const { synthesizeTalkSpeech, textToSpeechCore } = await import("./tts-synthesis.js");
+export const { textToSpeechCore } = await import("./tts-synthesis.js");
 
-export {
-  clearRuntimeConfigSnapshot,
-  setRuntimeConfigSnapshot,
-} from "openclaw/plugin-sdk/runtime-config-snapshot";
+export const CODE_HEAVY_SPOKEN_FALLBACK = CODE_HEAVY_SPOKEN_FALLBACK_CORE;
+export const MAX_TIMER_TIMEOUT_MS = MAX_TIMER_TIMEOUT_MS_CORE;
+export function clearRuntimeConfigSnapshot(): void {
+  clearRuntimeConfigSnapshotCore();
+}
+export const setRuntimeConfigSnapshot = (
+  ...args: Parameters<typeof setRuntimeConfigSnapshotCore>
+) => setRuntimeConfigSnapshotCore(...args);
+
+export const nativeVoiceNoteChannels = [
+  "discord",
+  "feishu",
+  "matrix",
+  "telegram",
+  "whatsapp",
+] as const;
 
 export function createMockSpeechProvider(
   id = "mock",
@@ -141,16 +202,6 @@ export function installSpeechProviders(providers: SpeechProviderPlugin[]): void 
   getSpeechProviderMock.mockImplementation(
     (providerId: string) => providers.find((provider) => provider.id === providerId) ?? null,
   );
-}
-
-export function resetTtsRuntime(): void {
-  setTtsMachinePrefsPathResolver();
-  clearRuntimeConfigSnapshot();
-  delete (Object.prototype as Record<string, unknown>).polluted;
-  synthesizeMock.mockClear();
-  prepareSynthesisMock.mockClear();
-  transcodeAudioBufferMock.mockClear();
-  installSpeechProviders([createMockSpeechProvider()]);
 }
 
 // macOS os.tmpdir() is a /var -> /private/var symlink and fs-safe rejects
@@ -176,37 +227,44 @@ export function maybeApplyTtsToPayload(params: Parameters<typeof maybeApplyTtsTo
   return maybeApplyTtsToPayloadCore(params, persistTestTtsAudio);
 }
 
-async function withTtsPayload(
-  params: Parameters<typeof maybeApplyTtsToPayload>[0],
-  check: (result: Awaited<ReturnType<typeof maybeApplyTtsToPayload>>) => void | Promise<void>,
-) {
-  const result = await maybeApplyTtsToPayload(params);
-  try {
-    await check(result);
-  } finally {
-    if (result.mediaUrl) {
-      rmSync(path.dirname(result.mediaUrl), { recursive: true, force: true });
-    }
-  }
-}
-
 export function prefsPathFor(prefsName: string): string {
   return path.join(PREFS_TMP_DIR, `${prefsName}.json`);
 }
 
-export function createTtsConfig(prefsName: string, overrides: TtsConfig = {}): OpenClawConfig {
+export function createTtsConfig(prefsName: string): OpenClawConfig {
   setTtsMachinePrefsPathResolver(() => prefsPathFor(prefsName));
-  return { tts: { enabled: true, provider: "mock", ...overrides } };
+  return {
+    tts: {
+      enabled: true,
+      provider: "mock",
+    },
+  };
 }
 
-export const requireRecord = createRequireRecord("record", "expected-label-record");
+export function requireRecord(value: unknown, label: string): Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`expected ${label} to be a record`);
+  }
+  return value as Record<string, unknown>;
+}
 
-export function requireFirstSynthesisRequest(label: string): SpeechSynthesisRequest {
-  const call = synthesizeMock.mock.calls[0];
+export function requireFirstCallParam(calls: ReadonlyArray<readonly unknown[]>, label: string) {
+  const call = calls[0];
   if (!call) {
     throw new Error(`expected ${label} call`);
   }
   return call[0];
+}
+
+export function requireFirstSynthesisRequest(label: string): Record<string, unknown> {
+  return requireRecord(requireFirstCallParam(synthesizeMock.mock.calls, label), label);
+}
+
+export function requireAttempt(attempts: unknown[] | undefined, index: number) {
+  if (!attempts) {
+    throw new Error("expected synthesis attempts");
+  }
+  return requireRecord(attempts[index], `synthesis attempt ${index}`);
 }
 
 export async function expectTtsPayloadResult(params: {
@@ -222,25 +280,44 @@ export async function expectTtsPayloadResult(params: {
   if (params.providerResult) {
     synthesizeMock.mockResolvedValueOnce(params.providerResult);
   }
-  await withTtsPayload(
-    {
+  const cfg = createTtsConfig(params.prefsName);
+  let mediaDir: string | undefined;
+  try {
+    const result = await maybeApplyTtsToPayload({
       payload: { text: params.text },
-      cfg: createTtsConfig(params.prefsName),
+      cfg,
       channel: params.channel,
       kind: params.kind ?? "final",
-    },
-    (result) => {
-      expect(synthesizeMock.mock.lastCall?.[0]?.target).toBe(params.target);
-      expect(result.audioAsVoice).toBe(params.audioAsVoice);
-      expect(result.mediaUrl).toMatch(
-        new RegExp(`voice---[a-f0-9-]+\\.${params.mediaExtension ?? "ogg"}$`),
-      );
-      expect(result.spokenText).toBe(params.text);
-      expect(result.ttsSupplement).toEqual({ spokenText: params.text });
-      expect((result as { trustedLocalMedia?: boolean }).trustedLocalMedia).toBe(true);
-    },
-  );
+    });
+
+    expect(synthesizeMock).toHaveBeenCalled();
+    const request = requireRecord(
+      synthesizeMock.mock.calls.at(-1)?.[0],
+      "latest synthesis request",
+    );
+    expect(request.target).toBe(params.target);
+    expect(result.audioAsVoice).toBe(params.audioAsVoice);
+    expect(result.mediaUrl).toMatch(
+      new RegExp(`voice---[a-f0-9-]+\\.${params.mediaExtension ?? "ogg"}$`),
+    );
+    expect(result.spokenText).toBe(params.text);
+    expect(result.ttsSupplement).toEqual({ spokenText: params.text });
+    expect((result as { trustedLocalMedia?: boolean }).trustedLocalMedia).toBe(true);
+
+    mediaDir = result.mediaUrl ? path.dirname(result.mediaUrl) : undefined;
+  } finally {
+    if (mediaDir) {
+      rmSync(mediaDir, { recursive: true, force: true });
+    }
+  }
 }
 
 export { prepareSynthesisMock, synthesizeMock, transcodeAudioBufferMock };
-export type { OpenClawConfig, SpeechListVoicesRequest, SpeechSynthesisRequest, TtsConfig };
+export type {
+  OpenClawConfig,
+  ReplyPayload,
+  SpeechListVoicesRequest,
+  SpeechSynthesisRequest,
+  SpeechTelephonySynthesisRequest,
+  TtsConfig,
+};

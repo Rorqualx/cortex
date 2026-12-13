@@ -1,14 +1,20 @@
+// Defines plugin approval request/resolution payloads and actions.
 import { truncateCodePoints } from "@openclaw/normalization-core/code-points";
+import type {
+  PluginApprovalActionView as WirePluginApprovalActionView,
+  PluginApprovalRequestedEvent as WirePluginApprovalRequestedEvent,
+  PluginApprovalResolvedEvent as WirePluginApprovalResolvedEvent,
+} from "../../packages/gateway-protocol/src/index.js";
 import { summarizeApprovalScope, type ApprovalScope } from "./approval-scope.js";
 import { EXEC_APPROVAL_DECISIONS, type ExecApprovalDecision } from "./exec-approvals-core.js";
 
-type PluginApprovalActionView = {
-  kind?: "command" | "decision";
-  label: string;
-  command: string;
-  decision?: ExecApprovalDecision;
-  style?: "primary" | "secondary" | "success" | "danger";
-};
+// Plugin approval types and renderers mirror exec approval decisions while
+// keeping plugin-facing request text and action metadata separate.
+// Plugin approval payloads are wire contracts owned by
+// packages/gateway-protocol (PluginApprovalRequestedEventSchema and friends);
+// builders and emit sites typecheck against the schema-derived shapes.
+/** Button/action metadata shown with a plugin approval request. */
+export type PluginApprovalActionView = WirePluginApprovalActionView;
 
 /** Gateway-minted placement identity; plugin and RPC callers never supply this authority. */
 type PluginApprovalPlacementGrantBinding = {
@@ -60,22 +66,12 @@ export type PluginApprovalRequestPayload = {
 };
 
 /** Timed plugin approval request persisted while awaiting a decision. */
-export type PluginApprovalRequest = {
-  /** Descriptive wire metadata; readers derive it from the payload when absent. */
-  approvalKind?: "plugin";
-  id: string;
-  request: PluginApprovalRequestPayload;
-  createdAtMs: number;
-  expiresAtMs: number;
-};
+// Wire alias carries id/request/createdAtMs/expiresAtMs; approvalKind is upstream
+// diagnostic metadata readers derive from the payload when absent.
+export type PluginApprovalRequest = WirePluginApprovalRequestedEvent & { approvalKind?: "plugin" };
 
-export type PluginApprovalResolved = {
-  id: string;
-  decision: ExecApprovalDecision;
-  resolvedBy?: string | null;
-  ts: number;
-  request?: PluginApprovalRequestPayload;
-};
+/** Resolved plugin approval decision plus optional request snapshot. */
+export type PluginApprovalResolved = WirePluginApprovalResolvedEvent;
 
 export const DEFAULT_PLUGIN_APPROVAL_TIMEOUT_MS = 120_000;
 export const MAX_PLUGIN_APPROVAL_TIMEOUT_MS = 600_000;

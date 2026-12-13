@@ -2,29 +2,40 @@
 export const agentChip = {
   menuLabel: "Agent menu",
   agents: "Agents",
-  showAll: "Show all",
-  createAgent: "New agent",
-  newAgent: "New agent",
-  creatingAgent: "Creating new agent",
-  namedSettings: "{name} settings",
-  namedShare: "Share {name}",
-  shareTemplatePrompt: "Create a shareable template of yourself",
-  newConversation: "New session",
-  workspaceMenuLabel: "Workspace menu",
+  openChat: "Chat with {name}",
+  offlineOpenSettings: "Offline — open Settings",
   switchAgent: "Switch agent",
+  working: "Working…",
+  ready: "Ready to chat",
+  whatCanAgentDo: "What can {name} do?",
   help: "Help",
-  getHelp: "Get support",
+  getHelp: "Get help",
   getApps: "Get the apps",
   discord: "Discord community",
   viewChangelog: "View changelog",
+  agentSettings: "Agent settings",
+  filterAgents: "Find agent…",
+  noAgentMatches: "No matching agents",
 };
 
 export const agentScope = {
-  label: "Agent",
+  label: "Agent scope",
   allAgents: "All agents",
 };
 
 export const pinning = {
   pinToSwitcher: "Pin to switcher",
   unpinFromSwitcher: "Unpin from switcher",
+};
+
+export const identity = {
+  title: "Identity",
+  subtitle: "Name, emoji, and avatar shown in chats and the sidebar.",
+  name: "Display name",
+  namePlaceholder: "Agent name",
+  emoji: "Emoji",
+  chooseImage: "Choose image…",
+  replaceImage: "Replace image…",
+  imageUnusable: "That image can't be used. Pick an image file up to 2 MB.",
+  fileHint: "Saving mirrors identity fields to IDENTITY.md; configured values take precedence.",
 };

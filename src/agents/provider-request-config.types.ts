@@ -47,4 +47,6 @@ export type ProviderRequestTransportOverrides = {
 
 export type ModelProviderRequestTransportOverrides = ProviderRequestTransportOverrides & {
   allowPrivateNetwork?: boolean;
+  // Caps simultaneous in-flight requests to this provider (see provider-concurrency-gate).
+  maxConcurrentRequests?: number;
 };

@@ -4,12 +4,349 @@ CLAUDE.md -text
 apps/ios/ThirdParty/ESPProvision/ESPProvision/** -whitespace
 apps/ios/Resources/Licenses/SwiftProtobuf.txt -whitespace
 ui/src/i18n/.i18n/* linguist-generated
-apps/.i18n/** linguist-generated
-apps/android/app/src/main/res/values-*/strings.xml linguist-generated
-apps/android/app/src/main/res/values-*/assistant.xml linguist-generated
-apps/android/app/src/thirdParty/res/values-*/accessibility_strings.xml linguist-generated
-apps/android/wear/src/main/res/values-*/strings.xml linguist-generated
-apps/android/app/src/main/java/ai/openclaw/app/i18n/NativeStringResources.kt linguist-generated
-apps/ios/Resources/Localizable.xcstrings linguist-generated
-apps/macos/Sources/OpenClaw/Resources/Localizable.xcstrings linguist-generated
-apps/ios/**/*.lproj/InfoPlist.strings linguist-generated
+ui/src/i18n/locales/*.ts linguist-generated
+ui/src/i18n/locales/en.ts -linguist-generated
+
+# --- fork: memory subsystem protection ---
+# Truly fork-exclusive code — never accept upstream changes here.
+extensions/memory-l3/**                                              merge=ours
+memory/.l3/**                                                        merge=ours
+
+# --- fork: canonical-file feature protection ---
+# Edits to upstream-owned files that encode intentional fork behavior.
+#
+# `merge=ours` keeps OUR WHOLE FILE, not our delta. Once both sides have touched
+# a file the driver runs and upstream's entire delta is discarded — including
+# hunks that do not overlap the fork's. Measured on 2026-07-27:
+# channel-catalog-registry.ts has a 27-line fork delta and lost all 165 upstream
+# lines. Only a file the fork has NEVER edited merges normally, and then the
+# attribute is doing nothing. So protecting a file is a standing decision to
+# hand-carry upstream's work into it, not a way to "keep ours where we differ".
+# scripts/cron-upstream-merge.sh reports the loss each merge and fails preflight
+# when a protected file's upstream EXPORT surface changed, since that is the
+# subset that breaks other modules invisibly.
+
+# Feature A: default OpenAI transport=sse for GPT-5 API-key models
+# (WebSocket path under investigation; explicit opt-in required).
+docs/concepts/model-providers.md                                     merge=ours
+src/agents/embedded-agent-runner/extra-params.ts                     merge=ours
+src/agents/embedded-agent-runner-extraparams-resolve.test.ts         merge=ours
+src/agents/embedded-agent-runner-extraparams.test.ts                 merge=ours
+src/agents/embedded-agent-runner/extra-params.provider-runtime.test.ts merge=ours
+
+# Feature B: packageVersion plumbing on bundled-plugin types.
+src/plugins/channel-catalog-registry.ts                              merge=ours
+
+# Feature C: LLM thinking stream to Control UI.
+# Real-time thinking display in chat (deltaThinking field in gateway protocol).
+packages/gateway-protocol/src/schema/logs-chat.ts                    merge=ours
+ui/src/ui/chat/run-lifecycle.ts                                       merge=ours
+ui/src/ui/app.ts                                                      merge=ours
+ui/src/ui/app-render.ts                                               merge=ours
+ui/src/ui/types/chat-types.ts                                         merge=ours
+ui/src/ui/chat/build-chat-items.ts                                    merge=ours
+ui/src/ui/views/chat.ts                                               merge=ours
+ui/src/ui/chat/grouped-render.ts                                      merge=ours
+ui/src/styles/chat/grouped.css                                        merge=ours
+ui/src/ui/controllers/chat.ts                                         merge=ours
+ui/src/ui/app-view-state.ts                                         merge=ours
+
+# --- fork: hallucination reduction prompts ---
+# Protect prompt engineering work from upstream overwrites
+extensions/memory-core/src/prompt-section.ts                             merge=ours
+
+# --- fork: skill-forge extension ---
+# Autonomous self-improvement pipeline (4,672 lines across 32 files)
+src/skill-forge/**                                                       merge=ours
+
+# --- fork: doom loop guard ---
+# Agent doom loop detection and guard system
+src/agents/doom-loop-guard.ts                                           merge=ours
+src/agents/tool-loop-detection-config.ts                                merge=ours
+src/config/types.tools.ts                                               merge=ours
+
+# Protect AI prompt and template files from being marked as generated
+docs/reference/templates/*.md linguist-generated=false
+src/agents/templates/*.md linguist-generated=false
+/CLAUDE.md linguist-generated=false
+/AGENTS.md linguist-generated=false
+**/*.prompt.md linguist-generated=false
+**/*.agent.md linguist-generated=false
+
+# --- fork: stale-dist restart guard ---
+# Gateway self-restart when dist/ rotates under a live process (upstream
+# openclaw/openclaw#92241 asks for this; drop these entries if upstream lands it).
+# Guard module + tests are fork-exclusive; the other files carry thin wiring
+# (arm call in startGatewayServer, noteStaleDistCandidateError in dispatch
+# catches) plus a FAQ entry.
+src/infra/stale-dist-restart.ts                                         merge=ours
+src/infra/stale-dist-restart.test.ts                                    merge=ours
+docs/help/faq.md                                                        merge=ours
+
+# --- fork: merge guard system ---
+# Baseline snapshot and merge guard scripts (fork-exclusive tooling)
+fork-config-baseline.json                                               merge=ours
+scripts/fork-config-snapshot.mjs                                       merge=ours
+scripts/fork-merge-guard.mjs                                            merge=ours
+scripts/fork-merge-verify.mjs                                           merge=ours
+scripts/remote-proof.sh                                                 merge=ours
+AUTO_CHERRY_LEDGER.md                                                   merge=ours
+FORK-MERGE-GUIDE.md                                                     merge=ours
+
+# --- fork: full fork-surface protection sweep (2026-06-11) ---
+# Generated from `git diff --name-status upstream/main...HEAD` and reconciled
+# with existing entries. Three groups below. Intentionally NOT protected:
+#   package.json / pnpm-lock.yaml        (dependency surface; baseline-snapshot layer owns it)
+#   ui/src/i18n/**                       (generated translations; resolve merges by regeneration)
+#   src/state/openclaw-state-* (.sql/generated)  (DB schema must merge both sides / migrations)
+#   build artifacts (.bundle.hash, extensions/diffs/assets/**)
+# Re-run the sweep after adding fork features; regenerate fork-config-baseline.json after edits.
+
+# Fork-exclusive subsystems (absent upstream).
+extensions/agentmcp/**                                                  merge=ours
+src/attestation/**                                                      merge=ours
+src/compression/**                                                      merge=ours
+src/exec-policy/**                                                      merge=ours
+src/sandbox/**                                                          merge=ours
+src/session-awareness/**                                                merge=ours
+src/workboard/**                                                        merge=ours
+src/agents/property-tests/**                                            merge=ours
+src/cli/skill-forge-cli/**                                              merge=ours
+
+# Fork-exclusive files added inside upstream-owned directories.
+FORK.md                                                                 merge=ours
+dev-restart.sh                                                          merge=ours
+docs/reference/execution-visualization.md                               merge=ours
+docs/reference/memory-search.md                                         merge=ours
+docs/workboard-core-integration.md                                      merge=ours
+docs/workboard-phase2-plan.md                                           merge=ours
+scripts/daemon-restart.py                                               merge=ours
+scripts/forge-bulk-capture.js                                           merge=ours
+scripts/prod-restart.sh                                                 merge=ours
+scripts/skill-forge-cli.ts                                              merge=ours
+src/agents/acp-fast-spawn.perf.test.ts                                  merge=ours
+src/agents/acp-fast-spawn.test.ts                                       merge=ours
+src/agents/auth-profiles.ensureauthprofilestore.test.ts                 merge=ours
+src/agents/auth-profiles.store-cache.test.ts                            merge=ours
+src/agents/auth-profiles/store-cache.ts                                 merge=ours
+src/agents/collaboration-modes.test.ts                                  merge=ours
+src/agents/collaboration-modes.ts                                       merge=ours
+src/agents/compaction-cache-aware.test.ts                               merge=ours
+src/agents/event-ledger-helper.ts                                       merge=ours
+src/agents/event-ledger.file.ts                                         merge=ours
+src/agents/event-ledger.ts                                              merge=ours
+src/agents/sessions/tools/session-awareness-tool.ts                     merge=ours
+src/agents/skill-forge-prompt.ts                                        merge=ours
+src/agents/subagent-isolated-transcripts.test.ts                        merge=ours
+src/agents/subagent-isolated-transcripts.ts                             merge=ours
+src/agents/subagent-isolation.integration.test.ts                       merge=ours
+src/agents/test-helpers/property-generators.ts                          merge=ours
+src/agents/tool-policy-deny-first.test.ts                               merge=ours
+src/agents/tools/memory-search.test.ts                                  merge=ours
+src/agents/tools/memory-search.ts                                       merge=ours
+src/agents/tools/skill-forge-tool.ts                                    merge=ours
+src/agents/turn-file-snapshots.test.ts                                  merge=ours
+src/agents/turn-file-snapshots.ts                                       merge=ours
+src/cli/program/register.workboard.ts                                   merge=ours
+src/cli/skill-forge-cli.ts                                              merge=ours
+src/config/project-config.test.ts                                       merge=ours
+src/config/project-config.ts                                            merge=ours
+src/gateway/auto-title-generator.ts                                     merge=ours
+src/gateway/server-methods/chat-branch.test.ts                          merge=ours
+src/gateway/server-methods/chat-branch.ts                               merge=ours
+src/infra/agent-execution-events.ts                                     merge=ours
+src/integration/codex-features.ts                                       merge=ours
+src/plugins/channel-npm-spec.test.ts                                    merge=ours
+src/plugins/channel-npm-spec.ts                                         merge=ours
+src/transcripts/summary-embeddings.test.ts                              merge=ours
+src/transcripts/summary.test.ts                                         merge=ours
+test-chunking.mjs                                                       merge=ours
+ui/src/styles/pixel-office.css                                          merge=ours
+ui/src/styles/skill-forge.css                                           merge=ours
+ui/src/ui/avatar-lightbox.ts                                            merge=ours
+ui/src/ui/chat/chat-tab-bar.ts                                          merge=ours
+ui/src/ui/chat/session-controls.sidebar-model.test.ts                   merge=ours
+ui/src/ui/controllers/skill-forge.ts                                    merge=ours
+ui/src/ui/views/conversations.ts                                        merge=ours
+ui/src/ui/views/pixel-office.ts                                         merge=ours
+ui/src/ui/views/skill-forge.ts                                          merge=ours
+
+# Upstream-owned files carrying fork edits (keep OUR side on merge conflict;
+# non-conflicting upstream changes still auto-merge — verify post-merge).
+.gitattributes                                                          merge=ours
+.gitignore                                                              merge=ours
+.pre-commit-config.yaml                                                 merge=ours
+README.md                                                               merge=ours
+docs/plugins/hooks.md                                                   merge=ours
+extensions/diffs/src/viewer-client.test.ts                              merge=ours
+extensions/ollama/src/embedding-provider.ts                             merge=ours
+extensions/whatsapp/src/connection-controller.test.ts                   merge=ours
+packages/gateway-protocol/src/schema/agents-models-skills.ts            merge=ours
+scripts/tsdown-build.mjs                                                merge=ours
+src/agents/agent-tools.before-tool-call.ts                              merge=ours
+src/agents/apply-patch.ts                                               merge=ours
+src/agents/bash-tools.exec-runtime.ts                                   merge=ours
+src/agents/embedded-agent-runner/compact.types.ts                       merge=ours
+src/agents/embedded-agent-runner/run.ts                                 merge=ours
+src/agents/embedded-agent-runner/run/attempt-tool-construction-plan.ts  merge=ours
+src/agents/embedded-agent-runner/run/incomplete-turn.ts                 merge=ours
+src/agents/embedded-agent-runner/run/types.ts                           merge=ours
+src/agents/embedded-agent-runner/stream-resolution.ts                   merge=ours
+src/agents/embedded-agent-subscribe.tools.ts                            merge=ours
+src/agents/openclaw-tools.ts                                            merge=ours
+src/agents/sandbox/config.test.ts                                       merge=ours
+src/agents/sandbox/config.ts                                            merge=ours
+src/agents/sandbox/types.ts                                             merge=ours
+src/agents/sessions/tools/bash.ts                                       merge=ours
+src/agents/sessions/tools/edit.ts                                       merge=ours
+src/agents/sessions/tools/file-mutation-queue.ts                        merge=ours
+src/agents/sessions/tools/write.ts                                      merge=ours
+src/agents/subagent-registry-run-manager.ts                             merge=ours
+src/agents/subagent-registry.ts                                         merge=ours
+src/agents/subagent-registry.types.ts                                   merge=ours
+src/agents/system-prompt.ts                                             merge=ours
+src/agents/test-helpers/fast-openclaw-tools.ts                          merge=ours
+src/agents/tool-catalog.ts                                              merge=ours
+src/agents/tool-display-config.ts                                       merge=ours
+src/agents/tools/sessions-helpers.ts                                    merge=ours
+src/agents/tools/sessions-list-tool.ts                                  merge=ours
+src/agents/transcript-policy.test.ts                                    merge=ours
+src/agents/transcript-policy.ts                                         merge=ours
+src/auto-reply/reply/agent-runner-execution.ts                          merge=ours
+src/cli/plugins-location-bridges.ts                                     merge=ours
+src/cli/program/command-registry-core.ts                                merge=ours
+src/cli/program/core-command-descriptors.ts                             merge=ours
+src/config/sessions/types.ts                                            merge=ours
+src/config/types.agents-shared.ts                                       merge=ours
+src/config/types.hooks.ts                                               merge=ours
+src/config/types.openclaw.ts                                            merge=ours
+src/config/types.sandbox.ts                                             merge=ours
+src/config/types.skills.ts                                              merge=ours
+src/cron/isolated-agent.model-preflight.test.ts                         merge=ours
+src/cron/isolated-agent/run-fallback-policy.test.ts                     merge=ours
+src/docker-setup.e2e.test.ts                                            merge=ours
+src/gateway/control-ui-shared.ts                                        merge=ours
+src/gateway/hooks-mapping.test.ts                                       merge=ours
+src/gateway/hooks-mapping.ts                                            merge=ours
+src/gateway/methods/core-descriptors.ts                                 merge=ours
+src/gateway/server-aux-handlers.ts                                      merge=ours
+src/gateway/server-methods.ts                                           merge=ours
+src/gateway/server-methods/agents.ts                                    merge=ours
+src/gateway/server-methods/session-change-event.ts                      merge=ours
+src/gateway/server-methods/skills.ts                                    merge=ours
+src/gateway/session-utils.types.ts                                      merge=ours
+src/infra/tsdown-config.test.ts                                         merge=ours
+src/infra/update-managed-service-handoff.ts                             merge=ours
+src/infra/update-startup.ts                                             merge=ours
+src/mcp/channel-shared.ts                                               merge=ours
+src/plugin-sdk/agent-harness-runtime.ts                                 merge=ours
+src/plugins/externalized-bundled-plugins.ts                             merge=ours
+src/plugins/session-entry-slot-keys.ts                                  merge=ours
+src/shared/session-types.ts                                             merge=ours
+src/skills/loading/source.ts                                            merge=ours
+src/skills/loading/workspace-load.test.ts                               merge=ours
+src/skills/loading/workspace.ts                                         merge=ours
+src/transcripts/summary.ts                                              merge=ours
+ui/src/styles.css                                                       merge=ours
+ui/src/styles/chat/layout.css                                           merge=ours
+ui/src/styles/chat/sidebar.css                                          merge=ours
+ui/src/styles/chat/tool-cards.css                                       merge=ours
+ui/src/styles/components.css                                            merge=ours
+ui/src/styles/config-quick.css                                          merge=ours
+ui/src/styles/layout.css                                                merge=ours
+ui/src/styles/workboard.css                                             merge=ours
+ui/src/ui/app-chat.test.ts                                              merge=ours
+ui/src/ui/app-chat.ts                                                   merge=ours
+ui/src/ui/app-gateway.sessions.node.test.ts                             merge=ours
+ui/src/ui/app-gateway.ts                                                merge=ours
+ui/src/ui/app-render.helpers.node.test.ts                               merge=ours
+ui/src/ui/app-render.helpers.ts                                         merge=ours
+ui/src/ui/app-scroll.test.ts                                            merge=ours
+ui/src/ui/app-scroll.ts                                                 merge=ours
+ui/src/ui/app-settings.ts                                               merge=ours
+ui/src/ui/chat-model-ref.test.ts                                        merge=ours
+ui/src/ui/chat-model-ref.ts                                             merge=ours
+ui/src/ui/chat/build-chat-items.test.ts                                 merge=ours
+ui/src/ui/chat/chat-avatar.ts                                           merge=ours
+ui/src/ui/chat/composer-persistence.test.ts                             merge=ours
+ui/src/ui/chat/composer-persistence.ts                                  merge=ours
+ui/src/ui/chat/context-notice.ts                                        merge=ours
+ui/src/ui/chat/history-limits.ts                                        merge=ours
+ui/src/ui/chat/realtime-talk-webrtc.ts                                  merge=ours
+ui/src/ui/chat/run-controls.test.ts                                     merge=ours
+ui/src/ui/chat/session-controls.ts                                      merge=ours
+ui/src/ui/chat/tool-cards.test.ts                                       merge=ours
+ui/src/ui/controllers/chat.test.ts                                      merge=ours
+ui/src/ui/controllers/sessions.test.ts                                  merge=ours
+ui/src/ui/controllers/sessions.ts                                       merge=ours
+ui/src/ui/controllers/workboard.ts                                      merge=ours
+ui/src/ui/icons.ts                                                      merge=ours
+ui/src/ui/markdown.ts                                                   merge=ours
+ui/src/ui/navigation.browser.test.ts                                    merge=ours
+ui/src/ui/navigation.test.ts                                            merge=ours
+ui/src/ui/navigation.ts                                                 merge=ours
+ui/src/ui/sidebar-content.ts                                            merge=ours
+ui/src/ui/storage.ts                                                    merge=ours
+ui/src/ui/types.ts                                                      merge=ours
+ui/src/ui/ui-types.ts                                                   merge=ours
+ui/src/ui/views/agents-panels-overview.ts                               merge=ours
+ui/src/ui/views/agents.ts                                               merge=ours
+ui/src/ui/views/config-quick.ts                                         merge=ours
+ui/src/ui/views/markdown-sidebar.ts                                     merge=ours
+ui/src/ui/views/skill-workshop.ts                                       merge=ours
+ui/src/ui/views/workboard.ts                                            merge=ours
+ui/vite.config.ts                                                       merge=ours
+
+# --- attestation: never commit signing keys ---
+.attestation-key                  export-ignore
+attestation-key                   export-ignore
+.attestation-key*                 export-ignore
+attestation-key*                  export-ignore
+
+# --- fork: chat UI badge/timer + merge-skew repairs (2026-06-11) ---
+# Live usage badge + stale-dist guard wiring (src) and upstream-port repairs
+# for the 06-04 merge test/source skew. The two scripts/ entries carry the
+# entry-dts cache poisoning fix (upstream-able; revisit on upstream fix).
+scripts/build-all.mjs merge=ours
+scripts/write-plugin-sdk-entry-dts.ts merge=ours
+src/agents/embedded-agent-subscribe.ts merge=ours
+ui/src/ui/app-gateway.node.test.ts merge=ours
+ui/src/ui/app-tool-stream.node.test.ts merge=ours
+ui/src/ui/app-tool-stream.ts merge=ours
+ui/src/ui/chat/grouped-render.test.ts merge=ours
+ui/src/ui/controllers/workboard.test.ts merge=ours
+
+# --- fork: test-surface protection (missed by 2026-06-11 sweep, restored in resync) ---
+extensions/openshell/src/openshell-core.test.ts                          merge=ours
+src/agents/agent-tools.before-tool-call.integration.e2e.test.ts          merge=ours
+src/agents/cli-runner.reliability.test.ts                                merge=ours
+src/agents/embedded-agent-runner/run/compaction-retry-aggregate-timeout.test.ts merge=ours
+src/agents/sandbox/browser.create.test.ts                                merge=ours
+src/agents/sandbox/ssh-backend.test.ts                                   merge=ours
+packages/agent-core/src/agent-loop.test.ts                              merge=ours
+
+# --- relocation remaps (protection follows upstream renames; see scripts/relocation-map.mjs) ---
+# The ui/src/{api,app,components,lib,pages}/** entries below name upstream's
+# post-rearchitecture paths, which do not exist in this fork. They are inert while
+# apply_fork_ui_ownership (scripts/cron-upstream-merge.sh) resolves ui/ by policy —
+# it takes main's tree wholesale, so no ui/ merge driver ever runs. They matter
+# again only if the fork adopts upstream's UI architecture and that policy is
+# dropped; keep them in sync with relocation-map.mjs until then.
+packages/ai/src/providers/google-shared.ts merge=ours
+packages/ai/src/providers/mistral.test.ts merge=ours
+packages/ai/src/providers/mistral.ts merge=ours
+
+# --- fork test surfaces whose impl is merge=ours; keep test in sync on merge ---
+packages/gateway-protocol/src/schema/agents-models-skills.test.ts merge=ours
+src/agents/doom-loop-guard.test.ts merge=ours
+src/agents/embedded-agent-runner/run/attempt-tool-construction-plan.test.ts merge=ours
+src/agents/system-prompt.test.ts merge=ours
+src/agents/tool-catalog.test.ts merge=ours
+ui/src/ui/avatar-lightbox.test.ts merge=ours
+ui/src/ui/chat/run-lifecycle.test.ts merge=ours
+ui/src/ui/views/agents.test.ts merge=ours
+ui/src/ui/views/chat.test.ts merge=ours
+ui/src/ui/views/config-quick.test.ts merge=ours
+ui/src/ui/views/conversations.test.ts merge=ours
+ui/src/ui/views/pixel-office.test.ts merge=ours
+ui/src/ui/views/workboard.test.ts merge=ours

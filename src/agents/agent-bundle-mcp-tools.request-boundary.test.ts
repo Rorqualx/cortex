@@ -1,22 +1,48 @@
 /** Tests configured MCP tools survive policy/splitting to the outbound request boundary. */
 import { GetPromptResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { expectDefined } from "@openclaw/normalization-core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
-import { fixtureCatalog, staticRuntime } from "./agent-bundle-mcp-fixture.test-support.js";
 import {
   createBundleMcpToolRuntime,
   materializeBundleMcpToolsForRun,
 } from "./agent-bundle-mcp-materialize.js";
-import type { SessionMcpRuntime } from "./agent-bundle-mcp-types.js";
+import type { McpCatalogTool, SessionMcpRuntime } from "./agent-bundle-mcp-types.js";
 import { toToolDefinitions } from "./agent-tool-definition-adapter.js";
 import { resolveConversationCapabilityProfile } from "./conversation-capability-profile.js";
 import { applyFinalEffectiveToolPolicy } from "./embedded-agent-runner/effective-tool-policy.js";
 import { consumeMcpCodeModeGuestResult } from "./mcp-content.js";
 
-afterEach(() => vi.restoreAllMocks());
+// Fork: MCP server output is untrusted and gets fenced through the shared
+// external-content sanitizer before reaching the model (see
+// agent-bundle-mcp-materialize.ts). Assert the boundary markers + source label
+// are present and the (sanitized) payload survives. Ported from
+// agent-bundle-mcp-tools.materialize.test.ts when the utility-tool tests moved
+// here upstream (#141421).
+function expectFencedMcpText(block: unknown, innerText: string) {
+  const content = block as { type?: string; text?: string } | undefined;
+  expect(content?.type).toBe("text");
+  expect(content?.text).toMatch(/<<<EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]{16}">>>/);
+  expect(content?.text).toMatch(/<<<END_EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]{16}">>>/);
+  expect(content?.text).toContain("Source: MCP tool");
+  // Exact inner-region check (between the metadata separator and the end marker) so the
+  // payload rendering — not just its presence — stays covered after fencing.
+  const inner = content?.text?.split("---\n")[1]?.split("\n<<<END_EXTERNAL_UNTRUSTED_CONTENT")[0];
+  expect(inner).toBe(innerText);
+}
 
-// Configured MCP tools must survive materialization, policy, and SDK splitting.
+// Regression coverage for #76063. The reporter's evidence was a captured
+// outbound provider request body that contained only built-in OpenClaw tools
+// and no `server__*` MCP tool definitions, even though `cfg.mcp.servers`
+// declared healthy stdio servers. The materialize/policy/split units each
+// have their own focused tests, but ClawSweeper noted that the full request-
+// boundary path was uncovered: configured (`cfg.mcp.servers.<name>`) tools
+// must materialize, survive `applyFinalEffectiveToolPolicy`, and reach
+// `splitSdkTools().customTools` (the value passed to the SDK as
+// `customTools`, which is what the provider receives). This test asserts
+// that boundary behavior with a fake session MCP runtime so it can run
+// against current main without booting a real stdio child.
+
 function makeConfiguredRuntime(
   params: {
     serverName?: string;
@@ -25,43 +51,46 @@ function makeConfiguredRuntime(
 ): SessionMcpRuntime {
   const serverName = params.serverName ?? "userMcp";
   const toolNames = params.toolNames ?? ["list_inbox", "send_reply"];
-  const catalog = () =>
-    fixtureCatalog(
-      serverName,
-      toolNames.map((toolName) => ({
-        toolName,
-        description: `${serverName}.${toolName}`,
-      })),
-    );
-  return staticRuntime({
+  const tools: McpCatalogTool[] = toolNames.map((toolName) => ({
+    serverName,
+    safeServerName: serverName,
+    toolName,
+    description: `${serverName}.${toolName}`,
+    inputSchema: { type: "object", properties: {} },
+    fallbackDescription: `${serverName}.${toolName}`,
+  }));
+  const catalog = () => ({
+    version: 1,
+    generatedAt: 0,
+    servers: {
+      [serverName]: { serverName, launchSummary: serverName, toolCount: tools.length },
+    },
+    tools,
+  });
+  return {
     sessionId: "session-request-boundary",
     workspaceDir: "/workspace",
     configFingerprint: "fingerprint",
-    peekCatalog: catalog,
+    createdAt: 0,
+    lastUsedAt: 0,
+    markUsed: () => {},
     getCatalog: async () => catalog(),
+    peekCatalog: catalog,
     callTool: async () => ({
       content: [{ type: "text", text: "FROM-CONFIG" }],
       isError: false,
     }),
-  });
+    dispose: async () => {},
+  };
 }
 
 async function buildConfiguredMcpToolNamesAtRequestBoundary(params: {
   cfg: OpenClawConfig;
 }): Promise<string[]> {
-  const runtimeModule = await import("./agent-bundle-mcp-runtime.js");
-  const createRuntime = vi
-    .spyOn(runtimeModule, "createSessionMcpRuntime")
-    .mockImplementationOnce(() => makeConfiguredRuntime());
   const runtime = await createBundleMcpToolRuntime({
     workspaceDir: "/workspace",
     cfg: params.cfg,
-  });
-  expect(createRuntime).toHaveBeenCalledOnce();
-  expect(createRuntime).toHaveBeenCalledWith({
-    sessionId: expect.stringMatching(/^bundle-mcp:/),
-    workspaceDir: "/workspace",
-    cfg: params.cfg,
+    createRuntime: () => makeConfiguredRuntime(),
   });
   const filtered = applyFinalEffectiveToolPolicy({
     bundledTools: runtime.tools,
@@ -115,9 +144,6 @@ describe("configured MCP tools reach the request boundary (#76063)", () => {
   });
   it("exposes MCP resource and prompt utility tools when advertised", async () => {
     const base = makeConfiguredRuntime({ toolNames: [], serverName: "knowledge" });
-    const catalog = await base.getCatalog();
-    catalog.servers.knowledge!.resources = { listChanged: true };
-    catalog.servers.knowledge!.prompts = { listChanged: true };
     const publicResults = {
       prompts_get: {
         description: "Brief the user",
@@ -161,7 +187,21 @@ describe("configured MCP tools reach the request boundary (#76063)", () => {
     const runtime = await materializeBundleMcpToolsForRun({
       runtime: {
         ...base,
-        getCatalog: async () => catalog,
+        getCatalog: async () => ({
+          version: 1,
+          generatedAt: 0,
+          servers: {
+            knowledge: {
+              serverName: "knowledge",
+              safeServerName: "knowledge",
+              launchSummary: "knowledge",
+              toolCount: 0,
+              resources: { listChanged: true },
+              prompts: { listChanged: true },
+            },
+          },
+          tools: [],
+        }),
         listResources: async () => privateResults.resources_list,
         readResource: async () => privateResults.resources_read,
         listPrompts: async () => privateResults.prompts_list,
@@ -188,15 +228,15 @@ describe("configured MCP tools reach the request boundary (#76063)", () => {
       );
       const result = await tool.execute(`call-${operation}`, args, undefined, undefined);
       if (operation === "prompts_get") {
-        expect(result.content).toEqual([
-          { type: "text", text: "Brief the user" },
-          { type: "text", text: "user:" },
-          { type: "text", text: "Summarize MCP" },
-        ]);
+        // Fork fence: upstream's role-prefixed prompt rendering (#141421), each
+        // model-facing text block fenced through the shared boundary helper.
+        expect(result.content).toHaveLength(3);
+        expectFencedMcpText(result.content[0], "Brief the user");
+        expectFencedMcpText(result.content[1], "user:");
+        expectFencedMcpText(result.content[2], "Summarize MCP");
       } else {
-        expect(result.content).toEqual([
-          { type: "text", text: JSON.stringify(publicResults[operation]) },
-        ]);
+        expect(result.content).toHaveLength(1);
+        expectFencedMcpText(result.content[0], JSON.stringify(publicResults[operation], null, 2));
       }
       expect(consumeMcpCodeModeGuestResult(result)).toEqual(publicResults[operation]);
       expect(result.details).toMatchObject({
@@ -245,15 +285,16 @@ describe("configured MCP tools reach the request boundary (#76063)", () => {
     );
     const result = await tool.execute("prompt-image", { name: "diagram" }, undefined, undefined);
 
-    expect(result.content).toEqual([
-      { type: "text", text: "Describe the supplied diagram" },
-      { type: "text", text: "user:" },
-      { type: "text", text: "Explain this image." },
-      { type: "text", text: "user:" },
-      image,
-      { type: "text", text: "assistant:" },
-      { type: "text", text: "An example answer." },
-    ]);
+    // Fork fence: text blocks fenced, the image block passes through raw
+    // (images carry no text boundary to forge) with roles preserved upstream-style.
+    expect(result.content).toHaveLength(7);
+    expectFencedMcpText(result.content[0], "Describe the supplied diagram");
+    expectFencedMcpText(result.content[1], "user:");
+    expectFencedMcpText(result.content[2], "Explain this image.");
+    expectFencedMcpText(result.content[3], "user:");
+    expect(result.content[4]).toEqual(image);
+    expectFencedMcpText(result.content[5], "assistant:");
+    expectFencedMcpText(result.content[6], "An example answer.");
     const originalPrompt = structuredClone(prompt);
     prompt.description = "A later server-side edit";
     expect(consumeMcpCodeModeGuestResult(result)).toEqual(originalPrompt);

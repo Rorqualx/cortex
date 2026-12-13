@@ -1,9 +1,7 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  normalizeLowercaseStringOrEmpty,
   normalizeOptionalString,
   readStringValue,
 } from "@openclaw/normalization-core/string-coerce";
@@ -11,10 +9,6 @@ import { resolveConfigPathCandidate } from "../config/paths.js";
 import type { HookMappingConfig, HooksConfig, HookSessionMode } from "../config/types.hooks.js";
 import { resolveGmailHookMaxBytes } from "../hooks/gmail.js";
 import { resolveFunctionModuleExport } from "../hooks/module-loader.js";
-import {
-  canonicalizeContainmentRootSync,
-  realpathViaExistingPrefixSync,
-} from "../infra/path-containment.js";
 import { isPathInside } from "../infra/path-guards.js";
 import { isBlockedObjectKey } from "../infra/prototype-keys.js";
 import type { HookMessageChannel } from "./hooks.types.js";
@@ -42,6 +36,12 @@ export type HookMappingResolved = {
   forEach?: string;
   /** Path-scoped request body bound derived from the producer contract (e.g. gog gmail batches). */
   maxBodyBytes?: number;
+  /** Enable LLM-based validation for this hook mapping */
+  validateViaAgent?: boolean;
+  /** Agent ID to use for validation */
+  validationAgentId?: string;
+  /** Custom prompt for validation */
+  validationPrompt?: string;
 };
 
 type HookMappingTransformResolved = {
@@ -104,7 +104,7 @@ export const HOOK_MAPPING_FAN_OUT_MAX_ITEMS = 200;
 // escaped control chars) plus header/snippet/label overhead per message. A
 // rejected batch is never retried smaller: gog rewinds its history cursor and
 // Pub/Sub redelivers the same batch forever, so undersizing this bound wedges
-// inbound mail permanently.
+// inbound mail permanently (#120278).
 const GMAIL_HOOK_BATCH_MAX_MESSAGES = 100;
 const GMAIL_HOOK_JSON_ESCAPING_FACTOR = 3;
 const GMAIL_HOOK_PER_MESSAGE_OVERHEAD_BYTES = 8 * 1024;
@@ -175,7 +175,10 @@ type HookTransformFn = (
 ) => HookTransformResult | Promise<HookTransformResult>;
 
 /** Resolve configured hook mappings plus preset mappings into normalized matcher entries. */
-export function resolveHookMappings(hooks?: HooksConfig): HookMappingResolved[] {
+export function resolveHookMappings(
+  hooks?: HooksConfig,
+  opts?: { configDir?: string },
+): HookMappingResolved[] {
   const presets = hooks?.presets ?? [];
   const gmailAllowUnsafe = hooks?.gmail?.allowUnsafeExternalContent;
   const mappings: HookMappingConfig[] = [];
@@ -202,7 +205,7 @@ export function resolveHookMappings(hooks?: HooksConfig): HookMappingResolved[] 
     return [];
   }
 
-  const configDir = path.resolve(path.dirname(resolveConfigPathCandidate()));
+  const configDir = path.resolve(opts?.configDir ?? path.dirname(resolveConfigPathCandidate()));
   const transformsRootDir = path.join(configDir, "hooks", "transforms");
   const transformsDir = resolveOptionalContainedPath(
     transformsRootDir,
@@ -236,6 +239,14 @@ export async function applyHookMappings(
     if (!mappingMatches(mapping, ctx)) {
       continue;
     }
+    // Agent-based validation if requested
+    if (mapping.validateViaAgent) {
+      const validation = await runAgentBasedHookValidation(mapping, ctx);
+      if (!validation.pass) {
+        return { ok: false, error: `Hook validation failed: ${validation.reason}` };
+      }
+    }
+
     if (mapping.forEach) {
       return await applyFanOutMapping(mapping, mapping.forEach, ctx);
     }
@@ -348,6 +359,9 @@ function normalizeHookMapping(
     thinking: mapping.thinking,
     timeoutSeconds: mapping.timeoutSeconds,
     transform,
+    validateViaAgent: mapping.validateViaAgent,
+    validationAgentId: normalizeOptionalString(mapping.validationAgentId),
+    validationPrompt: mapping.validationPrompt,
   };
 }
 
@@ -519,25 +533,49 @@ async function loadTransform(transform: HookMappingTransformResolved): Promise<H
     return cached;
   }
   const generation = transformCacheBustVersion;
-  // Native ESM jobs never unload; unchanged code must retain its module identity across reloads.
-  const revision = createHash("sha256")
-    .update(await readFile(transform.modulePath))
-    .digest("hex");
   const mod: Record<string, unknown> = await import(
-    `${pathToFileURL(transform.modulePath).href}?v=${revision}`
+    `${pathToFileURL(transform.modulePath).href}?t=${generation}`
   );
-  const fn = resolveFunctionModuleExport<HookTransformFn>({
-    mod,
-    exportName: transform.exportName,
-    fallbackExportNames: ["default", "transform"],
-  });
-  if (!fn) {
-    throw new Error("hook transform module must export a function");
-  }
+  const fn = resolveTransformFn(mod, transform.exportName);
   if (generation === transformCacheBustVersion) {
     transformCache.set(cacheKey, fn);
   }
   return fn;
+}
+
+function resolveTransformFn(mod: Record<string, unknown>, exportName?: string): HookTransformFn {
+  const candidate = resolveFunctionModuleExport<HookTransformFn>({
+    mod,
+    exportName,
+    fallbackExportNames: ["default", "transform"],
+  });
+  if (!candidate) {
+    throw new Error("hook transform module must export a function");
+  }
+  return candidate;
+}
+
+function safeRealpathSync(candidate: string): string | null {
+  try {
+    const nativeRealpath = fs.realpathSync.native as ((path: string) => string) | undefined;
+    return nativeRealpath ? nativeRealpath(candidate) : fs.realpathSync(candidate);
+  } catch {
+    return null;
+  }
+}
+
+function resolveExistingAncestor(candidate: string): string | null {
+  let current = path.resolve(candidate);
+  while (true) {
+    if (fs.existsSync(current)) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return null;
+    }
+    current = parent;
+  }
 }
 
 function resolveContainedPath(baseDir: string, target: string, label: string): string {
@@ -548,16 +586,23 @@ function resolveContainedPath(baseDir: string, target: string, label: string): s
   }
   // Drive-less rooted Windows paths resolve on the process drive, not the hook root's drive.
   const resolved = path.isAbsolute(trimmed) ? path.resolve(trimmed) : path.resolve(base, trimmed);
-  // Compare where the path really lands, in the containment owner's spelling: an aliased
-  // absolute path to an in-root module is allowed, and an in-root link (dangling or not) that
-  // points outside is refused before the module is ever created or imported.
-  const canonical = realpathViaExistingPrefixSync(resolved);
-  if (!canonical || !isPathInside(canonicalizeContainmentRootSync(base), canonical)) {
+  if (!isPathInside(base, resolved)) {
     throw new Error(`${label} module path must be within ${base}: ${target}`);
   }
-  // Load the location that was checked: an alias spelling could be retargeted outside before
-  // the first matching hook imports it.
-  return canonical;
+
+  // Block symlink escapes for existing path segments while preserving current
+  // behavior for not-yet-created files.
+  const baseRealpath = safeRealpathSync(base);
+  const existingAncestor = resolveExistingAncestor(resolved);
+  const existingAncestorRealpath = existingAncestor ? safeRealpathSync(existingAncestor) : null;
+  if (
+    baseRealpath &&
+    existingAncestorRealpath &&
+    !isPathInside(baseRealpath, existingAncestorRealpath)
+  ) {
+    throw new Error(`${label} module path must be within ${base}: ${target}`);
+  }
+  return resolved;
 }
 
 function resolveOptionalContainedPath(
@@ -608,7 +653,7 @@ function resolveTemplateExpr(expr: string, ctx: HookMappingContext) {
     return new Date().toISOString();
   }
   if (expr.startsWith("headers.")) {
-    return getByPath(ctx.headers, normalizeLowercaseStringOrEmpty(expr.slice("headers.".length)));
+    return getByPath(ctx.headers, expr.slice("headers.".length));
   }
   if (expr.startsWith("query.")) {
     return getByPath(
@@ -655,4 +700,160 @@ function getByPath(input: Record<string, unknown>, pathExpr: string): unknown {
     current = (current as Record<string, unknown>)[part];
   }
   return current;
+}
+
+/**
+ * Result of agent-based hook validation.
+ */
+type HookValidationResult = { pass: true } | { pass: false; reason: string };
+
+/**
+ * Run agent-based validation for a hook mapping.
+ *
+ * Spawns a subagent to evaluate complex validation conditions that are
+ * difficult to express in code or transform functions. The agent receives
+ * context about the request and returns a structured pass/fail result.
+ *
+ * @param mapping - Hook mapping with validation enabled
+ * @param ctx - Current hook context (payload, headers, url, path)
+ * @returns Validation result with pass/fail and optional reason
+ */
+async function runAgentBasedHookValidation(
+  mapping: HookMappingResolved,
+  ctx: HookMappingContext,
+): Promise<HookValidationResult> {
+  // Import dynamically to avoid circular dependencies with agent spawning
+  const { spawnSubagentDirect } = await import("../agents/subagents/spawn/subagent-spawn.js");
+
+  // Determine which agent to use for validation
+  const validationAgentId = mapping.validationAgentId || mapping.agentId;
+
+  // Build validation prompt with context
+  const validationPrompt = buildValidationPrompt(mapping, ctx);
+
+  try {
+    // Spawn validation agent with minimal context
+    const result = await spawnSubagentDirect(
+      {
+        agentId: validationAgentId || "default-agent",
+        task: validationPrompt,
+        mode: "run",
+        cleanup: "delete",
+        thinking: "low",
+        runTimeoutSeconds: 30,
+        expectsCompletionMessage: false,
+      },
+      {
+        agentSessionKey: "hook-validation",
+        requesterAgentIdOverride: validationAgentId || "default-agent",
+      },
+    );
+
+    if (result.status !== "accepted") {
+      // If spawn failed, fail open for safety (allow the hook)
+      console.error(`Hook validation spawn failed for ${mapping.id}:`, result.error);
+      return { pass: true };
+    }
+
+    // The validation agent should output structured result
+    // Parse the output to determine pass/fail
+    return parseValidationResult(result);
+  } catch (err) {
+    // On unexpected errors, fail open for safety
+    console.error(`Hook validation error for ${mapping.id}:`, err);
+    return { pass: true };
+  }
+}
+
+/**
+ * Build validation prompt from mapping and context.
+ */
+function buildValidationPrompt(mapping: HookMappingResolved, ctx: HookMappingContext): string {
+  const customPrompt = mapping.validationPrompt || "Validate if this hook should execute.";
+
+  // Include context about the request
+  const contextInfo = [`Path: ${ctx.path}`, `URL: ${ctx.url.href}`];
+
+  // Add relevant headers
+  const relevantHeaders = Object.entries(ctx.headers)
+    .filter(([key]) =>
+      ["content-type", "authorization", "x-api-key", "user-agent"].includes(key.toLowerCase()),
+    )
+    .map(([key, value]) => `${key}: ${value}`)
+    .join(", ");
+  if (relevantHeaders) {
+    contextInfo.push(`Headers: ${relevantHeaders}`);
+  }
+
+  // Add payload summary
+  if (ctx.payload && Object.keys(ctx.payload).length > 0) {
+    const payloadSummary = JSON.stringify(ctx.payload).slice(0, 500);
+    contextInfo.push(
+      `Payload: ${payloadSummary}${JSON.stringify(ctx.payload).length > 500 ? "..." : ""}`,
+    );
+  }
+
+  return `${customPrompt}
+
+Context:
+${contextInfo.join("\n")}
+
+Respond with a structured result in the following format:
+{
+  "pass": true|false,
+  "reason": "brief explanation if pass is false"
+}
+
+Keep the response concise. Only include the JSON object.`;
+}
+
+/**
+ * Parse validation result from agent output.
+ */
+function parseValidationResult(result: {
+  status: string;
+  outcome?: { answer?: string };
+}): HookValidationResult {
+  if (result.status !== "ok" || !result.outcome?.answer) {
+    // No clear answer, fail open
+    return { pass: true };
+  }
+
+  const answer = result.outcome.answer.trim();
+
+  // Try to parse JSON response
+  try {
+    const parsed = JSON.parse(answer);
+    if (typeof parsed === "object" && parsed !== null) {
+      if (parsed.pass === true) {
+        return { pass: true };
+      }
+      if (parsed.pass === false) {
+        return { pass: false, reason: String(parsed.reason || "Validation failed") };
+      }
+    }
+  } catch {
+    // Not JSON, try text analysis
+  }
+
+  // Fallback: check for explicit pass/fail keywords
+  const lowerAnswer = answer.toLowerCase();
+  if (
+    lowerAnswer.includes("pass") ||
+    lowerAnswer.includes("allow") ||
+    lowerAnswer.includes("proceed")
+  ) {
+    return { pass: true };
+  }
+  if (
+    lowerAnswer.includes("fail") ||
+    lowerAnswer.includes("deny") ||
+    lowerAnswer.includes("block") ||
+    lowerAnswer.includes("reject")
+  ) {
+    return { pass: false, reason: "Validation rejected" };
+  }
+
+  // Ambiguous response, fail open
+  return { pass: true };
 }

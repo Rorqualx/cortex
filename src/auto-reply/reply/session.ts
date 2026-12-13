@@ -64,6 +64,7 @@ import { runWithGatewayIndependentRootWorkContinuation } from "../../process/gat
 import {
   buildAgentMainSessionKey,
   isAcpSessionKey,
+  isDashboardSessionKey,
   normalizeMainKey,
   toAgentStoreSessionKey,
 } from "../../routing/session-key.js";
@@ -441,9 +442,16 @@ async function initSessionStateAttemptLocked(
     params.resumeRequestedSession === true &&
     requestedSessionId !== undefined &&
     entry?.sessionId === requestedSessionId;
+  // Fork: Control-UI chat tabs are user-managed (explicit "New session" button), so the
+  // daily/idle auto-reset must never rotate them out from under an open tab; this is a
+  // deliberate divergence from upstream (which lets dashboard sessions roll over except on
+  // reconnect-resume). Only channel/provider-owned sessions implicitly expire otherwise.
   // Implicit expiry must preserve the same identity for model-locked native sessions too.
   const skipImplicitExpiry =
-    lockedModelSelection || (hasProviderOwnedSession(entry) && resetPolicy.configured !== true);
+    isDashboardSessionKey(sessionKey) ||
+    reconnectResumeRequested ||
+    lockedModelSelection ||
+    (hasProviderOwnedSession(entry) && resetPolicy.configured !== true);
   const lifecycleTimestamps =
     initializationSnapshot.lifecycleTimestamps ??
     (await resolveSessionLifecycleTimestampsAsync({

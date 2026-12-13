@@ -1,18 +1,14 @@
+// Agent mutation tests cover create/update/delete handlers, safe workspace file
+// access, config preconditions, trash cleanup, and workspace-state handling.
+
 import fs from "node:fs";
 import path from "node:path";
 import { expectDefined } from "@openclaw/normalization-core";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { WORKSPACE_BOOTSTRAP_FILENAMES } from "../../agents/workspace.js";
-import {
-  getRuntimeConfigWriteApplication,
-  type RuntimeConfigWriteApplicationStatus,
-} from "../../config/runtime-write-application.js";
-import { memorySessionActorOwners } from "../../config/sessions/session-actor-memory-owner.js";
+import { getRuntimeConfigWriteApplication } from "../../config/runtime-write-application.js";
 import { FsSafeError, root, type ReadResult } from "../../infra/fs-safe.js";
 import { resumeAgentDeletions } from "../server-agent-deletion-recovery.js";
-import * as lifecycleState from "../session-lifecycle-state.js";
-import { registerAgentCreateTests } from "./agents-create.test-support.js";
-import { registerAgentDeletionAuthorityTests } from "./agents-delete-authority.test-support.js";
 import { registerAgentDeleteFilesystemTests } from "./agents-delete-filesystem.test-support.js";
 import {
   registerAgentDeleteDrainRecoveryTests,
@@ -23,36 +19,42 @@ import {
   cleanupPath,
   createEnoentError,
   createErrnoError,
-  createTrashAssertions,
   deletionJournal,
   expectRecordFields,
   expectRespondErrorContaining,
   expectRespondOk,
-  agentConfig,
   expectPendingDeletion,
+  firstRespondResult,
   getAgentList,
   makeFileStat,
-  makeRootOpen,
-  makeRootRead,
-  expectUncalled,
-  type MockConfig,
+  mergeAgentConfig,
   mockCallArg,
+  registerAgentCreationCommitTests,
+  resolveMockWorkspaceDir,
+  type MockAgentEntry,
 } from "./agents-mutate.test-support.js";
-
 const mocks = vi.hoisted(() => ({
   sharedAuthStoreOwnership: { location: "legacy-main" } as {
     location: "legacy-main" | "state-db";
   },
   loadConfigReturn: {} as Record<string, unknown>,
-  findAgentEntryIndex:
-    vi.fn<typeof import("../../commands/agents.config.js").findAgentEntryIndex>(),
-  applyAgentConfig: vi.fn<typeof import("../../commands/agents.config.js").applyAgentConfig>(),
-  pruneAgentConfig: vi.fn((_cfg: MockConfig, _agentId: string) => ({
+  listAgentEntries: vi.fn((_cfg?: unknown) => [] as Array<Record<string, unknown>>),
+  findAgentEntryIndex: vi.fn((_list?: unknown, _agentId?: string) => -1),
+  applyAgentConfig: vi.fn((_cfg: unknown, _opts: unknown) => ({})),
+  resolveDefaultAgentId: vi.fn((_cfg?: unknown) => "main"),
+  prepareSimpleCompletionModelForAgent: vi.fn(async () => ({
+    model: { maxTokens: 1000 },
+    auth: { apiKey: "test" },
+    selection: { provider: "test", modelId: "test-model" },
+  })),
+  completeWithPreparedSimpleCompletionModel: vi.fn(async () => ({
+    content: "# Composed\n\n## Core Truths\n- you help",
+  })),
+  pruneAgentConfig: vi.fn((_cfg: ReturnType<typeof mergeAgentConfig>, _agentId: string) => ({
     config: {},
     removedBindings: 0,
   })),
   writeConfigFile: vi.fn(async (_nextConfig?: unknown, _writeOptions?: unknown) => {}),
-  configApplicationStatus: vi.fn<() => RuntimeConfigWriteApplicationStatus>(() => "applied"),
   omitConfigMutationResult: false,
   ensureAgentWorkspace: vi.fn(
     async (params?: { dir?: string }): Promise<{ dir: string; identityPathCreated: boolean }> => ({
@@ -76,38 +78,37 @@ const mocks = vi.hoisted(() => ({
   beginAgentDeletionRollback: vi.fn(),
   beginAgentDeletionFinish: vi.fn(),
   beginAgentDeletionRetire: vi.fn(),
-  readSessionEntrySummariesInWorker: vi.fn<() => Promise<never[]>>(),
+  readSessionEntrySummariesInWorker: vi.fn(async () => []),
   closeDeletedAgentDatabases: vi.fn(async () => {}),
-  captureDeletedAgentDatabaseFences: vi.fn<() => [string, string][]>(() => []),
+  hasDeletedAgentDatabases: vi.fn(() => false),
   reviveAgentDatabases: vi.fn(async (_agentIds: readonly string[]) => {}),
   logGatewayWarn: vi.fn(),
-  prepareAgentOnboarding: vi.fn(),
-  completeAgentOnboarding: vi.fn(),
-  startAgentOnboardingConversation: vi.fn(),
-  prepareGatewayOperatorRunAuthority: vi.fn(),
   runAgentDatabaseCleanup: vi.fn(
     async (_target: unknown, run: () => Promise<unknown>) => await run(),
   ),
   claimCompletedAgentDeletion: vi.fn(() => true),
-  readAgentDeletionJournal: vi.fn<() => Record<string, unknown> | undefined>(),
-  listPendingAgentDeletionJournals: vi.fn<() => Record<string, unknown>[]>(),
-  resolveOpenClawAgentSqlitePath: vi.fn<(params?: { path?: string }) => string>(),
-  closeOpenClawAgentDatabaseByPath:
-    vi.fn<(pathname?: string, expectedAgentId?: string) => boolean>(),
-  listOpenClawRegisteredAgentDatabases: vi.fn<() => Array<Record<string, unknown>>>(),
+  readAgentDeletionJournal: vi.fn(() => undefined as Record<string, unknown> | undefined),
+  listPendingAgentDeletionJournals: vi.fn(() => [] as Record<string, unknown>[]),
+  resolveOpenClawAgentSqlitePath: vi.fn(
+    (params?: { path?: string }) => params?.path ?? "/agents/test-agent/openclaw-agent.sqlite",
+  ),
+  closeOpenClawAgentDatabaseByPath: vi.fn((_pathname?: string, _expectedAgentId?: string) => true),
+  listOpenClawRegisteredAgentDatabases: vi.fn(() => [] as Array<Record<string, unknown>>),
   assertNoOpenClawAgentDatabaseLeases: vi.fn(),
   registerResolvedAgentDir: vi.fn(),
-  resolveRegisteredAgentIdForDir: vi.fn<(pathname?: string) => string | undefined>(),
-  isPathOwnedByAnotherRegisteredAgent:
-    vi.fn<(params: { agentId: string; pathname: string }) => boolean>(),
-  normalizeAgentDirRegistryPath: vi.fn<(pathname: string) => string>(),
-  unregisterResolvedAgentDir: vi.fn<(params: { agentId: string; agentDir: string }) => boolean>(),
-  cronRemoveAgentJobsTransactional:
-    vi.fn<(agentId: string, commit: () => Promise<unknown>) => Promise<unknown>>(),
+  resolveRegisteredAgentIdForDir: vi.fn((_pathname?: string) => undefined as string | undefined),
+  isPathOwnedByAnotherRegisteredAgent: vi.fn(
+    (_params: { agentId: string; pathname: string }) => false,
+  ),
+  normalizeAgentDirRegistryPath: vi.fn((pathname: string) => path.resolve(pathname)),
+  unregisterResolvedAgentDir: vi.fn((_params: { agentId: string; agentDir: string }) => true),
+  cronRemoveAgentJobsTransactional: vi.fn(
+    async (_agentId: string, commit: () => Promise<unknown>) => await commit(),
+  ),
   resolveAgentDir: vi.fn((_cfg?: unknown, agentId?: string) =>
     agentId === "main" ? "/agents/main/agent" : "/agents/test-agent",
   ),
-  resolveAgentWorkspaceDir: vi.fn<(cfg?: unknown, agentId?: string) => string>(),
+  resolveAgentWorkspaceDir: vi.fn((_cfg?: unknown, _agentId?: string) => "/workspace/test-agent"),
   resolveSessionTranscriptsDirForAgent: vi.fn((_agentId?: string) => "/transcripts/test-agent"),
   listAgentsForGateway: vi.fn(() => ({
     defaultId: "main",
@@ -115,27 +116,48 @@ const mocks = vi.hoisted(() => ({
     scope: "global",
     agents: [],
   })),
-  movePathToTrash: vi.fn<(pathname?: string) => Promise<string>>(),
+  movePathToTrash: vi.fn(async (_pathname?: string) => "/trashed"),
   fsMkdir: vi.fn(async () => undefined),
   fsAppendFile: vi.fn(async () => {}),
-  fsReadFile: vi.fn<() => Promise<string>>(),
-  fsStat: vi.fn<(...args: unknown[]) => Promise<fs.Stats | null>>(),
-  fsLstat: vi.fn<(...args: unknown[]) => Promise<fs.Stats | fs.BigIntStats | null>>(),
-  fsRealpath: vi.fn<(pathname: string) => Promise<string>>(),
-  fsReadlink: vi.fn<(pathname: string) => Promise<string>>(),
+  fsReadFile: vi.fn(async () => ""),
+  fsStat: vi.fn(async (..._args: unknown[]) => null as import("node:fs").Stats | null),
+  fsLstat: vi.fn(
+    async (..._args: unknown[]) =>
+      null as import("node:fs").Stats | import("node:fs").BigIntStats | null,
+  ),
+  fsRealpath: vi.fn(async (p: string) => p),
+  fsReadlink: vi.fn(async (_pathname: string) => ""),
   fsRm: vi.fn(async () => undefined),
-  fsOpen: vi.fn<() => Promise<unknown>>(),
-  rootRead: vi.fn<(params: { rootDir: string; relativePath: string }) => Promise<ReadResult>>(),
-  rootOpen: vi.fn<(params?: unknown) => Promise<ReturnType<typeof makeRootOpen>>>(),
-  rootStat: vi.fn<
-    (params: { rootDir: string; relativePath: string }) => Promise<{
-      isFile: boolean;
-      isSymbolicLink: boolean;
-      mtimeMs: number;
-      nlink: number;
-      size: number;
-    }>
-  >(),
+  fsOpen: vi.fn(async () => ({}) as unknown),
+  rootRead: vi.fn(
+    async (_params: { rootDir: string; relativePath: string }): Promise<ReadResult> => ({
+      buffer: Buffer.from(""),
+      containment: "best-effort",
+      realPath: "/workspace/test-agent/AGENTS.md",
+      stat: makeFileStat({ size: 0, mtimeMs: 0 }),
+      exactIdentity: { dev: 1n, ino: 1n },
+    }),
+  ),
+  rootOpen: vi.fn(async (_params?: unknown) => {
+    const handle = { close: vi.fn(async () => {}) };
+    return {
+      handle,
+      containment: "best-effort",
+      realPath: "/workspace/test-agent/AGENTS.md",
+      stat: makeFileStat({ size: 0, mtimeMs: 0 }),
+      exactIdentity: { dev: 1n, ino: 1n },
+      async [Symbol.asyncDispose]() {
+        await handle.close();
+      },
+    };
+  }),
+  rootStat: vi.fn(async (_params: { rootDir: string; relativePath: string }) => ({
+    isFile: true,
+    isSymbolicLink: false,
+    mtimeMs: 0,
+    nlink: 1,
+    size: 0,
+  })),
   rootWrite: vi.fn(async (_params?: unknown) => {}),
   migrateLegacyMainSessionKeys: vi.fn(),
   purgeAgentSessionStoreEntries: vi.fn<
@@ -143,20 +165,13 @@ const mocks = vi.hoisted(() => ({
   >(async () => false),
 }));
 
-vi.mock("../../config/config.js", async (importOriginal) => {
-  const context = () => ({
-    snapshot: { path: "/tmp/openclaw/config.json" },
-    previousHash: "test-hash",
-    attempt: 0,
-  });
-  function settleApplication(writeOptions?: object) {
-    const status = mocks.configApplicationStatus();
-    if (writeOptions && status !== "unclaimed") {
-      getRuntimeConfigWriteApplication(writeOptions)?.claim()?.settle(status);
-    }
-  }
+const RESERVED_SYSTEM_AGENT_IDS_FOR_TEST = ["openclaw", "crestodian"] as const; // reserved ids
+
+vi.mock("../../config/config.js", async () => {
+  const actual =
+    await vi.importActual<typeof import("../../config/config.js")>("../../config/config.js");
   return {
-    ...(await importOriginal<typeof import("../../config/config.js")>()),
+    ...actual,
     getRuntimeConfig: () => mocks.loadConfigReturn,
     writeConfigFile: mocks.writeConfigFile,
     replaceConfigFile: async (params: { nextConfig: unknown }) =>
@@ -169,11 +184,27 @@ vi.mock("../../config/config.js", async (importOriginal) => {
       mutate: (draft: Record<string, unknown>, context: unknown) => unknown;
     }) => {
       const draft = structuredClone(mocks.loadConfigReturn);
-      const result = await params.mutate(draft, context());
+      const result = await params.mutate(draft, {
+        snapshot: { path: "/tmp/openclaw/config.json" },
+        previousHash: "test-hash",
+        attempt: 0,
+      });
       await mocks.writeConfigFile(draft, params.writeOptions);
       mocks.loadConfigReturn = draft;
-      settleApplication(params.writeOptions);
-      return { nextConfig: draft, result: mocks.omitConfigMutationResult ? undefined : result };
+      if (params.writeOptions) {
+        getRuntimeConfigWriteApplication(params.writeOptions)?.claim()?.settle("applied");
+      }
+      return {
+        path: "/tmp/openclaw/config.json",
+        previousHash: "test-hash",
+        persistedHash: "persisted-hash",
+        snapshot: { path: "/tmp/openclaw/config.json" },
+        nextConfig: draft,
+        result: mocks.omitConfigMutationResult ? undefined : result,
+        attempts: 1,
+        afterWrite: { mode: "auto" },
+        followUp: { action: "none" },
+      };
     },
     transformConfigFileWithRetry: async (params: {
       writeOptions?: object;
@@ -182,18 +213,26 @@ vi.mock("../../config/config.js", async (importOriginal) => {
         context: unknown,
       ) => Promise<{ nextConfig: Record<string, unknown>; result?: unknown }>;
     }) => {
-      const transformed = await params.transform(
-        structuredClone(mocks.loadConfigReturn),
-        context(),
-      );
+      const transformed = await params.transform(structuredClone(mocks.loadConfigReturn), {
+        snapshot: { path: "/tmp/openclaw/config.json" },
+        previousHash: "test-hash",
+        attempt: 0,
+      });
       await mocks.writeConfigFile(transformed.nextConfig);
       mocks.loadConfigReturn = transformed.nextConfig;
-      settleApplication(params.writeOptions);
+      if (params.writeOptions) {
+        getRuntimeConfigWriteApplication(params.writeOptions)?.claim()?.settle("applied");
+      }
       return {
         path: "/tmp/openclaw/config.json",
+        previousHash: "test-hash",
         persistedHash: "persisted-hash",
+        snapshot: { path: "/tmp/openclaw/config.json" },
         nextConfig: transformed.nextConfig,
         result: transformed.result,
+        attempts: 1,
+        afterWrite: { mode: "auto" },
+        followUp: { action: "none" },
       };
     },
     withConfigMutationExclusive: async (fn: (config: unknown) => Promise<unknown>) =>
@@ -201,27 +240,19 @@ vi.mock("../../config/config.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../commands/agents.config.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../commands/agents.config.js")>()),
+vi.mock("../../commands/agents.config.js", () => ({
   applyAgentConfig: mocks.applyAgentConfig,
   findAgentEntryIndex: mocks.findAgentEntryIndex,
+  listAgentEntries: mocks.listAgentEntries,
   pruneAgentConfig: mocks.pruneAgentConfig,
 }));
 
-vi.mock("../operator-run-authority.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../operator-run-authority.js")>()),
-  prepareGatewayOperatorRunAuthority: mocks.prepareGatewayOperatorRunAuthority,
-}));
-
-vi.mock("../../agents/auth-profiles/path-resolve.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../agents/auth-profiles/path-resolve.js")>()),
+vi.mock("../../agents/auth-profiles/path-resolve.js", async () => ({
+  ...(await vi.importActual<typeof import("../../agents/auth-profiles/path-resolve.js")>(
+    "../../agents/auth-profiles/path-resolve.js",
+  )),
   resolveSharedAuthStoreOwnership: () => mocks.sharedAuthStoreOwnership,
   resolveSharedAuthStorePath: () => "/resolved/agents/main/agent/openclaw-agent.sqlite",
-}));
-
-vi.mock("../../agents/auth-profiles/path-resolve.async.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../agents/auth-profiles/path-resolve.async.js")>()),
-  prepareSharedAuthStoreOwnership: async () => mocks.sharedAuthStoreOwnership,
 }));
 
 vi.mock("../../config/sessions/legacy-main-session-migration.js", () => ({
@@ -236,6 +267,7 @@ vi.mock("../../config/sessions.js", async (importOriginal) => ({
 vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/agent-scope.js")>()),
   listAgentIds: () => ["main"],
+  listAgentEntries: mocks.listAgentEntries,
   resolveDefaultAgentId: (cfg: unknown) => {
     const entries = getAgentList(cfg);
     if (entries.length !== 1) {
@@ -253,18 +285,17 @@ vi.mock("../../agents/agent-scope.js", async (importOriginal) => ({
   resolveAgentWorkspaceDir: mocks.resolveAgentWorkspaceDir,
 }));
 
+vi.mock("../../agents/simple-completion-runtime.js", () => ({
+  prepareSimpleCompletionModelForAgent: mocks.prepareSimpleCompletionModelForAgent,
+  completeWithPreparedSimpleCompletionModel: mocks.completeWithPreparedSimpleCompletionModel,
+}));
+
 vi.mock("../../agents/agent-dir-registry.js", () => ({
   isPathOwnedByAnotherRegisteredAgent: mocks.isPathOwnedByAnotherRegisteredAgent,
   normalizeAgentDirRegistryPath: mocks.normalizeAgentDirRegistryPath,
   registerResolvedAgentDir: mocks.registerResolvedAgentDir,
   resolveRegisteredAgentIdForDir: mocks.resolveRegisteredAgentIdForDir,
   unregisterResolvedAgentDir: mocks.unregisterResolvedAgentDir,
-}));
-
-// The synthetic filesystem cannot load a worker. The integration suite exercises the real lease.
-vi.mock("../../plugins/plugin-lifecycle-lease.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../plugins/plugin-lifecycle-lease.js")>()),
-  withPluginLifecycleLeaseAsync: (_options: unknown, run: () => Promise<unknown>) => run(),
 }));
 
 // mock-isolation: Handler tests inject deletion authority and settlement without real leases or workers.
@@ -299,7 +330,9 @@ vi.mock("../../agents/agent-lifecycle-registry.js", () => ({
       rollback: mocks.beginAgentDeletionRollback,
       runDatabaseCleanup: mocks.runAgentDatabaseCleanup,
       runWithWorker: async (operation: (scope: { execute: () => void }) => unknown) =>
-        operation({ execute: () => mocks.assertNoOpenClawAgentDatabaseLeases(_agentId, {}) }),
+        operation({
+          execute: () => mocks.assertNoOpenClawAgentDatabaseLeases(_agentId, {}),
+        }),
     })),
   claimCompletedAgentDeletion: mocks.claimCompletedAgentDeletion,
   isAgentDeletionBlocked: () => false,
@@ -312,7 +345,7 @@ vi.mock("../../state/openclaw-agent-db-readers.js", () => ({
 
 vi.mock("../../infra/agent-database-readers.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../infra/agent-database-readers.js")>()),
-  captureDeletedAgentDatabaseFences: mocks.captureDeletedAgentDatabaseFences,
+  hasDeletedAgentDatabases: mocks.hasDeletedAgentDatabases,
 }));
 
 vi.mock("../../infra/exec-approvals.js", async (importOriginal) => ({
@@ -332,10 +365,11 @@ vi.mock("../../state/openclaw-agent-db.js", () => ({
 
 // mock-isolation: Handler scenarios consume staged journal outcomes without shared-state storage.
 vi.mock("../../state/agent-deletion-journal.js", () => ({
+  readAgentDeletionJournal: mocks.readAgentDeletionJournal,
   readAgentDeletionJournalAsync: async () => mocks.readAgentDeletionJournal(),
   listPendingAgentDeletionJournalsAsync: async () => ({
     entries: mocks.listPendingAgentDeletionJournals(),
-    manualTemplateAgentIds: [],
+    manualClawAgentIds: [],
   }),
 }));
 
@@ -380,14 +414,21 @@ vi.mock("../../state/openclaw-agent-db-lease.js", () => ({
   assertNoOpenClawAgentDatabaseLeases: mocks.assertNoOpenClawAgentDatabaseLeases,
 }));
 
-vi.mock("../../agents/workspace.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../agents/workspace.js")>()),
-  ensureAgentWorkspace: mocks.ensureAgentWorkspace,
-  isWorkspaceSetupCompleted: mocks.isWorkspaceSetupCompleted,
-}));
+vi.mock("../../agents/workspace.js", async () => {
+  const actual = await vi.importActual<typeof import("../../agents/workspace.js")>(
+    "../../agents/workspace.js",
+  );
+  return {
+    ...actual,
+    ensureAgentWorkspace: mocks.ensureAgentWorkspace,
+    isWorkspaceSetupCompleted: mocks.isWorkspaceSetupCompleted,
+  };
+});
 
-vi.mock("../../agents/workspace-state-store.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../agents/workspace-state-store.js")>()),
+vi.mock("../../agents/workspace-state-store.js", async () => ({
+  ...(await vi.importActual<typeof import("../../agents/workspace-state-store.js")>(
+    "../../agents/workspace-state-store.js",
+  )),
   deleteWorkspaceState: mocks.deleteWorkspaceState,
   prepareWorkspaceStateDeletion: mocks.prepareWorkspaceStateDeletion,
 }));
@@ -407,24 +448,38 @@ vi.mock("../../plugin-sdk/browser-maintenance.js", () => ({
   movePathToTrash: mocks.movePathToTrash,
 }));
 
-const { expectTrashedWithinParent, expectNotTrashed } = createTrashAssertions(
-  mocks.movePathToTrash,
-);
+function expectTrashedWithinParent(pathname: string, declaredPath = pathname): void {
+  expect(mocks.movePathToTrash).toHaveBeenCalledWith(
+    pathname,
+    expect.objectContaining({
+      allowedRoots: expect.arrayContaining([path.dirname(declaredPath)]),
+    }),
+  );
+}
 
-vi.mock("../../utils.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../utils.js")>()),
-  resolveUserPath: (p: string) => `/resolved${p.startsWith("/") ? "" : "/"}${p}`,
-}));
+function expectNotTrashed(pathname: string): void {
+  expect(mocks.movePathToTrash.mock.calls.map(([target]) => target)).not.toContain(pathname);
+}
 
-// mock-isolation: Keep deletion lifecycle tests on synthetic config and session metadata without opening databases.
+vi.mock("../../utils.js", async () => {
+  const actual = await vi.importActual<typeof import("../../utils.js")>("../../utils.js");
+  return {
+    ...actual,
+    resolveUserPath: (p: string) => `/resolved${p.startsWith("/") ? "" : "/"}${p}`,
+  };
+});
+
+// mock-isolation: Preserve canonical key logic without bringing database lookup into this fixture.
 vi.mock("../session-utils.js", async () => ({
   resolveSessionStoreKey: (await import("../session-store-key.js")).resolveSessionStoreKey,
   listAgentsForGateway: mocks.listAgentsForGateway,
 }));
 
-vi.mock("../../infra/fs-safe.js", async (importOriginal) => {
+vi.mock("../../infra/fs-safe.js", async () => {
+  const actual =
+    await vi.importActual<typeof import("../../infra/fs-safe.js")>("../../infra/fs-safe.js");
   return {
-    ...(await importOriginal<typeof import("../../infra/fs-safe.js")>()),
+    ...actual,
     root: vi.fn(async (rootDir: string) => ({
       rootReal: rootDir,
       open: async (relativePath: string, options?: Record<string, unknown>) =>
@@ -436,15 +491,24 @@ vi.mock("../../infra/fs-safe.js", async (importOriginal) => {
         relativePath: string,
         data: string | Buffer,
         options?: Record<string, unknown>,
-      ) => await mocks.rootWrite({ rootDir, relativePath, data, ...options }),
+      ) =>
+        await mocks.rootWrite({
+          rootDir,
+          relativePath,
+          data,
+          ...options,
+        }),
     })),
   };
 });
 
-// Cover both namespace and default imports of the filesystem.
-vi.mock("node:fs/promises", async (importOriginal) => {
+// Mock node:fs/promises – agents.ts uses `import fs from "node:fs/promises"`
+// which resolves to the module namespace default, so we spread actual and
+// override the methods we need, plus set `default` explicitly.
+vi.mock("node:fs/promises", async () => {
+  const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
   const patched = {
-    ...(await importOriginal<typeof import("node:fs/promises")>()),
+    ...actual,
     mkdir: mocks.fsMkdir,
     appendFile: mocks.fsAppendFile,
     readFile: mocks.fsReadFile,
@@ -458,33 +522,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...patched, default: patched };
 });
 
-// mock-isolation: exercise creation ordering without model calls or a second transcript writer.
-vi.mock(import("./agents-onboarding.js"), () => ({
-  prepareAgentOnboarding: mocks.prepareAgentOnboarding,
-  completeAgentOnboarding: mocks.completeAgentOnboarding,
-  startAgentOnboardingConversation: mocks.startAgentOnboardingConversation,
-}));
-
-const agentConfigOwner = await vi.importActual<typeof import("../../commands/agents.config.js")>(
-  "../../commands/agents.config.js",
-);
 const { agentsHandlers } = await import("./agents.js");
-let restoreLifecyclePersistence: (() => void) | undefined;
-
-afterEach(() => {
-  restoreLifecyclePersistence?.();
-  memorySessionActorOwners.reset();
-});
 
 beforeEach(() => {
-  // The roster fixture owns synthetic storage; cancellation authority stays real.
-  const lifecyclePersistence = vi
-    .spyOn(lifecycleState, "persistGatewaySessionLifecycleEvent")
-    .mockImplementation(async (params) => params.assertCommitAllowed?.());
-  restoreLifecyclePersistence = () => lifecyclePersistence.mockRestore();
   vi.mocked(root).mockReset();
   mocks.writeConfigFile.mockReset().mockResolvedValue(undefined);
-  mocks.configApplicationStatus.mockReset().mockReturnValue("applied");
   mocks.omitConfigMutationResult = false;
   mocks.sharedAuthStoreOwnership = { location: "legacy-main" };
   mocks.migrateLegacyMainSessionKeys.mockReset().mockResolvedValue({
@@ -532,15 +574,36 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (_agentId: string, commit: () => Promise<unknown>) => await commit());
   mocks.loadConfigReturn = {};
-  mocks.findAgentEntryIndex.mockImplementation(agentConfigOwner.findAgentEntryIndex);
-  mocks.applyAgentConfig.mockImplementation(agentConfigOwner.applyAgentConfig);
-  mocks.resolveAgentWorkspaceDir.mockImplementation(
-    (cfg: unknown, agentId?: string) =>
-      getAgentList(cfg).find((entry) => entry.id === (agentId ?? ""))?.workspace ??
-      "/workspace/" + (agentId ?? ""),
+  mocks.listAgentEntries.mockImplementation((cfg: unknown) => getAgentList(cfg));
+  mocks.findAgentEntryIndex.mockImplementation((list: unknown, agentId?: string) =>
+    (Array.isArray(list) ? (list as MockAgentEntry[]) : []).findIndex(
+      (entry) => entry.id === agentId,
+    ),
   );
-  mocks.rootOpen.mockResolvedValue(makeRootOpen());
-  mocks.rootRead.mockResolvedValue(makeRootRead());
+  mocks.applyAgentConfig.mockImplementation((cfg: unknown, opts: unknown) =>
+    mergeAgentConfig(cfg, opts),
+  );
+  mocks.resolveAgentWorkspaceDir.mockImplementation((cfg: unknown, agentId?: string) =>
+    resolveMockWorkspaceDir(cfg, agentId),
+  );
+  const handle = { close: vi.fn(async () => {}) };
+  mocks.rootOpen.mockResolvedValue({
+    handle,
+    containment: "best-effort",
+    realPath: "/workspace/test-agent/AGENTS.md",
+    stat: makeFileStat({ size: 0, mtimeMs: 0 }),
+    exactIdentity: { dev: 1n, ino: 1n },
+    async [Symbol.asyncDispose]() {
+      await handle.close();
+    },
+  });
+  mocks.rootRead.mockResolvedValue({
+    buffer: Buffer.from(""),
+    containment: "best-effort",
+    realPath: "/workspace/test-agent/AGENTS.md",
+    stat: makeFileStat({ size: 0, mtimeMs: 0 }),
+    exactIdentity: { dev: 1n, ino: 1n },
+  });
   mocks.rootStat.mockImplementation(async ({ rootDir, relativePath }) => {
     const stat = await mocks.fsLstat(path.join(rootDir, relativePath), { bigint: true });
     return {
@@ -560,9 +623,11 @@ beforeEach(() => {
 function createContext() {
   return {
     getRuntimeConfig: () => mocks.loadConfigReturn,
+    chatAbortControllers: new Map(),
+    chatQueuedTurns: new Map(),
     dedupe: new Map(),
     cron: { removeAgentJobsTransactional: mocks.cronRemoveAgentJobsTransactional },
-    logGateway: { warn: mocks.logGatewayWarn, isEnabled: () => false },
+    logGateway: { warn: mocks.logGatewayWarn },
   };
 }
 
@@ -587,70 +652,6 @@ async function call(method: keyof typeof agentsHandlers, params: Record<string, 
   return respond;
 }
 
-function createHarness() {
-  return {
-    mocks,
-    makeCall,
-    call,
-    makeFileStat,
-    createEnoentError,
-    resume: () => resumeAgentDeletions(createContext() as never),
-    expectTrashedWithinParent,
-    expectNotTrashed,
-  };
-}
-
-async function deleteAgent(expected: Record<string, unknown> = { ok: true }) {
-  const result = expectRespondOk(await call("agents.delete", { agentId: "test-agent" }), expected);
-  expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
-  return result;
-}
-
-function stageDeletionJournal(journal = deletionJournal()) {
-  mocks.loadConfigReturn = agentConfig({ main: {} });
-  mocks.readAgentDeletionJournal.mockReturnValue(journal);
-  return journal;
-}
-
-function journalPath(journal: ReturnType<typeof deletionJournal>, pathname: string) {
-  return expectDefined(
-    journal.cleanupPaths.find((entry) => entry.path === pathname),
-    `cleanup record for ${pathname}`,
-  );
-}
-
-function trashCalls() {
-  return mocks.movePathToTrash.mock.calls.map(([pathname]) => pathname);
-}
-
-function mockSymlinkPaths(
-  link: string,
-  target: string,
-  agentDir = link,
-  resolve: (pathname: string) => string = (pathname) => pathname.replace(link, target),
-) {
-  mocks.resolveRegisteredAgentIdForDir.mockImplementation((pathname) =>
-    pathname === agentDir ? "test-agent" : undefined,
-  );
-  mocks.normalizeAgentDirRegistryPath.mockImplementation((pathname) =>
-    pathname.replace(link, target),
-  );
-  mocks.fsRealpath.mockImplementation(async (pathname) => resolve(pathname));
-}
-
-function retryTrashOnce(failedPath: string) {
-  const trashed = new Set<string>();
-  let attempts = 0;
-  mocks.movePathToTrash.mockImplementation(async (pathname) => {
-    if (pathname === failedPath && attempts++ === 0) {
-      throw new Error("workspace trash failed");
-    }
-    trashed.add(pathname ?? "");
-    return "/trashed";
-  });
-  return trashed;
-}
-
 function makeCleanupStat(overrides: Partial<fs.BigIntStats> = {}): fs.BigIntStats {
   return Object.assign(fs.statSync(new URL(import.meta.url), { bigint: true }), {
     dev: 1n,
@@ -662,13 +663,12 @@ function makeCleanupStat(overrides: Partial<fs.BigIntStats> = {}): fs.BigIntStat
   });
 }
 
-async function listAgentFiles(agentId = "main") {
-  const result = mockCallArg(await call("agents.files.list", { agentId }), 0, 1);
-  return (
-    result as {
-      files: Array<{ name: string; missing: boolean; size?: number; expectedAbsent?: boolean }>;
-    }
-  ).files;
+async function listAgentFileNames(agentId = "main") {
+  const respond = await call("agents.files.list", { agentId });
+
+  const result = firstRespondResult(respond);
+  const files = (result as { files: Array<{ name: string }> }).files;
+  return files.map((file) => file.name);
 }
 
 function expectNotFoundResponseAndNoWrite(respond: ReturnType<typeof vi.fn>) {
@@ -686,6 +686,9 @@ async function expectUnsafeWorkspaceFile(method: "agents.files.get" | "agents.fi
 }
 
 beforeEach(() => {
+  mocks.fsReadFile.mockImplementation(async () => {
+    throw createEnoentError();
+  });
   mocks.fsStat.mockImplementation(async () => {
     throw createEnoentError();
   });
@@ -698,74 +701,289 @@ beforeEach(() => {
     async () =>
       ({
         stat: async () => makeFileStat(),
+        readFile: async () => Buffer.from(""),
         truncate: async () => {},
         writeFile: async () => {},
         close: async () => {},
       }) as unknown,
   );
-  vi.clearAllMocks();
 });
 
-registerAgentCreateTests({ mocks, call, createContext, agentsHandlers });
-
-describe("agents.update", () => {
+describe("agents.create", () => {
   beforeEach(() => {
-    mocks.loadConfigReturn = agentConfig({
-      "test-agent": {
-        workspace: "/workspace/test-agent",
-        identity: { name: "Current Agent", theme: "steady", emoji: "🐢" },
-      },
+    vi.clearAllMocks();
+    mocks.hasDeletedAgentDatabases.mockReturnValue(false);
+    mocks.reviveAgentDatabases.mockReset().mockResolvedValue(undefined);
+    mocks.loadConfigReturn = {
+      agents: { entries: { main: {} } },
+    };
+  });
+
+  it("creates a new agent successfully", async () => {
+    const { respond, promise } = makeCall("agents.create", {
+      name: "Test Agent",
+      workspace: "/home/user/agents/test",
+    });
+    await promise;
+
+    expectRespondOk(respond, {
+      ok: true,
+      agentId: "test-agent",
+      name: "Test Agent",
+    });
+    expect(mocks.ensureAgentWorkspace).toHaveBeenCalled();
+    expect(mocks.writeConfigFile).toHaveBeenCalled();
+  });
+
+  it("passes description into the agent config on create", async () => {
+    const { promise } = makeCall("agents.create", {
+      name: "Described Agent",
+      workspace: "/home/user/agents/described",
+      description: "Handles fast lookups.",
+    });
+    await promise;
+
+    const createCall = mocks.applyAgentConfig.mock.calls.find(
+      (call) => (call[1] as { description?: string }).description === "Handles fast lookups.",
+    );
+    expect(createCall).toBeDefined();
+  });
+
+  it("composes an agent prompt from a brief via the default model", async () => {
+    const { respond, promise } = makeCall("agents.composePrompt", {
+      brief: "An agent that triages incoming bug reports.",
+    });
+    await promise;
+
+    expect(mocks.prepareSimpleCompletionModelForAgent).toHaveBeenCalled();
+    expect(mocks.completeWithPreparedSimpleCompletionModel).toHaveBeenCalled();
+    expectRespondOk(respond, { ok: true, prompt: "# Composed\n\n## Core Truths\n- you help" });
+  });
+
+  it("defaults an omitted workspace", async () => {
+    const { respond, promise } = makeCall("agents.create", { name: "Test Agent" });
+
+    await promise;
+
+    expect(mocks.resolveAgentWorkspaceDir).toHaveBeenCalledWith(expect.any(Object), "test-agent");
+    expectRespondOk(respond, {
+      ok: true,
+      agentId: "test-agent",
+      workspace: "/resolved/workspace/test-agent",
     });
   });
 
+  it("sets up the workspace before publishing agent config", async () => {
+    const callOrder: string[] = [];
+    mocks.ensureAgentWorkspace.mockImplementation(async () => {
+      callOrder.push("ensureAgentWorkspace");
+      return { dir: "/resolved/tmp/ws", identityPathCreated: false };
+    });
+    mocks.writeConfigFile.mockImplementation(async () => {
+      callOrder.push("writeConfigFile");
+    });
+
+    const { promise } = makeCall("agents.create", {
+      name: "Order Test",
+      workspace: "/tmp/ws",
+    });
+    await promise;
+
+    expect(callOrder).toEqual(["ensureAgentWorkspace", "writeConfigFile"]);
+  });
+
+  it("routes main through the canonical shared-auth creation gate", async () => {
+    mocks.loadConfigReturn = { agents: { list: [{ id: "robby" }] } };
+    const { respond, promise } = makeCall("agents.create", {
+      name: "main",
+      workspace: "/tmp/ws",
+    });
+    await promise;
+
+    expectRespondErrorContaining(respond, "owns the shared auth store");
+    expect(mocks.migrateLegacyMainSessionKeys).toHaveBeenCalledOnce();
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+  });
+
+  it("creates main through the canonical service after both gates clear", async () => {
+    mocks.loadConfigReturn = { agents: { list: [{ id: "robby" }] } };
+    mocks.sharedAuthStoreOwnership = { location: "state-db" };
+
+    const { respond, promise } = makeCall("agents.create", {
+      name: "main",
+      workspace: "/tmp/ws",
+    });
+    await promise;
+
+    expectRespondOk(respond, { ok: true, agentId: "main", name: "main" });
+    expect(mocks.writeConfigFile).toHaveBeenCalledOnce();
+  });
+
+  it.each(RESERVED_SYSTEM_AGENT_IDS_FOR_TEST)(
+    "rejects creating an agent with reserved system-agent id %s",
+    async (name) => {
+      const { respond, promise } = makeCall("agents.create", {
+        name,
+        workspace: "/tmp/ws",
+      });
+      await promise;
+
+      expectRespondErrorContaining(respond, `"${name}" is reserved`);
+      expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects creating a duplicate agent", async () => {
+    mocks.findAgentEntryIndex.mockReturnValue(0);
+
+    const { respond, promise } = makeCall("agents.create", {
+      name: "Existing",
+      workspace: "/tmp/ws",
+    });
+    await promise;
+
+    expectRespondErrorContaining(respond, "already exists");
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+  });
+
+  registerAgentCreationCommitTests({
+    ...mocks,
+    create: (params) => makeCall("agents.create", params),
+    configuredConfig: () => mocks.loadConfigReturn,
+  });
+});
+
+describe("agents.update", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.loadConfigReturn = {
+      agents: {
+        entries: {
+          "test-agent": {
+            workspace: "/workspace/test-agent",
+            identity: {
+              name: "Current Agent",
+              theme: "steady",
+              emoji: "🐢",
+            },
+          },
+        },
+      },
+    };
+  });
+
+  it("updates an existing agent successfully", async () => {
+    const { respond, promise } = makeCall("agents.update", {
+      agentId: "test-agent",
+      name: "Updated Name",
+    });
+    await promise;
+
+    expect(respond).toHaveBeenCalledWith(true, { ok: true, agentId: "test-agent" }, undefined);
+    expect(mocks.writeConfigFile).toHaveBeenCalled();
+  });
+
+  it("forwards a thinking-level override to the agent config", async () => {
+    const { respond, promise } = makeCall("agents.update", {
+      agentId: "test-agent",
+      thinkingDefault: "medium",
+    });
+    await promise;
+
+    expectRespondOk(respond, { ok: true, agentId: "test-agent" });
+    const configOptions = expectRecordFields(mockCallArg(mocks.applyAgentConfig, 0, 1), {
+      thinkingDefault: "medium",
+    });
+    expect(configOptions.thinkingDefault).toBe("medium");
+  });
+
+  it("rejects an unknown thinking level at the RPC boundary", async () => {
+    const { respond, promise } = makeCall("agents.update", {
+      agentId: "test-agent",
+      thinkingDefault: "turbo",
+    });
+    await promise;
+
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+    expect(mocks.applyAgentConfig).not.toHaveBeenCalled();
+  });
+
   it("rejects updating a nonexistent agent", async () => {
-    const respond = await call("agents.update", { agentId: "nonexistent" });
+    mocks.findAgentEntryIndex.mockReturnValue(-1);
+
+    const respond = await call("agents.update", {
+      agentId: "nonexistent",
+    });
 
     expectNotFoundResponseAndNoWrite(respond);
   });
 
   it("returns not found when a concurrent delete wins the update race", async () => {
-    mocks.findAgentEntryIndex.mockReturnValueOnce(0).mockReturnValue(-1);
+    let findCallCount = 0;
+    mocks.findAgentEntryIndex.mockImplementation(() => {
+      findCallCount += 1;
+      return findCallCount >= 2 ? -1 : 0;
+    });
 
-    const respond = await call("agents.update", { agentId: "test-agent", model: "gpt-5.5" });
+    const respond = await call("agents.update", {
+      agentId: "test-agent",
+      model: "gpt-5.5",
+    });
 
     expectNotFoundResponseAndNoWrite(respond);
   });
 
   it("clears an existing model override", async () => {
-    mocks.loadConfigReturn = agentConfig(
-      {
-        "test-agent": {
-          workspace: "/workspace/test-agent",
-          model: "anthropic/claude-sonnet-4-6",
+    mocks.loadConfigReturn = {
+      agents: {
+        defaults: { model: { primary: "openai/gpt-5.6-luna" } },
+        entries: {
+          "test-agent": {
+            workspace: "/workspace/test-agent",
+            model: "anthropic/claude-sonnet-4-6",
+          },
         },
       },
-      { model: { primary: "openai/gpt-5.6-luna" } },
-    );
+    };
 
-    const respond = await call("agents.update", { agentId: "test-agent", model: null });
+    const respond = await call("agents.update", {
+      agentId: "test-agent",
+      model: null,
+    });
 
     expectRespondOk(respond, { ok: true, agentId: "test-agent" });
-    const agent = expectDefined(
-      getAgentList(mockCallArg(mocks.writeConfigFile)).find((entry) => entry.id === "test-agent"),
-      "persisted test agent",
-    );
+    expectRecordFields(mockCallArg(mocks.applyAgentConfig, 0, 1), { model: null });
+    const persisted = expectRecordFields(mockCallArg(mocks.writeConfigFile), {});
+    const agents = expectRecordFields(persisted.agents, {});
+    const entries = expectRecordFields(agents.entries, {});
+    const agent = expectRecordFields(entries["test-agent"], {});
     expect(agent).not.toHaveProperty("model");
   });
 
-  registerAgentIdentityUpdateTests(createHarness());
+  registerAgentIdentityUpdateTests({
+    mocks,
+    makeCall,
+    makeFileStat,
+    createEnoentError,
+  });
 });
 
 describe("agents.delete", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     mocks.resolveAgentDir.mockImplementation((_cfg?: unknown, agentId?: string) =>
       agentId === "main" ? "/agents/main/agent" : "/agents/test-agent",
     );
     mocks.fsLstat.mockResolvedValue(makeCleanupStat());
-    mocks.loadConfigReturn = agentConfig({
-      "test-agent": { workspace: "/workspace/test-agent" },
-      main: {},
-    });
+    mocks.fsRealpath.mockImplementation(async (pathname: string) => pathname);
+    mocks.loadConfigReturn = {
+      agents: {
+        entries: {
+          "test-agent": { workspace: "/workspace/test-agent" },
+          main: {},
+        },
+      },
+    };
     mocks.pruneAgentConfig.mockImplementation((cfg, agentId) => {
       const config = structuredClone(cfg);
       delete config.agents?.entries?.[agentId];
@@ -775,55 +993,161 @@ describe("agents.delete", () => {
     mocks.purgeAgentSessionStoreEntries.mockReset().mockResolvedValue(false);
   });
 
-  const recoveryHarness = createHarness();
+  const recoveryHarness = {
+    mocks,
+    makeCall,
+    call,
+    resume: () => resumeAgentDeletions(createContext() as never),
+    expectTrashedWithinParent,
+    expectNotTrashed,
+  };
   registerAgentDeleteDrainRecoveryTests(recoveryHarness);
 
   it("rejects deleting the auth-inheritance owner before starting cleanup", async () => {
     mocks.sharedAuthStoreOwnership = { location: "state-db" };
-    mocks.loadConfigReturn = agentConfig(
-      { "test-agent": { workspace: "/workspace/test-agent" }, main: {} },
-      { authInheritance: { agentId: "test-agent" } },
-    );
+    mocks.loadConfigReturn = {
+      agents: {
+        defaults: { authInheritance: { agentId: "test-agent" } },
+        entries: {
+          "test-agent": { workspace: "/workspace/test-agent" },
+          main: {},
+        },
+      },
+    };
     const respond = await call("agents.delete", { agentId: "test-agent" });
 
     expectRespondErrorContaining(respond, "agents.defaults.authInheritance.agentId");
-    expectUncalled(
-      mocks.cronRemoveAgentJobsTransactional,
-      mocks.writeConfigFile,
-      mocks.movePathToTrash,
-    );
+    expect(mocks.cronRemoveAgentJobsTransactional).not.toHaveBeenCalled();
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
   });
 
-  registerAgentDeletionAuthorityTests({ mocks, call });
+  it("removes only the deleted agent's authority before committing its roster removal", async () => {
+    const cronJobs = [
+      { id: "deleted-job", agentId: "test-agent" },
+      { id: "other-job", agentId: "other-agent" },
+    ];
+    const approvals = new Set(["test-agent", "other-agent"]);
+    const events: string[] = [];
+    mocks.cronRemoveAgentJobsTransactional.mockImplementation(
+      async (agentId: string, commit: () => Promise<unknown>) => {
+        const snapshot = structuredClone(cronJobs);
+        cronJobs.splice(0, cronJobs.length, ...cronJobs.filter((job) => job.agentId !== agentId));
+        events.push("cron");
+        try {
+          return await commit();
+        } catch (error) {
+          cronJobs.splice(0, cronJobs.length, ...snapshot);
+          throw error;
+        }
+      },
+    );
+    mocks.withAgentExecApprovalsRemoved.mockImplementation(
+      async (agentId: string, commit: () => Promise<unknown>) => {
+        const existed = approvals.delete(agentId);
+        events.push("approvals");
+        try {
+          return await commit();
+        } catch (error) {
+          if (existed) {
+            approvals.add(agentId);
+          }
+          throw error;
+        }
+      },
+    );
+    mocks.writeConfigFile.mockImplementationOnce(async () => {
+      events.push("config");
+    });
+    mocks.unregisterResolvedAgentDir.mockImplementationOnce(() => {
+      events.push("directory");
+      return true;
+    });
+    mocks.closeOpenClawAgentDatabaseByPath.mockImplementation(() => {
+      events.push("database");
+      return true;
+    });
+
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    const result = expectRespondOk(respond, {
+      ok: true,
+      agentId: "test-agent",
+      removedBindings: 2,
+      failed: [],
+    });
+    expect(result).not.toHaveProperty("purgeFailed");
+    expect(result.removed).toEqual(
+      expect.arrayContaining([
+        { path: "/workspace/test-agent", method: "trash" },
+        { path: "/agents/test-agent", method: "trash" },
+        { path: "/transcripts/test-agent", method: "trash" },
+      ]),
+    );
+    expect(mocks.writeConfigFile).toHaveBeenCalledWith(expect.anything(), {
+      allowConfigSizeDrop: true,
+      assertConfigPathForWrite: mocks.assertAgentDeletionCurrentFinal,
+      beforeCommit: mocks.assertAgentDeletionCurrentAsync,
+      allowedAgentRosterRemovals: ["test-agent"],
+    });
+    expect(mocks.deleteWorkspaceState).toHaveBeenCalledWith(
+      { workspaceDir: "/workspace/test-agent" },
+      {
+        deletion: expect.objectContaining({ assertCurrentHost: mocks.assertAgentDeletionCurrent }),
+      },
+    );
+    expect(cronJobs).toEqual([{ id: "other-job", agentId: "other-agent" }]);
+    expect(approvals).toEqual(new Set(["other-agent"]));
+    expect(mocks.cronRemoveAgentJobsTransactional).toHaveBeenCalledWith(
+      "test-agent",
+      expect.any(Function),
+    );
+    expect(mocks.withAgentExecApprovalsRemoved).toHaveBeenCalledWith(
+      "test-agent",
+      expect.any(Function),
+      expect.objectContaining({ assertCurrentHost: mocks.assertAgentDeletionCurrent }),
+    );
+    expect(mocks.closeOpenClawAgentDatabaseByPath).toHaveBeenCalledWith(
+      "/agents/test-agent/openclaw-agent.sqlite",
+      "test-agent",
+    );
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledWith({ unregisterDatabases: true });
+    expect(mocks.unregisterResolvedAgentDir).toHaveBeenCalledWith({
+      agentId: "test-agent",
+      agentDir: "/agents/test-agent",
+    });
+    expect(events).toEqual(["database", "database", "cron", "approvals", "config", "directory"]);
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
+  });
 
   registerAgentDeleteRollbackTests(recoveryHarness);
 
-  it.each([false, true])(
-    "preserves deletion authority without a mutation result (committed=%s)",
-    async (committed) => {
-      mocks.omitConfigMutationResult = true;
-      if (!committed) {
-        mocks.pruneAgentConfig.mockReturnValueOnce({
-          config: mocks.loadConfigReturn,
-          removedBindings: 0,
-        });
-      }
+  it("does not perform destructive cleanup without a config deletion result", async () => {
+    mocks.omitConfigMutationResult = true;
+    mocks.pruneAgentConfig.mockReturnValueOnce({
+      config: mocks.loadConfigReturn,
+      removedBindings: 0,
+    });
 
-      const { promise } = makeCall("agents.delete", { agentId: "test-agent" });
+    const { promise } = makeCall("agents.delete", { agentId: "test-agent" });
 
-      await expect(promise).rejects.toThrow("config mutation did not return its target");
-      expect(mocks.movePathToTrash).not.toHaveBeenCalled();
-      expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalledWith({
-        unregisterDatabases: true,
-      });
-      if (committed) {
-        expect(mocks.beginAgentDeletionRollback).not.toHaveBeenCalled();
-      } else {
-        expect(mocks.closeOpenClawAgentDatabaseByPath).toHaveBeenCalledTimes(1);
-        expect(mocks.beginAgentDeletionRollback).toHaveBeenCalledOnce();
-      }
-    },
-  );
+    await expect(promise).rejects.toThrow("config mutation did not return its target");
+    expect(mocks.closeOpenClawAgentDatabaseByPath).toHaveBeenCalledTimes(2);
+    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
+    expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalledWith({ unregisterDatabases: true });
+    expect(mocks.beginAgentDeletionRollback).toHaveBeenCalledOnce();
+  });
+
+  it("keeps authority removed when the committed config omits its mutation result", async () => {
+    mocks.omitConfigMutationResult = true;
+
+    const { promise } = makeCall("agents.delete", { agentId: "test-agent" });
+
+    await expect(promise).rejects.toThrow("config mutation did not return its target");
+    expect(mocks.beginAgentDeletionRollback).not.toHaveBeenCalled();
+    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
+    expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalledWith({ unregisterDatabases: true });
+  });
 
   it("converges after partial cleanup and makes the agent id recreatable", async () => {
     const journal = deletionJournal({
@@ -831,20 +1155,30 @@ describe("agents.delete", () => {
       workspaceDir: "/workspace/test-agent",
       sessionsDir: "/transcripts/test-agent",
     });
-    const trashed = retryTrashOnce(journal.workspaceDir);
+    const trashed = new Set<string>();
+    let workspaceAttempts = 0;
     mocks.fsLstat.mockImplementation(async (pathname: unknown) => {
       if (trashed.has(String(pathname))) {
         throw createEnoentError();
       }
       return makeCleanupStat();
     });
-
+    mocks.movePathToTrash.mockImplementation(async (pathname?: string) => {
+      if (pathname === journal.workspaceDir && workspaceAttempts++ === 0) {
+        throw new Error("workspace trash failed");
+      }
+      trashed.add(pathname ?? "");
+      return "/trashed";
+    });
     mocks.beginAgentDeletionFinish.mockImplementation(() => {
       journal.cleanupCompleted = true;
     });
     mocks.readAgentDeletionJournal.mockReturnValue(journal);
 
-    expectPendingDeletion(await call("agents.delete", { agentId: "test-agent" }), {
+    const firstDelete = makeCall("agents.delete", { agentId: "test-agent" });
+    await firstDelete.promise;
+
+    expectPendingDeletion(firstDelete.respond, {
       failed: [{ path: journal.workspaceDir, reason: "workspace trash failed" }],
     });
     expect(mocks.purgeAgentSessionStoreEntries.mock.invocationCallOrder[0]).toBeLessThan(
@@ -854,20 +1188,21 @@ describe("agents.delete", () => {
       mocks.movePathToTrash.mock.invocationCallOrder[0]!,
     );
     expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalled();
+    expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalledWith({ unregisterDatabases: true });
     expect(mocks.unregisterResolvedAgentDir).toHaveBeenCalledWith({
       agentId: "test-agent",
       agentDir: journal.agentDir,
     });
-    expect(journalPath(journal, journal.agentDir).done).toBe(true);
-    const agentDirMoveCount = trashCalls().filter(
-      (pathname) => pathname === journal.agentDir,
+    const completedAgentDir = journal.cleanupPaths.find((entry) => entry.path === journal.agentDir);
+    expect(completedAgentDir?.done).toBe(true);
+    const agentDirMoveCount = mocks.movePathToTrash.mock.calls.filter(
+      ([pathname]) => pathname === journal.agentDir,
     ).length;
     trashed.delete(journal.agentDir);
     mocks.readAgentDeletionJournal.mockReturnValue(journal);
-    expectRespondErrorContaining(
-      await call("agents.create", { name: "Test Agent" }),
-      "still pending",
-    );
+    const blockedCreate = makeCall("agents.create", { name: "Test Agent" });
+    await blockedCreate.promise;
+    expectRespondErrorContaining(blockedCreate.respond, "still pending");
 
     mocks.closeDeletedAgentDatabases.mockRejectedValueOnce(new Error("native reader close failed"));
     const trashAttempts = mocks.movePathToTrash.mock.calls.length;
@@ -877,16 +1212,19 @@ describe("agents.delete", () => {
     expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalled();
     expect(journal.cleanupCompleted).toBe(false);
 
-    await deleteAgent({ failed: [] });
-    expect(trashCalls().filter((pathname) => pathname === journal.agentDir)).toHaveLength(
-      agentDirMoveCount,
-    );
+    const recovery = makeCall("agents.delete", { agentId: "test-agent" });
+    await recovery.promise;
+
+    expectRespondOk(recovery.respond, { failed: [] });
+    expect(
+      mocks.movePathToTrash.mock.calls.filter(([pathname]) => pathname === journal.agentDir),
+    ).toHaveLength(agentDirMoveCount);
     expect(trashed.has(journal.agentDir)).toBe(false);
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
     expect(journal.cleanupCompleted).toBe(true);
-    expectRespondOk(await call("agents.create", { name: "Test Agent" }), {
-      ok: true,
-      agentId: "test-agent",
-    });
+    const recreated = makeCall("agents.create", { name: "Test Agent" });
+    await recreated.promise;
+    expectRespondOk(recreated.respond, { ok: true, agentId: "test-agent" });
   });
 
   it("sweeps leaked files that appeared at prepared-absent journal paths", async () => {
@@ -896,12 +1234,23 @@ describe("agents.delete", () => {
       workspaceDir,
       databasePaths: [workspaceAlias],
       cleanupPaths: [
-        cleanupPath("/journal/agent", { dev: 1, ino: 10, done: true }),
-        cleanupPath(workspaceDir, { parentPath: "/journal" }),
-        cleanupPath("/journal/sessions", { dev: 1, ino: 30, done: true }),
+        cleanupPath("/journal/agent", {
+          dev: 1,
+          ino: 10,
+          done: true,
+        }),
+        cleanupPath(workspaceDir, {
+          parentPath: "/journal",
+        }),
+        cleanupPath("/journal/sessions", {
+          dev: 1,
+          ino: 30,
+          done: true,
+        }),
       ],
     });
-    stageDeletionJournal(journal);
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
+    mocks.readAgentDeletionJournal.mockReturnValue(journal);
     mocks.fsRealpath.mockImplementation(async (pathname: string) =>
       pathname === workspaceAlias ? workspaceDir : pathname,
     );
@@ -909,11 +1258,17 @@ describe("agents.delete", () => {
       makeCleanupStat({ dev: 2n, ino: pathname === workspaceDir ? 200n : 100n }),
     );
 
-    await deleteAgent({ failed: [] });
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    expectRespondOk(respond, { failed: [] });
+    // The journal fence blocked legitimate claims while this path was prepared
+    // absent, so the appeared occupant is leaked deleted-agent state: sweep it
+    // instead of preserving it and finishing over a surviving tree.
     expectTrashedWithinParent(workspaceDir);
-    const appearedRecord = journalPath(journal, workspaceDir);
+    const appearedRecord = journal.cleanupPaths.find((entry) => entry.path === workspaceDir);
     expect(appearedRecord).toMatchObject({ done: true });
     expect(appearedRecord).not.toHaveProperty("note");
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("protects a pending ancestor when a done descendant is recreated", async () => {
@@ -929,10 +1284,15 @@ describe("agents.delete", () => {
           ino: 10,
           done: true,
         }),
-        cleanupPath(workspaceDir, { parentPath: "/journal", dev: 1, ino: 20 }),
+        cleanupPath(workspaceDir, {
+          parentPath: "/journal",
+          dev: 1,
+          ino: 20,
+        }),
       ],
     });
-    stageDeletionJournal(journal);
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
+    mocks.readAgentDeletionJournal.mockReturnValue(journal);
     mocks.fsLstat.mockImplementation(async (pathname: unknown) => {
       if (pathname !== completedChild && pathname !== workspaceDir) {
         throw createEnoentError();
@@ -943,12 +1303,16 @@ describe("agents.delete", () => {
       });
     });
 
-    await deleteAgent({ failed: [] });
-    expectNotTrashed(completedChild, workspaceDir);
-    expect(journalPath(journal, workspaceDir)).toMatchObject({
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    expectRespondOk(respond, { failed: [] });
+    expectNotTrashed(completedChild);
+    expectNotTrashed(workspaceDir);
+    expect(journal.cleanupPaths.find((entry) => entry.path === workspaceDir)).toMatchObject({
       done: true,
       note: "completed cleanup path is occupied; replacement preserved",
     });
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("treats a source that disappears during Trash as successful cleanup", async () => {
@@ -966,27 +1330,41 @@ describe("agents.delete", () => {
       return "/trashed";
     });
 
-    const result = await deleteAgent({ failed: [] });
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    const result = expectRespondOk(respond, { failed: [] });
     expect(result.removed).toEqual(
       expect.arrayContaining([{ path: "/workspace/test-agent", method: "missing" }]),
     );
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("does not move a symlink ancestor when its canonical descendant fails", async () => {
     const agentLink = "/deep/journal/link";
     const agentTarget = "/target";
-    stageDeletionJournal(
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
+    mocks.readAgentDeletionJournal.mockReturnValue(
       deletionJournal({
         agentDir: agentLink,
         workspaceDir: "/deep",
         sessionsDir: "/deep/sessions",
       }),
     );
-    mockSymlinkPaths(agentLink, agentTarget);
-    mocks.fsLstat.mockImplementation(async (pathname: unknown) =>
-      makeCleanupStat({ isSymbolicLink: () => pathname === agentLink }),
+    mocks.resolveRegisteredAgentIdForDir.mockImplementation((pathname?: string) =>
+      pathname === agentLink ? "test-agent" : undefined,
     );
-    mocks.movePathToTrash.mockImplementation(async (pathname) => {
+    mocks.normalizeAgentDirRegistryPath.mockImplementation((pathname: string) =>
+      pathname.replace(agentLink, agentTarget),
+    );
+    mocks.fsRealpath.mockImplementation(async (pathname: string) =>
+      pathname.replace(agentLink, agentTarget),
+    );
+    mocks.fsLstat.mockImplementation(async (pathname: unknown) =>
+      makeCleanupStat({
+        isSymbolicLink: () => pathname === agentLink,
+      }),
+    );
+    mocks.movePathToTrash.mockImplementation(async (pathname?: string) => {
       if (pathname === agentTarget) {
         throw new Error("agent trash failed");
       }
@@ -998,17 +1376,22 @@ describe("agents.delete", () => {
     expectPendingDeletion(respond, {
       failed: [{ path: agentTarget, reason: "agent trash failed" }],
     });
-    expectNotTrashed(agentLink, "/deep");
+    expectNotTrashed(agentLink);
+    expectNotTrashed("/deep");
     expectTrashedWithinParent(agentTarget, agentLink);
-    expectUncalled(mocks.unregisterResolvedAgentDir, mocks.beginAgentDeletionFinish);
+    expect(mocks.unregisterResolvedAgentDir).not.toHaveBeenCalled();
+    expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalled();
   });
 
   it("does not trash a replacement at a journaled symlink path", async () => {
     const workspaceLink = "/journal/workspace-link";
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
     const journal = deletionJournal({
       workspaceDir: workspaceLink,
       cleanupPaths: [
-        cleanupPath("/canonical/workspace", { sourcePaths: [workspaceLink] }),
+        cleanupPath("/canonical/workspace", {
+          sourcePaths: [workspaceLink],
+        }),
         cleanupPath(workspaceLink, {
           parentPath: "/journal",
           kind: "symlink",
@@ -1018,14 +1401,21 @@ describe("agents.delete", () => {
         cleanupPath("/journal/sessions"),
       ],
     });
-    stageDeletionJournal(journal);
+    mocks.readAgentDeletionJournal.mockReturnValue(journal);
 
-    await deleteAgent({ failed: [] });
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    expectRespondOk(respond, { failed: [] });
     expectNotTrashed(workspaceLink);
-    expect(journalPath(journal, workspaceLink)).toMatchObject({
+    const replacementRecord = expectDefined(
+      journal.cleanupPaths.find((entry) => entry.path === workspaceLink),
+      "replacement cleanup record",
+    );
+    expect(replacementRecord).toMatchObject({
       done: true,
       note: "cleanup path changed from symlink before deletion",
     });
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("resolves a symlinked workspace and removes descendants before its target and link", async () => {
@@ -1036,20 +1426,36 @@ describe("agents.delete", () => {
     const workspaceTarget = "/real-tmp/workspace";
     const agentDir = `${workspaceLink}/agent`;
     const sessionsDir = `${workspaceLink}/transcripts`;
-    stageDeletionJournal(deletionJournal({ agentDir, workspaceDir: workspaceLink, sessionsDir }));
-    mockSymlinkPaths(workspaceLink, workspaceTarget, agentDir, (pathname) =>
-      pathname === workspaceParent
-        ? workspaceParentTarget
-        : pathname.replace(workspaceLink, workspaceTarget),
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
+    mocks.readAgentDeletionJournal.mockReturnValue(
+      deletionJournal({
+        agentDir,
+        workspaceDir: workspaceLink,
+        sessionsDir,
+      }),
     );
+    mocks.resolveRegisteredAgentIdForDir.mockImplementation((pathname?: string) =>
+      pathname === agentDir ? "test-agent" : undefined,
+    );
+    mocks.normalizeAgentDirRegistryPath.mockImplementation((pathname: string) =>
+      pathname.replace(workspaceLink, workspaceTarget),
+    );
+    mocks.fsRealpath.mockImplementation(async (pathname: string) => {
+      if (pathname === workspaceParent) {
+        return workspaceParentTarget;
+      }
+      return pathname.replace(workspaceLink, workspaceTarget);
+    });
     mocks.fsLstat.mockImplementation(async (pathname: unknown) =>
       makeCleanupStat({
         isSymbolicLink: () => pathname === workspaceLink || pathname === canonicalWorkspaceLink,
       }),
     );
 
-    await deleteAgent({ failed: [] });
-    const trashedPaths = trashCalls();
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    expectRespondOk(respond, { failed: [] });
+    const trashedPaths = mocks.movePathToTrash.mock.calls.map(([pathname]) => String(pathname));
     const targetIndex = trashedPaths.indexOf(workspaceTarget);
     expectTrashedWithinParent(`${workspaceTarget}/agent`, agentDir);
     expectTrashedWithinParent(`${workspaceTarget}/transcripts`, sessionsDir);
@@ -1063,6 +1469,7 @@ describe("agents.delete", () => {
       agentId: "test-agent",
       agentDir: `${workspaceTarget}/agent`,
     });
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("does not commit deletion when a journaled path cannot be resolved", async () => {
@@ -1079,7 +1486,9 @@ describe("agents.delete", () => {
     const { respond, promise } = makeCall("agents.delete", { agentId: "test-agent" });
     await expect(promise).rejects.toBe(resolutionError);
 
-    expectUncalled(respond, mocks.writeConfigFile, mocks.movePathToTrash);
+    expect(respond).not.toHaveBeenCalled();
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
     expect(mocks.beginAgentDeletionRollback).toHaveBeenCalledOnce();
     expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalled();
   });
@@ -1094,9 +1503,17 @@ describe("agents.delete", () => {
       workspaceDir: workspaceLink,
       sessionsDir: `${workspaceLink}/transcripts`,
     });
-    const trashed = retryTrashOnce(originalTarget);
-    stageDeletionJournal(journal);
-    mockSymlinkPaths(workspaceLink, originalTarget, journal.agentDir, (pathname) => {
+    const trashed = new Set<string>();
+    let workspaceAttempts = 0;
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
+    mocks.readAgentDeletionJournal.mockReturnValue(journal);
+    mocks.resolveRegisteredAgentIdForDir.mockImplementation((pathname?: string) =>
+      pathname === journal.agentDir ? "test-agent" : undefined,
+    );
+    mocks.normalizeAgentDirRegistryPath.mockImplementation((pathname: string) =>
+      pathname.replace(workspaceLink, originalTarget),
+    );
+    mocks.fsRealpath.mockImplementation(async (pathname: string) => {
       if (pathname === journal.sessionsDir) {
         throw createEnoentError();
       }
@@ -1110,10 +1527,22 @@ describe("agents.delete", () => {
       ) {
         throw createEnoentError();
       }
-      return makeCleanupStat({ isSymbolicLink: () => pathname === workspaceLink });
+      return makeCleanupStat({
+        isSymbolicLink: () => pathname === workspaceLink,
+      });
+    });
+    mocks.movePathToTrash.mockImplementation(async (pathname?: string) => {
+      if (pathname === originalTarget && workspaceAttempts++ === 0) {
+        throw new Error("workspace trash failed");
+      }
+      trashed.add(pathname ?? "");
+      return "/trashed";
     });
 
-    expectPendingDeletion(await call("agents.delete", { agentId: "test-agent" }), {
+    const firstDelete = makeCall("agents.delete", { agentId: "test-agent" });
+    await firstDelete.promise;
+
+    expectPendingDeletion(firstDelete.respond, {
       failed: [{ path: originalTarget, reason: "workspace trash failed" }],
     });
     expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalled();
@@ -1123,15 +1552,17 @@ describe("agents.delete", () => {
     mocks.fsRealpath.mockImplementation(async (pathname: string) =>
       pathname.replace(workspaceLink, retargetedWorkspace),
     );
-    await deleteAgent({ failed: [] });
+    const recovery = makeCall("agents.delete", { agentId: "test-agent" });
+    await recovery.promise;
+
+    expectRespondOk(recovery.respond, { failed: [] });
     expect(mocks.fsRealpath).not.toHaveBeenCalled();
-    expectNotTrashed(
-      missingTranscriptTarget,
-      retargetedWorkspace,
-      `${retargetedWorkspace}/transcripts`,
-    );
+    expectNotTrashed(missingTranscriptTarget);
+    expectNotTrashed(retargetedWorkspace);
+    expectNotTrashed(`${retargetedWorkspace}/transcripts`);
     expectTrashedWithinParent(originalTarget, workspaceLink);
     expectTrashedWithinParent(workspaceLink);
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("does not follow a retargeted canonical ancestor during recovery", async () => {
@@ -1157,7 +1588,8 @@ describe("agents.delete", () => {
         }),
       ],
     });
-    stageDeletionJournal(journal);
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
+    mocks.readAgentDeletionJournal.mockReturnValue(journal);
     mocks.resolveRegisteredAgentIdForDir.mockImplementation((pathname?: string) =>
       pathname === journal.agentDir ? "test-agent" : undefined,
     );
@@ -1177,47 +1609,47 @@ describe("agents.delete", () => {
         expect.objectContaining({ reason: "cleanup path parent changed before deletion" }),
       ]),
     );
-    expect(trashCalls().some((pathname) => String(pathname).startsWith(unrelatedRoot))).toBe(false);
+    expect(
+      mocks.movePathToTrash.mock.calls.some(([pathname]) =>
+        String(pathname).startsWith(unrelatedRoot),
+      ),
+    ).toBe(false);
     expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalled();
   });
 
-  it.each<[string, string | number, boolean, number?, bigint?, bigint?]>([
-    ["released numeric", 123, false],
-    ["released numeric", 123, true],
-    ["released rounded numeric", 9_007_199_254_740_992, false],
-    ["released rounded numeric", 9_007_199_254_740_992, true],
-    ["exact full-width", "9007199254740992", false],
-    ["exact full-width", "9007199254740992", true],
-    [
-      "released unsigned high-bit",
-      9_223_372_036_854_775_808,
-      false,
-      9_223_372_036_854_775_808,
-      -9_223_372_036_854_775_808n,
-      -9_223_372_036_854_775_807n,
-    ],
-    [
-      "released unsigned high-bit",
-      9_223_372_036_854_775_808,
-      true,
-      42,
-      42n,
-      -9_223_372_036_854_771_712n,
-    ],
-    ["exact signed high-bit", "-9223372036854775808", false],
-    ["exact signed high-bit", "-9223372036854775808", true],
+  it.each([
+    { encoding: "released numeric", savedIno: 123, replaced: false },
+    { encoding: "released numeric", savedIno: 123, replaced: true },
+    { encoding: "released rounded numeric", savedIno: 9_007_199_254_740_992, replaced: false },
+    { encoding: "released rounded numeric", savedIno: 9_007_199_254_740_992, replaced: true },
+    { encoding: "exact full-width", savedIno: "9007199254740992", replaced: false },
+    { encoding: "exact full-width", savedIno: "9007199254740992", replaced: true },
+    {
+      encoding: "released unsigned high-bit",
+      savedDev: 9_223_372_036_854_775_808,
+      observedDev: -9_223_372_036_854_775_808n,
+      savedIno: 9_223_372_036_854_775_808,
+      observedIno: -9_223_372_036_854_775_807n,
+      replaced: false,
+    },
+    {
+      encoding: "released unsigned high-bit",
+      savedIno: 9_223_372_036_854_775_808,
+      observedIno: -9_223_372_036_854_771_712n,
+      replaced: true,
+    },
+    { encoding: "exact signed high-bit", savedIno: "-9223372036854775808", replaced: false },
+    { encoding: "exact signed high-bit", savedIno: "-9223372036854775808", replaced: true },
   ])(
-    "resumes %s cleanup (inode=%s, replaced=%s)",
-    async (_encoding, savedIno, replaced, inputDev, inputObservedDev, suppliedIno) => {
-      const savedDev = inputDev ?? 42;
-      const observedDev = inputObservedDev ?? 42n;
+    "resumes $encoding cleanup through the deletion handler (replaced=$replaced)",
+    async ({ savedDev = 42, observedDev = 42n, savedIno, observedIno: suppliedIno, replaced }) => {
       const workspaceDir = path.resolve("/journal/workspace");
       // v2026.10.2 persisted the prepared numeric identity in cleanup_paths_json.
       const journal = deletionJournal({
         workspaceDir,
         cleanupPaths: [cleanupPath(workspaceDir, { dev: savedDev, ino: savedIno })],
       });
-      mocks.loadConfigReturn = agentConfig({ main: {} });
+      mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
       mocks.readAgentDeletionJournal.mockReturnValue(journal);
       const observedIno =
         suppliedIno ??
@@ -1225,11 +1657,18 @@ describe("agents.delete", () => {
           ? BigInt(savedIno) + (replaced ? 3n : 1n)
           : BigInt(savedIno) + (replaced ? 1n : 0n));
       mocks.fsLstat.mockResolvedValue(makeCleanupStat({ dev: observedDev, ino: observedIno }));
+      if (typeof savedIno === "string") {
+        // Adjacent large native IDs are indistinguishable as JS numbers.
+        expect(Number(BigInt(savedIno) + 1n)).toBe(Number(BigInt(savedIno)));
+      }
 
       const respond = await call("agents.delete", { agentId: "test-agent" });
 
       expectRespondOk(respond, { ok: true, failed: [] });
-      const retainedPath = journalPath(journal, workspaceDir);
+      const retainedPath = expectDefined(
+        journal.cleanupPaths.find((entry) => entry.path === workspaceDir),
+        "workspace cleanup path",
+      );
       expect(retainedPath).toMatchObject({ done: true });
       if (replaced) {
         expectNotTrashed(workspaceDir);
@@ -1247,7 +1686,8 @@ describe("agents.delete", () => {
 
   it("reclaims durable journal ownership after a process restart", async () => {
     const directoryOwners = new Map<string, string>();
-    stageDeletionJournal(deletionJournal());
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
+    mocks.readAgentDeletionJournal.mockReturnValue(deletionJournal());
     mocks.resolveRegisteredAgentIdForDir.mockImplementation((pathname?: string) =>
       directoryOwners.get(pathname ?? ""),
     );
@@ -1265,7 +1705,9 @@ describe("agents.delete", () => {
       },
     );
 
-    await deleteAgent();
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    expectRespondOk(respond, { ok: true });
     expect(mocks.registerResolvedAgentDir).toHaveBeenCalledWith({
       agentId: "test-agent",
       agentDir: "/journal/agent",
@@ -1276,11 +1718,13 @@ describe("agents.delete", () => {
     );
     expectTrashedWithinParent("/journal/agent");
     expect(directoryOwners.has("/journal/agent")).toBe(false);
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("revalidates database ownership after earlier filesystem cleanup", async () => {
     let claimed = false;
-    stageDeletionJournal(deletionJournal());
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
+    mocks.readAgentDeletionJournal.mockReturnValue(deletionJournal());
     mocks.listOpenClawRegisteredAgentDatabases.mockImplementation(() =>
       claimed ? [{ agentId: "other-agent", path: "/journal/agent/survivor.sqlite" }] : [],
     );
@@ -1291,10 +1735,14 @@ describe("agents.delete", () => {
       return "/trashed";
     });
 
-    await deleteAgent();
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    expectRespondOk(respond, { ok: true });
     expectTrashedWithinParent("/journal/agent/openclaw-agent.sqlite");
     expectTrashedWithinParent("/journal/workspace");
-    expectNotTrashed("/journal/agent", "/journal/agent/survivor.sqlite");
+    expectNotTrashed("/journal/agent");
+    expectNotTrashed("/journal/agent/survivor.sqlite");
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("preserves a relocated database path registered to another agent", async () => {
@@ -1309,8 +1757,10 @@ describe("agents.delete", () => {
     );
     mocks.listOpenClawRegisteredAgentDatabases.mockImplementation(() => databaseRows);
 
-    await deleteAgent();
-    expect(mocks.closeOpenClawAgentDatabaseByPath).toHaveBeenCalledTimes(2);
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    expectRespondOk(respond, { ok: true });
+    expect(mocks.closeOpenClawAgentDatabaseByPath).toHaveBeenCalledTimes(3);
     expect(mocks.closeOpenClawAgentDatabaseByPath).toHaveBeenCalledWith(
       "/agents/test-agent/openclaw-agent.sqlite",
       "test-agent",
@@ -1319,7 +1769,8 @@ describe("agents.delete", () => {
       "/linked/shared/agent.sqlite",
       "test-agent",
     );
-    expectNotTrashed("/linked/shared/agent.sqlite", "/linked/shared/agent.sqlite-wal");
+    expectNotTrashed("/linked/shared/agent.sqlite");
+    expectNotTrashed("/linked/shared/agent.sqlite-wal");
     expect(mocks.closeDeletedAgentDatabases).toHaveBeenCalledWith(
       "test-agent",
       ["/agents/test-agent/openclaw-agent.sqlite"],
@@ -1329,14 +1780,23 @@ describe("agents.delete", () => {
       }),
     );
     expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledWith({ unregisterDatabases: true });
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("preserves the original keep-files intent while recovering deletion", async () => {
-    stageDeletionJournal(deletionJournal({ deleteFiles: false }));
+    mocks.loadConfigReturn = { agents: { entries: { main: {} } } };
+    mocks.readAgentDeletionJournal.mockReturnValue(
+      deletionJournal({
+        deleteFiles: false,
+      }),
+    );
 
-    await deleteAgent({ ok: true, removed: [], failed: [] });
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    expectRespondOk(respond, { ok: true, removed: [], failed: [] });
     expect(mocks.movePathToTrash).not.toHaveBeenCalled();
     expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalledWith({ unregisterDatabases: true });
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it("uses the new request intent when deleting a recreated roster entry", async () => {
@@ -1350,11 +1810,16 @@ describe("agents.delete", () => {
       }),
     );
 
-    const respond = await call("agents.delete", { agentId: "test-agent", deleteFiles: false });
+    const respond = await call("agents.delete", {
+      agentId: "test-agent",
+      deleteFiles: false,
+    });
 
     expectRespondOk(respond, { ok: true, removed: [], failed: [] });
     expect(mocks.claimCompletedAgentDeletion).toHaveBeenCalledWith("test-agent", "old-delete");
-    expectUncalled(mocks.movePathToTrash, mocks.fsLstat, mocks.deleteWorkspaceState);
+    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
+    expect(mocks.fsLstat).not.toHaveBeenCalled();
+    expect(mocks.deleteWorkspaceState).not.toHaveBeenCalled();
     expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalledWith({ unregisterDatabases: true });
   });
 
@@ -1373,7 +1838,13 @@ describe("agents.delete", () => {
     expect(mockCallArg(respond, 0, 2)).toMatchObject({
       message: expect.stringContaining(`${failure.path}: ${failure.reason}`),
     });
-    expectUncalled(mocks.movePathToTrash, mocks.beginAgentDeletionFinish);
+    expect(mocks.purgeAgentSessionStoreEntries).toHaveBeenCalledWith(
+      expect.anything(),
+      "test-agent",
+      { runDatabaseCleanup: mocks.runAgentDatabaseCleanup, onFailure: expect.any(Function) },
+    );
+    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
+    expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalled();
   });
 
   it("sweeps WAL sidecars recreated between deletion preparation and cleanup", async () => {
@@ -1406,8 +1877,14 @@ describe("agents.delete", () => {
       },
     );
 
-    await deleteAgent({ failed: [] });
-    expect(trashCalls()).toEqual(expect.arrayContaining([walPath, shmPath, agentDir]));
+    const respond = await call("agents.delete", { agentId: "test-agent" });
+
+    expectRespondOk(respond, { failed: [] });
+    const trashedPaths = mocks.movePathToTrash.mock.calls.map(([pathname]) => pathname);
+    expect(trashedPaths).toContain(walPath);
+    expect(trashedPaths).toContain(shmPath);
+    expect(trashedPaths).toContain(agentDir);
+    expect(mocks.beginAgentDeletionFinish).toHaveBeenCalledOnce();
   });
 
   it.each(["session purge", "workspace cleanup"] as const)(
@@ -1431,12 +1908,14 @@ describe("agents.delete", () => {
       await expect(promise).rejects.toBe(retired);
       expect(respond).not.toHaveBeenCalled();
       if (boundary === "session purge") {
-        expectUncalled(mocks.closeDeletedAgentDatabases, mocks.movePathToTrash);
+        expect(mocks.closeDeletedAgentDatabases).not.toHaveBeenCalled();
+        expect(mocks.movePathToTrash).not.toHaveBeenCalled();
       }
       expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalledWith({
         unregisterDatabases: true,
       });
-      expectUncalled(mocks.unregisterResolvedAgentDir, mocks.beginAgentDeletionFinish);
+      expect(mocks.unregisterResolvedAgentDir).not.toHaveBeenCalled();
+      expect(mocks.beginAgentDeletionFinish).not.toHaveBeenCalled();
     },
   );
 
@@ -1449,8 +1928,12 @@ describe("agents.delete", () => {
   });
 
   it("rejects deleting the main agent", async () => {
-    mocks.loadConfigReturn = agentConfig({ main: {}, ops: {} });
-    const respond = await call("agents.delete", { agentId: "main" });
+    mocks.loadConfigReturn = {
+      agents: { entries: { main: {}, ops: {} } },
+    };
+    const respond = await call("agents.delete", {
+      agentId: "main",
+    });
 
     expectRespondErrorContaining(respond, "owns the legacy shared auth store");
     expectRespondErrorContaining(respond, "openclaw doctor --fix");
@@ -1459,12 +1942,32 @@ describe("agents.delete", () => {
 
   it("rejects an unrepresentable id before targeting the main agent", async () => {
     mocks.sharedAuthStoreOwnership = { location: "state-db" };
-    mocks.loadConfigReturn = agentConfig({ main: {}, ops: {} });
+    mocks.loadConfigReturn = {
+      agents: { entries: { main: {}, ops: {} } },
+    };
 
-    const respond = await call("agents.delete", { agentId: "агент✨" });
+    const respond = await call("agents.delete", {
+      agentId: "агент✨",
+    });
 
     expectRespondErrorContaining(respond, 'agent "агент✨" not found');
-    expectUncalled(mocks.writeConfigFile, mocks.movePathToTrash);
+    expect(mocks.writeConfigFile).not.toHaveBeenCalled();
+    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
+  });
+
+  it("returns not found when a concurrent delete wins the delete race", async () => {
+    let findCallCount = 0;
+    mocks.findAgentEntryIndex.mockImplementation(() => {
+      findCallCount += 1;
+      return findCallCount >= 2 ? -1 : 0;
+    });
+
+    const respond = await call("agents.delete", {
+      agentId: "test-agent",
+    });
+
+    expectNotFoundResponseAndNoWrite(respond);
+    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
   });
 
   it("rejects invalid params (missing agentId)", async () => {
@@ -1472,28 +1975,21 @@ describe("agents.delete", () => {
 
     expectRespondErrorContaining(respond, "invalid");
   });
-
-  it("returns not found after a previous deletion removed the agent", async () => {
-    const first = await call("agents.delete", { agentId: "test-agent", deleteFiles: false });
-    expectRespondOk(first, { ok: true });
-    mocks.writeConfigFile.mockClear();
-
-    const second = await call("agents.delete", { agentId: "test-agent", deleteFiles: false });
-
-    expectNotFoundResponseAndNoWrite(second);
-    expect(mocks.movePathToTrash).not.toHaveBeenCalled();
-  });
 });
 
 describe("agents.files.list", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.loadConfigReturn = {};
     mocks.isWorkspaceSetupCompleted.mockReset().mockResolvedValue(false);
+    mocks.fsReadlink.mockReset().mockResolvedValue("");
   });
 
-  // A private list once left a retired file visible as a permanently-missing tab.
+  // Pins the derivation: a private copy of this list in the gateway is what let a
+  // retired file linger in the Control UI as a permanently-missing tab.
   it("lists the canonical filenames without BOOTSTRAP.md once setup completed", async () => {
     mocks.isWorkspaceSetupCompleted.mockResolvedValue(true);
-    const names = (await listAgentFiles()).map((file) => file.name);
+    const names = await listAgentFileNames();
     expect(names).toStrictEqual(
       WORKSPACE_BOOTSTRAP_FILENAMES.filter(
         (name) => name !== "IDENTITY.md" && name !== "BOOTSTRAP.md",
@@ -1512,16 +2008,21 @@ describe("agents.files.list", () => {
       code: "INVALID_REQUEST",
       message: 'unsupported file "HEARTBEAT.md"',
     });
-    expectUncalled(mocks.fsMkdir, mocks.rootWrite);
+    expect(mocks.fsMkdir).not.toHaveBeenCalled();
+    expect(mocks.rootWrite).not.toHaveBeenCalled();
   });
 
-  // Clients merge get over list; dropping expectedAbsent turned optional files into faults.
+  // Clients merge the get response over the listed entry, so dropping the flag here
+  // made a picked optional file re-render as a fault in the Control UI.
   it("carries expectedAbsent through agents.files.get for a missing file", async () => {
     mocks.rootRead.mockRejectedValue(new FsSafeError("not-found", "no such file"));
 
-    const respond = await call("agents.files.get", { agentId: "main", name: "SOUL.md" });
+    const respond = await call("agents.files.get", {
+      agentId: "main",
+      name: "SOUL.md",
+    });
 
-    const result = mockCallArg(respond, 0, 1);
+    const result = firstRespondResult(respond);
     expectRecordFields((result as { file: unknown }).file, {
       name: "SOUL.md",
       missing: true,
@@ -1534,16 +2035,31 @@ describe("agents.files.list", () => {
     mocks.rootOpen.mockRejectedValue(createErrnoError("EACCES"));
     mocks.rootStat.mockImplementation(async ({ relativePath }) => {
       if (relativePath === "AGENTS.md" || relativePath === "SOUL.md") {
-        return { isFile: true, isSymbolicLink: false, mtimeMs: 4567, nlink: 1, size: 17 };
+        return {
+          isFile: true,
+          isSymbolicLink: false,
+          mtimeMs: 4567,
+          nlink: 1,
+          size: 17,
+        };
       }
       throw createEnoentError();
     });
 
-    const files = await listAgentFiles();
+    const respond = await call("agents.files.list", { agentId: "main" });
+
+    const result = firstRespondResult(respond);
+    const files = (
+      result as {
+        files: Array<{ name: string; missing: boolean; size?: number; expectedAbsent?: boolean }>;
+      }
+    ).files;
     const names = files.map((file) => file.name);
     expect(names).toStrictEqual(
       WORKSPACE_BOOTSTRAP_FILENAMES.filter((name) => name !== "IDENTITY.md"),
     );
+    expect(names).not.toContain("HEARTBEAT.md");
+    expect(names).toContain("BOOTSTRAP.md");
     expect(files.filter((file) => file.expectedAbsent === true).map((file) => file.name)).toEqual([
       "USER.md",
       "MEMORY.md",
@@ -1557,7 +2073,11 @@ describe("agents.files.list", () => {
         .every((file) => file.missing),
     ).toBe(true);
     const file = files.find((entry) => entry.name === "AGENTS.md");
-    expectRecordFields(file, { name: "AGENTS.md", missing: false, size: 17 });
+    expectRecordFields(file, {
+      name: "AGENTS.md",
+      missing: false,
+      size: 17,
+    });
     expect(mocks.rootOpen).not.toHaveBeenCalled();
   });
 
@@ -1570,15 +2090,28 @@ describe("agents.files.list", () => {
       throw createEnoentError();
     });
 
-    const file = (await listAgentFiles()).find((entry) => entry.name === "AGENTS.md");
-    expectRecordFields(file, { name: "AGENTS.md", missing: true });
+    const respond = await call("agents.files.list", { agentId: "main" });
+
+    const result = firstRespondResult(respond);
+    const files = (result as { files: Array<{ name: string; missing: boolean; size?: number }> })
+      .files;
+    const file = files.find((entry) => entry.name === "AGENTS.md");
+    expectRecordFields(file, {
+      name: "AGENTS.md",
+      missing: true,
+    });
     expect(file).not.toHaveProperty("size");
   });
 });
 
 describe("agents.files.get/set symlink safety", () => {
   beforeEach(() => {
-    mocks.loadConfigReturn = agentConfig({ main: { workspace: "/workspace/test-agent" } });
+    vi.clearAllMocks();
+    mocks.loadConfigReturn = {
+      agents: {
+        entries: { main: { workspace: "/workspace/test-agent" } },
+      },
+    };
     mocks.fsMkdir.mockResolvedValue(undefined);
   });
 
@@ -1604,9 +2137,18 @@ describe("agents.files.get/set symlink safety", () => {
   );
 
   it("uses non-blocking safe reads for agents.files.get", async () => {
-    mocks.rootRead.mockResolvedValue({ ...makeRootRead("hello"), stat: makeFileStat({ size: 5 }) });
+    mocks.rootRead.mockResolvedValue({
+      buffer: Buffer.from("hello"),
+      containment: "best-effort",
+      realPath: "/workspace/test-agent/AGENTS.md",
+      stat: makeFileStat({ size: 5 }),
+      exactIdentity: { dev: 1n, ino: 1n },
+    });
 
-    const respond = await call("agents.files.get", { agentId: "main", name: "AGENTS.md" });
+    const respond = await call("agents.files.get", {
+      agentId: "main",
+      name: "AGENTS.md",
+    });
 
     expectRecordFields(mockCallArg(mocks.rootRead), {
       rootDir: "/workspace/test-agent",
@@ -1614,6 +2156,10 @@ describe("agents.files.get/set symlink safety", () => {
       hardlinks: "reject",
     });
     const payload = expectRespondOk(respond, {});
-    expectRecordFields(payload.file, { name: "AGENTS.md", content: "hello" });
+    expectRecordFields(payload.file, {
+      name: "AGENTS.md",
+      content: "hello",
+    });
   });
 });
+/* oxlint-disable max-lines -- TODO: split this grandfathered oversized file. */

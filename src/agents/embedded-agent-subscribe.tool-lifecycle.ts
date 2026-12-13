@@ -127,6 +127,12 @@ export function createEmbeddedToolLifecycleRunner(
         executionStarted = true;
       });
     } catch (error) {
+      // Consume any trusted-no-start tag before the terminal handler runs, then
+      // relay it as a not_started effect receipt so the fork's code-mode preflight
+      // classification (before-tool-call.wrapper / code-mode-bridge / code-mode-state)
+      // stays correct. Upstream #131007: the no-start proof is operation-owned and
+      // survives generic implementation entry — a host-policy denial must not be
+      // reclassified as a mid-execution failure; replacements cannot inherit it.
       const trustedNoStart = consumeTrustedToolNoStartError(error);
       const result = buildToolLifecycleErrorResult(error);
       if (trustedNoStart) {

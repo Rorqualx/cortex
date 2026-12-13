@@ -5,13 +5,14 @@ import { sliceUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { iterateSessionContextEntries } from "../../../packages/agent-core/src/harness/session/session.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { AgentContextPruningConfig } from "../../config/types.agent-defaults.js";
+import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { createDedupeCache } from "../../infra/dedupe.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { freezeTrustedJsonSnapshot } from "../../shared/immutable-data.js";
 import { compileGlobPatterns, matchesAnyGlobPattern } from "../glob-pattern.js";
 import type { AgentMessage } from "../runtime/index.js";
-import type { SessionManager } from "../sessions/index.js";
+import { SessionManager } from "../sessions/index.js";
 import { formatFullOutputFooter } from "../sessions/tools/tool-contracts.js";
 import { resolveLiveToolResultMaxChars } from "../tool-result-limits.js";
 import { readCacheTtlCheckpoint } from "./cache-ttl-checkpoint.js";
@@ -41,6 +42,10 @@ import {
   sliceToolResultTextToBudget,
 } from "./tool-result-text-budget.js";
 import { rewriteTranscriptEntriesInSessionManager } from "./transcript-rewrite.js";
+import {
+  resolveRuntimeTranscriptReadTarget,
+  type RuntimeTranscriptScope,
+} from "./transcript-runtime-state.js";
 
 export {
   DEFAULT_MAX_LIVE_TOOL_RESULT_CHARS,
@@ -1153,6 +1158,83 @@ export async function truncateOversizedToolResultsInSessionManager(params: {
     log.warn(`[tool-result-truncation] Failed to truncate: ${errMsg}`);
     return { truncated: false, truncatedCount: 0, reason: errMsg };
   }
+}
+
+// Fork keeps `truncateOversizedToolResultsInActiveTarget` although upstream
+// deleted it: upstream's only consumer (overflow-context-recovery.ts) was
+// refactored to a sync SessionManager closure, but the fork's run.ts
+// context-overflow path still calls the fork-owned InSession entry point below,
+// which delegates here. Upstream deleted `transcript-runtime-state.ts`; the fork
+// keeps it for this path.
+export async function truncateOversizedToolResultsInActiveTarget(params: {
+  scope: RuntimeTranscriptScope;
+  contextWindowTokens: number;
+  maxCharsOverride?: number;
+  aggregateMaxCharsOverride?: number;
+  protectTrailingToolResults?: boolean;
+  projectionState?: ToolResultPromptProjectionState;
+}): Promise<{ truncated: boolean; truncatedCount: number; reason?: string }> {
+  try {
+    const target = await resolveRuntimeTranscriptReadTarget(params.scope);
+    const sessionManager = SessionManager.open(target);
+    return truncateOversizedToolResultsInSessionManager({
+      sessionManager,
+      contextWindowTokens: params.contextWindowTokens,
+      maxCharsOverride: params.maxCharsOverride,
+      aggregateMaxCharsOverride: params.aggregateMaxCharsOverride,
+      protectTrailingToolResults: params.protectTrailingToolResults,
+      projectionState: params.projectionState,
+      sessionId: target.sessionId,
+      sessionKey: target.sessionKey,
+      agentId: target.agentId,
+      storePath: target.storePath,
+    });
+  } catch (err) {
+    const errMsg = formatErrorMessage(err);
+    log.warn(`[tool-result-truncation] Failed to truncate: ${errMsg}`);
+    return { truncated: false, truncatedCount: 0, reason: errMsg };
+  }
+}
+
+/**
+ * Truncates the transcript addressed by an explicit session file.
+ *
+ * Fork-owned entry point for the context-overflow recovery path in `run.ts`.
+ * Upstream retired the raw-JSONL read/rewrite pair this used to call, so it now
+ * delegates to the unified runtime target rather than keeping a second
+ * file-backed transcript path alive.
+ */
+export async function truncateOversizedToolResultsInSession(params: {
+  sessionFile: string;
+  contextWindowTokens: number;
+  maxCharsOverride?: number;
+  aggregateMaxCharsOverride?: number;
+  protectTrailingToolResults?: boolean;
+  sessionId?: string;
+  sessionKey?: string;
+  agentId?: string;
+  /** Accepted for caller compatibility; the unified target owns its own lease. */
+  config?: OpenClawConfig;
+}): Promise<{ truncated: boolean; truncatedCount: number; reason?: string }> {
+  if (!params.sessionId || !params.sessionKey) {
+    return { truncated: false, truncatedCount: 0, reason: "no session identity" };
+  }
+  return await truncateOversizedToolResultsInActiveTarget({
+    scope: {
+      sessionFile: params.sessionFile,
+      sessionId: params.sessionId,
+      sessionKey: params.sessionKey,
+      ...(params.agentId ? { agentId: params.agentId } : {}),
+    },
+    contextWindowTokens: params.contextWindowTokens,
+    ...(params.maxCharsOverride !== undefined ? { maxCharsOverride: params.maxCharsOverride } : {}),
+    ...(params.aggregateMaxCharsOverride !== undefined
+      ? { aggregateMaxCharsOverride: params.aggregateMaxCharsOverride }
+      : {}),
+    ...(params.protectTrailingToolResults !== undefined
+      ? { protectTrailingToolResults: params.protectTrailingToolResults }
+      : {}),
+  });
 }
 
 export function sessionLikelyHasOversizedToolResults(params: {

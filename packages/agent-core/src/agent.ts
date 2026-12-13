@@ -104,6 +104,12 @@ export interface AgentOptions {
   transport?: Transport;
   maxRetryDelayMs?: number;
   toolExecution?: ToolExecutionMode;
+  /**
+   * When true, a steering message aborts in-flight `preemptable` tool calls so
+   * it can be delivered before the current tool batch finishes. Defaults to
+   * false (steering waits for the running batch).
+   */
+  preemptOnSteer?: boolean;
 }
 
 export class Agent {
@@ -141,6 +147,10 @@ export class Agent {
   public transport: Transport;
   public maxRetryDelayMs?: number;
   public toolExecution: ToolExecutionMode;
+  /** When true, steering aborts in-flight preemptable tools instead of waiting for the batch. */
+  public preemptOnSteer: boolean;
+  /** Abort controller for the current tool batch, fired when preempting on steer. */
+  private toolBatchPreemptController?: AbortController;
 
   constructor(options: AgentOptions = {}) {
     const initialState = options.initialState;
@@ -195,6 +205,7 @@ export class Agent {
     this.transport = options.transport ?? "auto";
     this.maxRetryDelayMs = options.maxRetryDelayMs;
     this.toolExecution = options.toolExecution ?? "parallel";
+    this.preemptOnSteer = options.preemptOnSteer ?? false;
   }
 
   subscribe(
@@ -229,7 +240,17 @@ export class Agent {
   }
 
   admitSteeringMessage(message: AgentMessage): () => void {
-    return this.steeringQueue.admit(message);
+    const notifyListeners = this.steeringQueue.admit(message);
+    return () => {
+      notifyListeners();
+      if (this.preemptOnSteer) {
+        // Cut the in-flight tool batch (preemptable tools only) so this message is
+        // delivered at the next turn boundary instead of after the whole batch.
+        // Abort handlers are arbitrary listeners, so they run with the notification,
+        // never while the caller still holds admission custody.
+        this.toolBatchPreemptController?.abort();
+      }
+    };
   }
 
   cancelSteeringMessage(predicate: (message: AgentMessage) => boolean): AgentMessage | undefined {
@@ -486,6 +507,23 @@ export class Agent {
       convertToLlm: this.convertToLlm,
       transformContext: this.transformContext,
       getApiKey: this.getApiKey,
+      beginToolBatchPreempt: () => {
+        if (!this.preemptOnSteer) {
+          return undefined;
+        }
+        // Fresh controller per batch; steer() aborts it to cut in-flight
+        // preemptable tools.
+        const controller = new AbortController();
+        this.toolBatchPreemptController = controller;
+        // A steer that arrived while the model was still streaming this turn's
+        // response is already queued before the batch starts. Preempt straight
+        // away so the message is not forced to wait for tools the model chose
+        // without having seen it.
+        if (this.steeringQueue.hasItems()) {
+          controller.abort();
+        }
+        return controller.signal;
+      },
       getSteeringMessages,
       getFollowUpMessages: async () => this.followUpQueue.drain(),
       consumeQueuedMessageCancellation: (message) =>

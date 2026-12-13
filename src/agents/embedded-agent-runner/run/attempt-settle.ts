@@ -201,7 +201,7 @@ async function runSettledPhase(
     }
     // Ownership can change during the drain; publish only after the final read.
     if (isFailureFreeRunBudgetTimeout()) {
-      subscription.flushPartialAssistantText();
+      subscription.flushAssistantStream();
     }
     const beforeAgentFinalizeRevisionReason = getBeforeAgentFinalizeRevisionReason();
     const beforeAgentFinalizeRevisionEntryId = getBeforeAgentFinalizeRevisionEntryId();

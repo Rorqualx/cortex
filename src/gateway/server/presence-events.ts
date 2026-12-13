@@ -1,4 +1,6 @@
+// Presence event helpers broadcast system presence snapshots with synchronized gateway state versions.
 import { formatErrorMessage } from "../../infra/errors.js";
+import type { PresenceEvent } from "../../../packages/gateway-protocol/src/index.js";
 import type { GatewayScheduler } from "../../infra/gateway-scheduler.js";
 import { listSystemPresence } from "../../infra/system-presence.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -33,10 +35,16 @@ export function createPresencePublisher(params: {
         }
       }
       publishedVersion = version;
-      params.broadcast("presence", Object.freeze({ presence: listSystemPresence() }), {
-        dropIfSlow: true,
-        stateVersion: { presence: publishedVersion, health: params.getHealthVersion() },
-      });
+      params.broadcast(
+        "presence",
+        // satisfies pins the emit payload to the wire-contract PresenceEventSchema so
+        // server presence fields cannot drift from what gateway clients parse.
+        { presence: listSystemPresence() } satisfies PresenceEvent,
+        {
+          dropIfSlow: true,
+          stateVersion: { presence: publishedVersion, health: params.getHealthVersion() },
+        },
+      );
     } catch (error) {
       log.warn(`Presence publication failed: ${formatErrorMessage(error)}`);
     } finally {

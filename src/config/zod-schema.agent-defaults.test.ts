@@ -106,6 +106,58 @@ describe("agent defaults schema", () => {
     );
   });
 
+  it("accepts mediaModels.image timeoutMs", () => {
+    const image = { primary: "openrouter/openai/gpt-5.4-image-2", timeoutMs: 180_000 };
+    expect(AgentDefaultsSchema.parse({ mediaModels: { image } })?.mediaModels?.image).toEqual(
+      image,
+    );
+    expectSchemaFailurePath(
+      AgentDefaultsSchema.safeParse({ mediaModels: { image: { ...image, timeoutMs: 0 } } }),
+      "mediaModels.image.timeoutMs",
+    );
+  });
+
+  it("keeps subagent model config to model selection only", () => {
+    const model = { primary: "openai/gpt-5.5", fallbacks: ["anthropic/claude-sonnet-4-6"] };
+    expect(AgentDefaultsSchema.parse({ subagents: { model } })?.subagents?.model).toEqual(model);
+    expect(AgentEntrySchema.parse({ id: "worker", subagents: { model } }).subagents?.model).toEqual(
+      model,
+    );
+    const subagents = { model: { primary: "openai/gpt-5.5", timeoutMs: 30_000 } };
+    expectSchemaFailurePath(AgentDefaultsSchema.safeParse({ subagents }), "subagents.model");
+    expectSchemaFailurePath(
+      AgentEntrySchema.safeParse({ id: "worker", subagents }),
+      "subagents.model",
+    );
+  });
+
+  it("accepts experimental agent flags", () => {
+    expect(
+      AgentDefaultsSchema.parse({ experimental: { localModelLean: true } })?.experimental
+        ?.localModelLean,
+    ).toBe(true);
+  });
+
+  it("accepts experimental.delegationSilentFailureAbort", () => {
+    expect(
+      AgentDefaultsSchema.parse({ experimental: { delegationSilentFailureAbort: true } })
+        ?.experimental?.delegationSilentFailureAbort,
+    ).toBe(true);
+  });
+
+  it("accepts contextInjection: never", () => {
+    expect(AgentDefaultsSchema.parse({ contextInjection: "never" })?.contextInjection).toBe(
+      "never",
+    );
+  });
+
+  it("accepts explicit inherited compaction thinking", () => {
+    expect(
+      AgentDefaultsSchema.parse({ compaction: { thinkingLevel: "inherit" } })?.compaction
+        ?.thinkingLevel,
+    ).toBe("inherit");
+  });
+
   it("rejects unsafe byte-size strings in compaction defaults", () => {
     const unsafe = String(Number.MAX_SAFE_INTEGER + 1);
     for (const compaction of [

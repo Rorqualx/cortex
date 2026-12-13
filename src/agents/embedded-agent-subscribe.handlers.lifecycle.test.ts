@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { Agent } from "../../packages/agent-core/src/agent.js";
 import { createDeferred } from "../../test/helpers/promise.js";
 import { createHookRunner } from "../plugins/hooks.js";
 import { createMockPluginRegistry, TEST_PLUGIN_AGENT_CTX } from "../plugins/hooks.test-fixtures.js";
-import { AuthProfileAuthorizationError } from "./auth-profiles/authorization-contract.js";
 import { handleAgentEnd, handleAgentStart } from "./embedded-agent-subscribe.handlers.lifecycle.js";
 import { createContext } from "./embedded-agent-subscribe.handlers.lifecycle.test-helpers.js";
 import type { EmbeddedAgentSubscribeContext } from "./embedded-agent-subscribe.handlers.types.js";
@@ -17,8 +15,7 @@ const BEFORE_AGENT_FINALIZE_EVENT = {
   stopHookActive: false,
 };
 
-vi.mock(import("../infra/agent-events.js"), async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock("../infra/agent-events.js", () => ({
   emitAgentEvent: emitAgentEventMock,
   getAgentEventLifecycleGeneration: () => "test-generation",
   isAgentEventLifecycleGenerationCurrent: (generation: string) => generation === "test-generation",
@@ -42,74 +39,55 @@ function expectEvent(onAgentEvent: ReturnType<typeof vi.fn>, data: Record<string
 }
 
 describe("embedded lifecycle", () => {
-  it.each(["start", "end"] as const)("keeps identity on %s events", async (phase) => {
+  it("keeps identity and the same observed start time on the bus and callback", () => {
     emitAgentEventMock.mockClear();
     const onAgentEvent = vi.fn();
     const ctx = createContext(undefined, { onAgentEvent });
-    const terminal = phase === "end";
-    Object.assign(ctx.params, {
-      ...identity,
-      ...(terminal ? { lifecycleGeneration: "pre-restart-generation" } : {}),
-    });
-    if (terminal) {
-      await handleAgentEnd(ctx);
-    } else {
-      handleAgentStart(ctx);
-    }
+    Object.assign(ctx.params, identity);
+    handleAgentStart(ctx);
     expect(emitAgentEventMock).toHaveBeenCalledWith({
       runId: "run-1",
       sessionKey: "agent:main:main",
       ...identity,
-      ...(terminal ? { lifecycleGeneration: "pre-restart-generation" } : {}),
       stream: "lifecycle",
-      data: terminal
-        ? expect.objectContaining({ phase })
-        : { phase, startedAt: expect.any(Number) },
+      data: { phase: "start", startedAt: expect.any(Number) },
     });
-    if (!terminal) {
-      expect(onAgentEvent).toHaveBeenCalledExactlyOnceWith({
-        stream: "lifecycle",
-        data: emitAgentEventMock.mock.calls[0]?.[0].data,
-      });
-    }
+    expect(onAgentEvent).toHaveBeenCalledExactlyOnceWith({
+      stream: "lifecycle",
+      data: emitAgentEventMock.mock.calls[0]?.[0].data,
+    });
   });
-
-  it("suggests retrying when account authorization is temporarily unavailable", async () => {
-    const agent = new Agent({
-      streamFn: () => Promise.reject(new AuthProfileAuthorizationError("unavailable")),
+  it("keeps the execution lifecycle generation on terminal events", async () => {
+    emitAgentEventMock.mockClear();
+    const ctx = createContext(undefined);
+    Object.assign(ctx.params, {
+      lifecycleGeneration: "pre-restart-generation",
+      ...identity,
     });
-    await agent.prompt("Summarize the project notes.");
-    const onAgentEvent = vi.fn();
-    await handleAgentEnd(createContext(agent.state.messages.at(-1), { onAgentEvent }));
-    expectEvent(onAgentEvent, {
-      phase: "error",
-      error: "OpenClaw couldn't check your sign-in. Wait a moment, then try again.",
-      errorObservation: expect.objectContaining({
-        providerErrorCode: "MCP_AUTHORIZATION_UNAVAILABLE",
-        providerRuntimeFailureKind: "auth_unavailable",
-      }),
+    await handleAgentEnd(ctx);
+    expect(emitAgentEventMock).toHaveBeenCalledWith({
+      runId: "run-1",
+      sessionKey: "agent:main:main",
+      ...identity,
+      lifecycleGeneration: "pre-restart-generation",
+      stream: "lifecycle",
+      data: expect.objectContaining({ phase: "end" }),
     });
   });
 
   it("omits raw HTML auth bodies from console diagnostics", async () => {
-    const { ctx, onAgentEvent } = errorContext(
-      "403 <!DOCTYPE html><html><body>Access denied</body></html>",
-      {
-        provider: "openai",
-        model: "test-model",
-      },
-    );
+    const { ctx } = errorContext("403 <!DOCTYPE html><html><body>Access denied</body></html>", {
+      provider: "openai",
+      model: "test-model",
+    });
     await handleAgentEnd(ctx);
-    expect(warnMeta(ctx)).toMatchObject({ providerRuntimeFailureKind: "auth_html" });
+    expect(warnMeta(ctx)).toMatchObject({
+      error:
+        "Couldn't sign in to the AI service. Sign in again under Models in the Control UI or run `openclaw configure`.",
+      providerRuntimeFailureKind: "auth_html",
+    });
     expect(warnMeta(ctx).consoleMessage).not.toContain("rawError=");
     expect(warnMeta(ctx).consoleMessage).not.toContain("<html>");
-    expectEvent(onAgentEvent, {
-      phase: "error",
-      error:
-        "Couldn't sign in to the AI service. Sign in again under Models in the OpenClaw app or run `openclaw configure`.",
-      errorObservation: expect.objectContaining({ providerRuntimeFailureKind: "auth_html" }),
-      livenessState: "blocked",
-    });
   });
 
   it.each([
@@ -118,27 +96,26 @@ describe("embedded lifecycle", () => {
       secret: "sk-abcdefghijklmnopqrstuvwxyz123456",
       error: "LLM request failed.",
       observation: { providerRuntimeFailureKind: "unclassified" },
+      preview: "x-api-key: ***",
     },
     {
-      raw: '{"type":"error","error":{"type":"server_error","message":"Upstream failed synthetic-private-tool-output x-api-key: SECRET_CANARY_69737"}}',
+      raw: '{"type":"error","error":{"type":"server_error","message":"Upstream failed x-api-key: SECRET_CANARY_69737"}}',
       secret: "SECRET_CANARY_69737",
       error: "⚠️ The AI service is having trouble. Please try again in a moment.",
       observation: {
         providerErrorType: "server_error",
-        providerErrorMessagePreview: "Upstream failed synthetic-private-tool-output x-api-key: ***",
+        providerErrorMessagePreview: "Upstream failed x-api-key: ***",
       },
     },
   ])(
     "redacts provider diagnostics before publishing: $secret",
-    async ({ raw, secret, error, observation }) => {
+    async ({ raw, secret, error, observation, preview }) => {
       const { ctx, onAgentEvent } = errorContext(raw);
       await handleAgentEnd(ctx);
-      expect(warnMeta(ctx)).not.toHaveProperty("error");
-      expect(warnMeta(ctx)).not.toHaveProperty("rawErrorPreview");
-      expect(warnMeta(ctx)).not.toHaveProperty("providerErrorMessagePreview");
-      expect(JSON.stringify(vi.mocked(ctx.log.warn).mock.calls)).not.toContain(
-        "synthetic-private-tool-output",
-      );
+      expect(warnMeta(ctx).error).toBe(error);
+      if (preview) {
+        expect(warnMeta(ctx).rawErrorPreview).toBe(preview);
+      }
       expect(JSON.stringify(onAgentEvent.mock.calls)).not.toContain(secret);
       expect(JSON.stringify(onAgentEvent.mock.calls)).not.toContain("rawError");
       expectEvent(onAgentEvent, {
@@ -155,10 +132,9 @@ describe("embedded lifecycle", () => {
       model: "claude\tsonnet\n4",
     });
     await handleAgentEnd(ctx);
-    expect(warnMeta(ctx).consoleMessage).toContain(
-      "embedded run agent end: runId=run-1 isError=true model=claude sonnet 4 provider=anthropic]8;;https://evil.test failoverReason=",
+    expect(warnMeta(ctx).consoleMessage).toBe(
+      "embedded run agent end: runId=run-1 isError=true model=claude sonnet 4 provider=anthropic]8;;https://evil.test error=Couldn't connect to the AI service. Check your connection, then try again. For details, open Settings → Logs in the Control UI or run `openclaw logs --follow`. rawError=connection refused",
     );
-    expect(JSON.stringify(vi.mocked(ctx.log.warn).mock.calls)).not.toContain("connection refused");
     for (const control of ["\n", "\r", "\t", "\u001b", "\u009b"]) {
       expect(warnMeta(ctx).consoleMessage).not.toContain(control);
     }
@@ -198,7 +174,14 @@ describe("embedded lifecycle", () => {
       lastToolError.toolName === "edit" ? "Received arguments" : "secret-token",
     );
   });
-  it.each([
+  it.each<{
+    name: string;
+    stopReason?: string;
+    content?: unknown[];
+    state: Partial<EmbeddedAgentSubscribeContext["state"]>;
+    params?: Partial<EmbeddedAgentSubscribeContext["params"]>;
+    expected: Record<string, unknown>;
+  }>([
     {
       name: "surfaces replay-invalid paused lifecycle end state when present",
       state: {
@@ -240,6 +223,7 @@ describe("embedded lifecycle", () => {
       name: "preserves token-limited message-tool-only delivery before runner finalization",
       stopReason: "length",
       state: { messageToolOnlySourceReplyDelivered: true },
+      params: { sourceReplyDeliveryMode: "message_tool_only" },
       expected: { livenessState: "working" },
     },
     {
@@ -262,57 +246,99 @@ describe("embedded lifecycle", () => {
       },
       expected: { livenessState: "working", replayInvalid: true },
     },
-  ])("$name", async ({ stopReason, content = [], state, expected }) => {
+  ])("$name", async ({ stopReason, content = [], state, params, expected }) => {
     const onAgentEvent = vi.fn();
     const ctx = createContext(stopReason ? { role: "assistant", stopReason, content } : undefined, {
       onAgentEvent,
     });
     Object.assign(ctx.state, { livenessState: "working" }, state);
+    Object.assign(ctx.params, params);
+
     await handleAgentEnd(ctx);
+
     expect(onAgentEvent).toHaveBeenCalledWith({
       stream: "lifecycle",
       data: { phase: "end", ...(stopReason ? { stopReason } : {}), ...expected },
     });
   });
 
-  it.each([
-    ["ordinary voice", false, "/tmp/reply.opus", true, true],
-    ["silent image", true, "/tmp/private.png", false, false],
-    ["silent voice", true, "/tmp/reply.opus", true, true],
-  ] as const)(
-    "settles orphaned %s before the terminal event",
-    async (_name, silentExpected, mediaUrl, audioAsVoice, delivered) => {
-      const onAgentEvent = vi.fn();
-      const onBlockReply = vi.fn();
-      const ctx = createContext(undefined, { onAgentEvent, onBlockReply });
-      ctx.params.silentExpected = silentExpected;
-      Object.assign(ctx.state, {
-        pendingToolMediaUrls: [mediaUrl],
-        pendingToolAudioAsVoice: audioAsVoice,
-        visibleBlockReplyCount: 0,
-        hasToolMediaBlockReply: false,
-      });
-      vi.mocked(ctx.emitBlockReply).mockImplementation(
-        createReplyDelivery({ params: ctx.params, state: ctx.state, log: ctx.log }).emitBlockReply,
-      );
-      await handleAgentEnd(ctx);
-      expect(onBlockReply).toHaveBeenCalledTimes(delivered ? 1 : 0);
-      if (delivered) {
-        expect(onBlockReply).toHaveBeenCalledWith(
-          expect.objectContaining({ mediaUrls: [mediaUrl], audioAsVoice: true }),
-        );
-        expect(onAgentEvent.mock.invocationCallOrder[0]).toBeGreaterThan(
-          onBlockReply.mock.invocationCallOrder[0] ?? Infinity,
-        );
-      }
-      expect(ctx.state).toMatchObject({
-        pendingToolMediaUrls: [],
-        pendingToolAudioAsVoice: false,
-        visibleBlockReplyCount: delivered ? 1 : 0,
-        hasToolMediaBlockReply: delivered,
-      });
-    },
-  );
+  it("keeps a recovery-only token-limited terminal working", async () => {
+    const onAgentEvent = vi.fn();
+    const onBeforeTerminalDelivery = vi.fn();
+    const ctx = createContext(
+      {
+        role: "assistant",
+        stopReason: "length",
+        content: [],
+      },
+      { onAgentEvent, onBeforeTerminalDelivery },
+    );
+    ctx.state.livenessState = "working";
+    ctx.state.assistantTexts = [];
+    ctx.state.lastToolRecovery = { toolName: "write" };
+
+    await handleAgentEnd(ctx);
+
+    expect(onBeforeTerminalDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({ incompleteTerminalAssistant: false }),
+    );
+    expect(onAgentEvent).toHaveBeenCalledWith({
+      stream: "lifecycle",
+      data: {
+        phase: "end",
+        stopReason: "length",
+        livenessState: "working",
+      },
+    });
+  });
+
+  it("preserves token-limited terminal tool media before runner finalization", async () => {
+    const onAgentEvent = vi.fn();
+    const ctx = createContext(
+      {
+        role: "assistant",
+        stopReason: "length",
+        content: [{ type: "text", text: "Partial answer" }],
+      },
+      { onAgentEvent },
+    );
+    ctx.state.livenessState = "working";
+    ctx.state.assistantTexts = ["Partial answer"];
+    ctx.state.pendingToolMediaUrls = ["/tmp/render.png"];
+
+    await handleAgentEnd(ctx);
+
+    expect(onAgentEvent).toHaveBeenCalledWith({
+      stream: "lifecycle",
+      data: {
+        phase: "end",
+        stopReason: "length",
+        livenessState: "working",
+      },
+    });
+  });
+
+  it("delivers orphaned media before the terminal event and consumes it", async () => {
+    const onAgentEvent = vi.fn();
+    const ctx = createContext(undefined, { onAgentEvent });
+    Object.assign(ctx.state, {
+      pendingToolMediaUrls: ["/tmp/reply.opus"],
+      pendingToolAudioAsVoice: true,
+    });
+    vi.mocked(ctx.emitBlockReply).mockImplementation(
+      createReplyDelivery({ params: ctx.params, state: ctx.state, log: ctx.log }).emitBlockReply,
+    );
+    await handleAgentEnd(ctx);
+    expect(ctx.emitBlockReply).toHaveBeenCalledExactlyOnceWith({
+      mediaUrls: ["/tmp/reply.opus"],
+      audioAsVoice: true,
+    });
+    expect(ctx.state.pendingToolMediaUrls).toEqual([]);
+    expect(ctx.state.pendingToolAudioAsVoice).toBe(false);
+    expect(onAgentEvent.mock.invocationCallOrder[0]).toBeGreaterThan(
+      vi.mocked(ctx.emitBlockReply).mock.invocationCallOrder[0] ?? Infinity,
+    );
+  });
   it("preserves orphaned media without a delivery callback", async () => {
     const ctx = createContext(undefined, { onBlockReply: undefined });
     Object.assign(ctx.state, {
@@ -344,7 +370,7 @@ describe("embedded lifecycle", () => {
       expectEvent(onAgentEvent, {
         phase: "error",
         error:
-          "Couldn't connect to the AI service. Check your connection, then try again. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.",
+          "Couldn't connect to the AI service. Check your connection, then try again. For details, open Settings → Logs in the Control UI or run `openclaw logs --follow`.",
         errorObservation: expect.objectContaining({ providerRuntimeFailureKind: "timeout" }),
         livenessState: "blocked",
       });
@@ -408,12 +434,15 @@ describe("embedded lifecycle", () => {
       const onAgentEvent = vi.fn(() => {
         order.push("event");
       });
-      const fail = () => {
-        order.push("before");
-        throw new Error("hook failed");
-      };
       const onBeforeLifecycleTerminal = vi.fn(() => {
-        return kind === "throw" ? fail() : Promise.resolve().then(fail);
+        if (kind === "throw") {
+          order.push("before");
+          throw new Error("hook failed");
+        }
+        return Promise.resolve().then(() => {
+          order.push("before");
+          throw new Error("hook failed");
+        });
       });
       await handleAgentEnd(createContext(undefined, { onAgentEvent, onBeforeLifecycleTerminal }));
       expect(order).toEqual(["before", "event"]);

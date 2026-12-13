@@ -1,4 +1,7 @@
-import { formatMemoryDreamingDay } from "openclaw/plugin-sdk/memory-core-host-status";
+import {
+  formatMemoryDreamingDay,
+  isSameMemoryDreamingDay,
+} from "openclaw/plugin-sdk/memory-core-host-status";
 import { normalizeStringEntries, uniqueStrings } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { formatErrorMessage } from "./dreaming-shared.js";
 import { withMemoryWorkspaceLock } from "./memory-workspace-lock.js";
@@ -162,6 +165,21 @@ export async function loadShortTermPromotionDreamingStats(params: {
     detail.phaseHitCount = lightHits + remHits;
   }
 
+  // Count entries promoted in the latest run so the UI can show "last promoted
+  // N on <date>" separately from the all-time total and the today-only count.
+  let lastPromotedCount = 0;
+  if (Number.isFinite(latestPromotedAtMs)) {
+    for (const detail of promotedEntries) {
+      const promotedMs = detail.promotedAt ? Date.parse(detail.promotedAt) : Number.NaN;
+      if (
+        Number.isFinite(promotedMs) &&
+        isSameMemoryDreamingDay(promotedMs, latestPromotedAtMs, params.timezone)
+      ) {
+        lastPromotedCount += 1;
+      }
+    }
+  }
+
   return {
     shortTermCount: shortTermEntries.length,
     recallSignalCount,
@@ -173,6 +191,7 @@ export async function loadShortTermPromotionDreamingStats(params: {
     remPhaseHitCount,
     promotedTotal: promotedEntries.length,
     promotedToday,
+    lastPromotedCount,
     storePath: resolveStorePath(workspaceDir),
     phaseSignalPath: resolvePhaseSignalPath(workspaceDir),
     shortTermEntries: trimDreamingStatsEntries(

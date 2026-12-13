@@ -1,14 +1,19 @@
 import fs from "node:fs/promises";
+// SSH sandbox backend tests cover runtime description/removal, remote seeding,
+// command execution, bind validation, and backend config plumbing.
 import os from "node:os";
 import path from "node:path";
-import { createRequireRecord } from "openclaw/plugin-sdk/test-fixtures";
+import {
+  createSandboxBrowserConfig,
+  createSandboxPruneConfig,
+  createSandboxSshConfig,
+} from "openclaw/plugin-sdk/test-fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTempDirTracker } from "../../../test/helpers/temp-dir.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { setActiveDegradedSecretOwners } from "../../secrets/runtime-degraded-state.js";
 import { captureFullEnv } from "../../test-utils/env.js";
-import type { CreateSandboxBackendParams, SandboxBackendHandle } from "./backend.types.js";
-import { resolveSandboxConfigForAgent } from "./config.js";
+import { resolveSshRuntimePaths } from "./ssh-backend.js";
 import type { SandboxConfig } from "./types.js";
 
 const sshMocks = vi.hoisted(() => ({
@@ -36,19 +41,30 @@ vi.mock("./ssh.js", async () => {
   };
 });
 
-const {
-  createPreprovisionedSshSandboxBackend,
-  createSshSandboxBackend,
-  resolveSshRuntimePaths,
-  sshSandboxBackendManager,
-} = await import("./ssh-backend.js");
+const { createPreprovisionedSshSandboxBackend, createSshSandboxBackend, sshSandboxBackendManager } =
+  await import("./ssh-backend.js");
 const tempDirs = createTempDirTracker();
 
 function createConfig(): OpenClawConfig {
-  const { mode, backend, scope, workspaceAccess, ssh } = createBackendSandboxConfig({
-    target: "peter@example.com:2222",
-  });
-  return { agents: { defaults: { sandbox: { mode, backend, scope, workspaceAccess, ssh } } } };
+  return {
+    agents: {
+      defaults: {
+        sandbox: {
+          mode: "all",
+          backend: "ssh",
+          scope: "session",
+          workspaceAccess: "rw",
+          ssh: {
+            target: "peter@example.com:2222",
+            command: "ssh",
+            workspaceRoot: "/remote/openclaw",
+            strictHostKeyChecking: true,
+            updateHostKeys: true,
+          },
+        },
+      },
+    },
+  };
 }
 
 function createSession() {
@@ -59,79 +75,25 @@ function createSession() {
   };
 }
 
-function runtimeEntry(scope = "worker") {
-  const runtimeId = `openclaw-ssh-${scope}-abcd1234`;
-  return {
-    containerName: runtimeId,
-    backendId: "ssh",
-    runtimeLabel: runtimeId,
-    sessionKey: scope === "shared" ? "shared" : `agent:${scope}`,
-    createdAtMs: 1,
-    lastUsedAtMs: 1,
-    image: "peter@example.com:2222",
-    configLabelKind: "Target",
-  };
+function requireRecord(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== "object") {
+    throw new Error(`expected ${label}`);
+  }
+  return value as Record<string, unknown>;
 }
-
-function commandResult(stdout = "", stderr = "", code = 0) {
-  return { stdout: Buffer.from(stdout), stderr: Buffer.from(stderr), code };
-}
-
-const secretRef = (id: string) => ({ source: "env" as const, provider: "default", id });
-function markCold(agent: string, configPath: string, id: string) {
-  setActiveDegradedSecretOwners([
-    {
-      ownerKind: "capability",
-      ownerId: `agent-sandbox:${agent}`,
-      state: "unavailable",
-      paths: [configPath],
-      refKeys: [`env:default:${id}`],
-      reason: "secret reference was not found",
-    },
-  ]);
-}
-const unavailable = (owner: string) => ({
-  code: "SECRET_SURFACE_UNAVAILABLE",
-  ownerKind: "capability",
-  ownerId: `agent-sandbox:${owner}`,
-});
-
-const spawnResult = {
-  failed: false,
-  isCanceled: false,
-  exitCode: 0,
-  stdout: Buffer.alloc(0),
-  stderr: Buffer.alloc(0),
-};
-const defaultExec = { command: "pwd", env: {}, usePty: false };
-
-function finalize(backend: SandboxBackendHandle, spec: { finalizeToken?: unknown }) {
-  return backend.finalizeExec?.({
-    status: "completed",
-    exitCode: 0,
-    timedOut: false,
-    token: spec.finalizeToken,
-  });
-}
-
-const requireRecord = createRequireRecord("object", "expected-label");
 
 function requireMockRecordArg(mock: ReturnType<typeof vi.fn>, callIndex: number, label: string) {
   return requireRecord(mock.mock.calls[callIndex]?.[0], label);
 }
 
-const commandAt = (index = 0) =>
-  requireMockRecordArg(sshMocks.runSshSandboxCommand, index, "ssh command");
-const settingsAt = () =>
-  requireMockRecordArg(sshMocks.createSshSandboxSessionFromSettings, 0, "ssh settings");
+function requireSshRunCommandParams(callIndex = 0) {
+  // Backend assertions inspect the normalized remote command params before the
+  // ssh helper turns them into argv.
+  return requireMockRecordArg(sshMocks.runSshSandboxCommand, callIndex, "ssh run command params");
+}
 
-function expectUpload(callIndex: number, localDir: string, remoteDir: string) {
-  expect(
-    requireMockRecordArg(sshMocks.uploadDirectoryToSshTarget, callIndex, "upload"),
-  ).toMatchObject({
-    localDir,
-    remoteDir: expect.stringContaining(remoteDir),
-  });
+function requireSshUploadParams(callIndex: number, label: string) {
+  return requireMockRecordArg(sshMocks.uploadDirectoryToSshTarget, callIndex, label);
 }
 
 function requirePreparedSshInvocation(callIndex = 0): { argv: string[]; stdin: string } {
@@ -150,46 +112,46 @@ function requirePreparedSshInvocation(callIndex = 0): { argv: string[]; stdin: s
 }
 
 function createBackendSandboxConfig(params?: { binds?: string[]; target?: string }): SandboxConfig {
-  return resolveSandboxConfigForAgent(
-    {
-      agents: {
-        defaults: {
-          sandbox: {
-            mode: "all",
-            backend: "ssh",
-            scope: "session",
-            workspaceAccess: "rw",
-            ssh: { workspaceRoot: "/remote/openclaw", target: params?.target },
-            docker: { binds: params?.binds },
-          },
-        },
-      },
-    },
-    "worker",
-  );
-}
-
-async function skillsFixture() {
-  const skillsWorkspaceDir = tempDirs.make("openclaw-ssh-skills-");
-  await fs.mkdir(path.join(skillsWorkspaceDir, "skills", "demo"), { recursive: true });
-  const runtimePaths = resolveSshRuntimePaths("/remote/openclaw", "agent:worker");
-  const skillsWorkdir = path.posix.join(runtimePaths.remoteSkillsWorkspaceDir, "skills", "demo");
-  return { skillsWorkspaceDir, runtimePaths, skillsWorkdir };
-}
-
-function revocableBackend() {
-  let current = true;
   return {
-    revoke: () => {
-      current = false;
+    mode: "all",
+    backend: "ssh",
+    scope: "session",
+    workspaceAccess: "rw" as const,
+    workspaceRoot: "~/.openclaw/sandboxes",
+    dockerTmpfsSource: "configured",
+    docker: {
+      image: "img",
+      containerPrefix: "prefix-",
+      workdir: "/workspace",
+      readOnlyRoot: true,
+      tmpfs: ["/tmp"],
+      network: "none",
+      capDrop: ["ALL"],
+      env: {},
+      ...(params?.binds ? { binds: params.binds } : {}),
     },
-    backend: createBackend({
-      assertRuntimeCurrent: () => {
-        if (!current) {
-          throw new Error("runtime removed");
-        }
-      },
+    ssh: {
+      ...createSandboxSshConfig(
+        "/remote/openclaw",
+        params?.target ? { target: params.target } : {},
+      ),
+    },
+    browser: createSandboxBrowserConfig({
+      image: "img",
+      containerPrefix: "prefix-",
+      cdpPort: 1,
+      vncPort: 2,
+      noVncPort: 3,
+      autoStartTimeoutMs: 1,
     }),
+    tools: { allow: [], deny: [] },
+    prune: createSandboxPruneConfig(),
+    osSandbox: {
+      enabled: false,
+      extraWritableRoots: [],
+      extraProtectedMetadata: [],
+      network: "deny",
+    },
   };
 }
 
@@ -199,37 +161,17 @@ async function expectBackendCreationToReject(params: {
   error: string;
 }) {
   await expect(
-    createBackend({
+    createSshSandboxBackend({
       sessionKey: "s",
       scopeKey: "s",
-      cfg: createBackendSandboxConfig(params),
+      workspaceDir: "/tmp/workspace",
+      agentWorkspaceDir: "/tmp/workspace",
+      cfg: createBackendSandboxConfig({
+        binds: params.binds,
+        target: params.target,
+      }),
     }),
   ).rejects.toThrow(params.error);
-}
-
-function createBackendParams(
-  cfg = createBackendSandboxConfig({ target: "peter@example.com:2222" }),
-  overrides: Partial<CreateSandboxBackendParams> = {},
-): CreateSandboxBackendParams {
-  return {
-    sessionKey: "agent:worker:task",
-    scopeKey: "agent:worker",
-    workspaceDir: "/tmp/workspace",
-    agentWorkspaceDir: "/tmp/workspace",
-    cfg,
-    ...overrides,
-  };
-}
-
-function createBackend(overrides: Partial<CreateSandboxBackendParams> = {}) {
-  return createSshSandboxBackend(createBackendParams(undefined, overrides));
-}
-
-function createPreprovisionedBackend(overrides: Partial<CreateSandboxBackendParams> = {}) {
-  return createPreprovisionedSshSandboxBackend(createBackendParams(undefined, overrides), {
-    runtimeId: "remote-exec:environment-1:7:11",
-    remoteWorkspaceDir: "/srv/openclaw/workspaces/session-1",
-  });
 }
 
 describe("ssh sandbox backend", () => {
@@ -238,18 +180,25 @@ describe("ssh sandbox backend", () => {
   beforeEach(() => {
     envSnapshot = captureFullEnv();
     vi.clearAllMocks();
-    setActiveDegradedSecretOwners([]);
     sshMocks.createSshSandboxSessionFromSettings.mockResolvedValue(createSession());
     sshMocks.disposeSshSandboxSession.mockResolvedValue(undefined);
-    sshMocks.runSshSandboxCommand.mockResolvedValue(commandResult("1\n"));
+    sshMocks.runSshSandboxCommand.mockResolvedValue({
+      stdout: Buffer.from("1\n"),
+      stderr: Buffer.alloc(0),
+      code: 0,
+    });
     sshMocks.uploadDirectoryToSshTarget.mockResolvedValue(undefined);
-    sshMocks.spawnCommand.mockResolvedValue(spawnResult);
+    sshMocks.spawnCommand.mockResolvedValue({
+      failed: false,
+      isCanceled: false,
+      exitCode: 0,
+      stdout: Buffer.alloc(0),
+      stderr: Buffer.alloc(0),
+    });
   });
 
-  afterEach(async () => {
-    setActiveDegradedSecretOwners([]);
+  afterEach(() => {
     envSnapshot.restore();
-    tempDirs.cleanup();
     vi.restoreAllMocks();
   });
 
@@ -263,11 +212,44 @@ describe("ssh sandbox backend", () => {
     ).toMatch(/^openclaw-ssh-workspace-[a-f0-9]{32}$/);
   });
 
+  it("describes runtimes via the configured ssh target", async () => {
+    const result = await sshSandboxBackendManager.describeRuntime({
+      entry: {
+        containerName: "openclaw-ssh-worker-abcd1234",
+        backendId: "ssh",
+        runtimeLabel: "openclaw-ssh-worker-abcd1234",
+        sessionKey: "agent:worker",
+        createdAtMs: 1,
+        lastUsedAtMs: 1,
+        image: "peter@example.com:2222",
+        configLabelKind: "Target",
+      },
+      config: createConfig(),
+    });
+
+    expect(result).toEqual({
+      running: true,
+      actualConfigLabel: "peter@example.com:2222",
+      configLabelMatch: true,
+    });
+    const sessionSettings = requireMockRecordArg(
+      sshMocks.createSshSandboxSessionFromSettings,
+      0,
+      "ssh session settings",
+    );
+    expect(sessionSettings.target).toBe("peter@example.com:2222");
+    expect(sessionSettings.workspaceRoot).toBe("/remote/openclaw");
+    const commandParams = requireSshRunCommandParams();
+    expect(commandParams.remoteCommand).toContain("/remote/openclaw/openclaw-ssh-agent-worker");
+  });
+
   it("uses the derived registry agent for both validation and SSH settings", async () => {
     const config = createConfig();
-    config.agents!.defaults!.sandbox!.ssh!.identityData = secretRef(
-      "UNMATERIALIZED_DEFAULT_IDENTITY",
-    );
+    config.agents!.defaults!.sandbox!.ssh!.identityData = {
+      source: "env",
+      provider: "default",
+      id: "UNMATERIALIZED_DEFAULT_IDENTITY",
+    };
     config.agents!.entries = {
       worker: {
         sandbox: {
@@ -278,33 +260,58 @@ describe("ssh sandbox backend", () => {
       },
     };
 
-    const result = await sshSandboxBackendManager.describeRuntime({
-      entry: runtimeEntry(),
+    await sshSandboxBackendManager.describeRuntime({
+      entry: {
+        containerName: "openclaw-ssh-worker-abcd1234",
+        backendId: "ssh",
+        runtimeLabel: "openclaw-ssh-worker-abcd1234",
+        sessionKey: "agent:worker",
+        createdAtMs: 1,
+        lastUsedAtMs: 1,
+        image: "peter@example.com:2222",
+        configLabelKind: "Target",
+      },
       config,
     });
-    expect(result).toEqual({
-      running: true,
-      actualConfigLabel: "peter@example.com:2222",
-      configLabelMatch: true,
-    });
-    expect(settingsAt()).toMatchObject({
-      target: "peter@example.com:2222",
-      workspaceRoot: "/remote/openclaw",
-      identityData: "MATERIALIZED WORKER IDENTITY",
-    });
-    expect(commandAt().remoteCommand).toContain("/remote/openclaw/openclaw-ssh-agent-worker");
+
+    expect(
+      requireMockRecordArg(sshMocks.createSshSandboxSessionFromSettings, 0, "ssh session settings")
+        .identityData,
+    ).toBe("MATERIALIZED WORKER IDENTITY");
   });
 
   it("rejects a cold agent owner before opening an SSH management session", async () => {
-    markCold("worker", "agents.defaults.sandbox.ssh.identityData", "MISSING_SSH_IDENTITY");
+    setActiveDegradedSecretOwners([
+      {
+        ownerKind: "capability",
+        ownerId: "agent-sandbox:worker",
+        state: "unavailable",
+        paths: ["agents.defaults.sandbox.ssh.identityData"],
+        refKeys: ["env:default:MISSING_SSH_IDENTITY"],
+        reason: "secret reference was not found",
+      },
+    ]);
 
     await expect(
       sshSandboxBackendManager.describeRuntime({
-        entry: runtimeEntry(),
+        entry: {
+          containerName: "openclaw-ssh-worker-abcd1234",
+          backendId: "ssh",
+          runtimeLabel: "openclaw-ssh-worker-abcd1234",
+          sessionKey: "agent:worker",
+          createdAtMs: 1,
+          lastUsedAtMs: 1,
+          image: "peter@example.com:2222",
+          configLabelKind: "Target",
+        },
         config: createConfig(),
         agentId: "worker",
       }),
-    ).rejects.toMatchObject(unavailable("worker"));
+    ).rejects.toMatchObject({
+      code: "SECRET_SURFACE_UNAVAILABLE",
+      ownerKind: "capability",
+      ownerId: "agent-sandbox:worker",
+    });
     expect(sshMocks.createSshSandboxSessionFromSettings).not.toHaveBeenCalled();
   });
 
@@ -312,28 +319,83 @@ describe("ssh sandbox backend", () => {
     const config = createConfig();
     config.agents!.defaults!.sandbox!.mode = "off";
     config.agents!.defaults!.sandbox!.scope = "shared";
-    config.agents!.defaults!.sandbox!.ssh!.identityData = secretRef("MISSING_SHARED_SSH_IDENTITY");
+    config.agents!.defaults!.sandbox!.ssh!.identityData = {
+      source: "env",
+      provider: "default",
+      id: "MISSING_SHARED_SSH_IDENTITY",
+    };
 
     await expect(
       sshSandboxBackendManager.removeRuntime({
-        entry: runtimeEntry("shared"),
+        entry: {
+          containerName: "openclaw-ssh-shared-abcd1234",
+          backendId: "ssh",
+          runtimeLabel: "openclaw-ssh-shared-abcd1234",
+          sessionKey: "shared",
+          createdAtMs: 1,
+          lastUsedAtMs: 1,
+          image: "peter@example.com:2222",
+          configLabelKind: "Target",
+        },
         config,
       }),
-    ).rejects.toMatchObject(unavailable("shared"));
+    ).rejects.toMatchObject({
+      code: "SECRET_SURFACE_UNAVAILABLE",
+      ownerKind: "capability",
+      ownerId: "agent-sandbox:shared",
+    });
     expect(sshMocks.createSshSandboxSessionFromSettings).not.toHaveBeenCalled();
   });
 
   it("does not block shared SSH management for an unrelated cold agent override", async () => {
-    markCold("cold", "agents.entries.cold.sandbox.ssh.identityData", "MISSING_AGENT_SSH_IDENTITY");
+    setActiveDegradedSecretOwners([
+      {
+        ownerKind: "capability",
+        ownerId: "agent-sandbox:cold",
+        state: "unavailable",
+        paths: ["agents.entries.cold.sandbox.ssh.identityData"],
+        refKeys: ["env:default:MISSING_AGENT_SSH_IDENTITY"],
+        reason: "secret reference was not found",
+      },
+    ]);
     const config = createConfig();
     config.agents!.defaults!.sandbox!.scope = "shared";
 
     await sshSandboxBackendManager.removeRuntime({
-      entry: runtimeEntry("shared"),
+      entry: {
+        containerName: "openclaw-ssh-shared-abcd1234",
+        backendId: "ssh",
+        runtimeLabel: "openclaw-ssh-shared-abcd1234",
+        sessionKey: "shared",
+        createdAtMs: 1,
+        lastUsedAtMs: 1,
+        image: "peter@example.com:2222",
+        configLabelKind: "Target",
+      },
       config,
     });
 
     expect(sshMocks.createSshSandboxSessionFromSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes runtimes by deleting the remote scope root", async () => {
+    await sshSandboxBackendManager.removeRuntime({
+      entry: {
+        containerName: "openclaw-ssh-worker-abcd1234",
+        backendId: "ssh",
+        runtimeLabel: "openclaw-ssh-worker-abcd1234",
+        sessionKey: "agent:worker",
+        createdAtMs: 1,
+        lastUsedAtMs: 1,
+        image: "peter@example.com:2222",
+        configLabelKind: "Target",
+      },
+      config: createConfig(),
+    });
+
+    const commandParams = requireSshRunCommandParams();
+    expect(commandParams.allowFailure).toBe(true);
+    expect(commandParams.remoteCommand).toContain('rm -rf -- "$1"');
   });
 
   it.each([
@@ -342,18 +404,27 @@ describe("ssh sandbox backend", () => {
   ])(
     "rejects failed SSH runtime removal instead of orphaning its registry entry: %s",
     async (stderr, expected) => {
-      sshMocks.runSshSandboxCommand.mockResolvedValueOnce(commandResult("", stderr, 1));
+      sshMocks.runSshSandboxCommand.mockResolvedValueOnce({
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.from(stderr),
+        code: 1,
+      });
 
       await expect(
         sshSandboxBackendManager.removeRuntime({
-          entry: runtimeEntry(),
+          entry: {
+            containerName: "openclaw-ssh-worker-abcd1234",
+            backendId: "ssh",
+            runtimeLabel: "openclaw-ssh-worker-abcd1234",
+            sessionKey: "agent:worker",
+            createdAtMs: 1,
+            lastUsedAtMs: 1,
+            image: "peter@example.com:2222",
+            configLabelKind: "Target",
+          },
           config: createConfig(),
         }),
       ).rejects.toThrow(expected);
-      expect(commandAt()).toMatchObject({
-        allowFailure: true,
-        remoteCommand: expect.stringContaining('rm -rf -- "$1"'),
-      });
       expect(sshMocks.disposeSshSandboxSession).toHaveBeenCalledOnce();
     },
   );
@@ -361,7 +432,19 @@ describe("ssh sandbox backend", () => {
   it("uploads SSH exec environment privately without exposing values in local argv", async () => {
     const sentinel = "synthetic-ssh-private-value";
     const multilineValue = `${sentinel}\r\nsecond 'quoted' line=ok `;
-    const backend = await createPreprovisionedBackend();
+    const backend = await createPreprovisionedSshSandboxBackend(
+      {
+        sessionKey: "agent:worker:task",
+        scopeKey: "agent:worker",
+        workspaceDir: "/tmp/workspace",
+        agentWorkspaceDir: "/tmp/workspace",
+        cfg: createBackendSandboxConfig({ target: "peter@example.com:2222" }),
+      },
+      {
+        runtimeId: "remote-exec:environment-1:7:11",
+        remoteWorkspaceDir: "/srv/openclaw/workspaces/session-1",
+      },
+    );
 
     const execSpec = await backend.buildExecSpec({
       command: "printf '%s' \"$SYNTHETIC_VALUE\"",
@@ -382,7 +465,12 @@ describe("ssh sandbox backend", () => {
     expect(upload.stdin).toContain("export TERM='xterm-256color'");
     expect(execSpec.argv.join(" ")).not.toContain("SetEnv");
 
-    await finalize(backend, execSpec);
+    await backend.finalizeExec?.({
+      status: "completed",
+      exitCode: 0,
+      timedOut: false,
+      token: execSpec.finalizeToken,
+    });
 
     expect(sshMocks.spawnCommand).toHaveBeenCalledTimes(2);
     const cleanup = requirePreparedSshInvocation(1);
@@ -391,37 +479,20 @@ describe("ssh sandbox backend", () => {
     expect(sshMocks.disposeSshSandboxSession).toHaveBeenCalledOnce();
   });
 
-  it("finalizes only its own prepared exec once and ignores forged or foreign tokens", async () => {
-    const params = createBackendParams(
-      createBackendSandboxConfig({ target: "worker@example.com:22" }),
-    );
-    const workdir = { runtimeId: "owned-finalization", remoteWorkspaceDir: "/remote/workspace" };
-    const owner = await createPreprovisionedSshSandboxBackend(params, workdir);
-    const foreign = await createPreprovisionedSshSandboxBackend(params, workdir);
-    const spec = await owner.buildExecSpec({ command: "true", env: {}, usePty: false });
-    const forgedCleanup = vi.fn(async () => {});
-    const outcome = { status: "completed" as const, exitCode: 0, timedOut: false };
-
-    await foreign.finalizeExec?.({ ...outcome, token: spec.finalizeToken });
-    await owner.finalizeExec?.({
-      ...outcome,
-      token: { cleanup: forgedCleanup, session: { dispose: forgedCleanup } },
-    });
-    expect(forgedCleanup).not.toHaveBeenCalled();
-    expect(sshMocks.spawnCommand).toHaveBeenCalledOnce();
-    expect(sshMocks.disposeSshSandboxSession).not.toHaveBeenCalled();
-
-    await Promise.all([
-      owner.finalizeExec?.({ ...outcome, token: spec.finalizeToken }),
-      owner.finalizeExec?.({ ...outcome, token: spec.finalizeToken }),
-    ]);
-    await owner.finalizeExec?.({ ...outcome, token: spec.finalizeToken });
-    expect(sshMocks.spawnCommand).toHaveBeenCalledTimes(2);
-    expect(sshMocks.disposeSshSandboxSession).toHaveBeenCalledOnce();
-  });
-
   it("disposes the SSH session when staged exec upload or final cleanup fails", async () => {
-    const backend = await createPreprovisionedBackend();
+    const backend = await createPreprovisionedSshSandboxBackend(
+      {
+        sessionKey: "agent:worker:task",
+        scopeKey: "agent:worker",
+        workspaceDir: "/tmp/workspace",
+        agentWorkspaceDir: "/tmp/workspace",
+        cfg: createBackendSandboxConfig({ target: "peter@example.com:2222" }),
+      },
+      {
+        runtimeId: "remote-exec:environment-1:7:11",
+        remoteWorkspaceDir: "/srv/openclaw/workspaces/session-1",
+      },
+    );
 
     sshMocks.spawnCommand.mockRejectedValueOnce(new Error("synthetic staging transport failure"));
     await expect(
@@ -434,7 +505,11 @@ describe("ssh sandbox backend", () => {
     expect(sshMocks.spawnCommand).toHaveBeenCalledTimes(2);
     expect(sshMocks.disposeSshSandboxSession).toHaveBeenCalledOnce();
 
-    const execSpec = await backend.buildExecSpec({ ...defaultExec, command: "true" });
+    const execSpec = await backend.buildExecSpec({
+      command: "true",
+      env: {},
+      usePty: false,
+    });
     sshMocks.spawnCommand.mockRejectedValueOnce(new Error("synthetic cleanup transport failure"));
     await expect(
       backend.finalizeExec?.({
@@ -452,17 +527,74 @@ describe("ssh sandbox backend", () => {
 
   it("creates a remote-canonical backend that seeds once and reuses ssh exec", async () => {
     sshMocks.runSshSandboxCommand
-      .mockResolvedValueOnce(commandResult("0\n"))
-      .mockResolvedValueOnce(commandResult())
-      .mockResolvedValueOnce(commandResult());
-    const { skillsWorkspaceDir } = await skillsFixture();
-    const cfg = createBackendSandboxConfig({ target: "peter@example.com:2222" });
-    cfg.docker.env = { LANG: "C.UTF-8" };
+      .mockResolvedValueOnce({
+        stdout: Buffer.from("0\n"),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      });
 
-    const backend = await createBackend({
+    const backend = await createSshSandboxBackend({
+      sessionKey: "agent:worker:task",
+      scopeKey: "agent:worker",
+      workspaceDir: "/tmp/workspace",
       agentWorkspaceDir: "/tmp/agent",
-      skillsWorkspaceDir,
-      cfg,
+      cfg: {
+        mode: "all",
+        backend: "ssh",
+        scope: "session",
+        workspaceAccess: "rw",
+        workspaceRoot: "~/.openclaw/sandboxes",
+        dockerTmpfsSource: "configured",
+        docker: {
+          image: "openclaw-sandbox:bookworm-slim",
+          containerPrefix: "openclaw-sbx-",
+          workdir: "/workspace",
+          readOnlyRoot: true,
+          tmpfs: ["/tmp"],
+          network: "none",
+          capDrop: ["ALL"],
+          env: { LANG: "C.UTF-8" },
+        },
+        ssh: {
+          target: "peter@example.com:2222",
+          command: "ssh",
+          workspaceRoot: "/remote/openclaw",
+          strictHostKeyChecking: true,
+          updateHostKeys: true,
+        },
+        browser: {
+          enabled: false,
+          image: "openclaw-browser",
+          containerPrefix: "openclaw-browser-",
+          network: "bridge",
+          cdpPort: 9222,
+          vncPort: 5900,
+          noVncPort: 6080,
+          headless: true,
+          noVncEnabled: false,
+          allowHostControl: false,
+          autoStart: false,
+          autoStartTimeoutMs: 1000,
+        },
+        tools: { allow: [], deny: [] },
+        prune: { idleHours: 24, maxAgeDays: 7 },
+        osSandbox: {
+          enabled: false,
+          extraWritableRoots: [],
+          extraProtectedMetadata: [],
+          network: "deny",
+        },
+      },
     });
 
     const execSpec = await backend.buildExecSpec({
@@ -477,119 +609,158 @@ describe("ssh sandbox backend", () => {
       "/remote/openclaw/openclaw-ssh-agent-worker",
     );
     expect(sshMocks.uploadDirectoryToSshTarget).toHaveBeenCalledTimes(3);
-    expectUpload(0, "/tmp/workspace", "/workspace");
-    expectUpload(1, "/tmp/agent", "/agent");
-    expectUpload(2, skillsWorkspaceDir, "/workspace/.openclaw/sandbox-skills");
+    const workspaceUploadParams = requireSshUploadParams(0, "workspace upload params");
+    expect(workspaceUploadParams.localDir).toBe("/tmp/workspace");
+    expect(workspaceUploadParams.remoteDir).toContain("/workspace");
+    const agentUploadParams = requireRecord(
+      sshMocks.uploadDirectoryToSshTarget.mock.calls.at(1)?.[0],
+      "agent upload params",
+    );
+    expect(agentUploadParams.localDir).toBe("/tmp/agent");
+    expect(agentUploadParams.remoteDir).toContain("/agent");
 
-    await finalize(backend, execSpec);
+    await backend.finalizeExec?.({
+      status: "completed",
+      exitCode: 0,
+      timedOut: false,
+      token: execSpec.finalizeToken,
+    });
     expect(sshMocks.createSshSandboxSessionFromSettings).toHaveBeenCalledTimes(2);
     expect(sshMocks.disposeSshSandboxSession).toHaveBeenCalledTimes(2);
   });
 
-  it("does not contact the remote runtime when authority is revoked during session setup", async () => {
-    const { backend: pending, revoke } = revocableBackend();
-    const backend = await pending;
-    sshMocks.createSshSandboxSessionFromSettings.mockImplementation(async () => {
-      revoke();
-      return createSession();
-    });
-    await expect(backend.runShellCommand({ script: "printf stale" })).rejects.toThrow(
-      "runtime removed",
-    );
-    expect(sshMocks.runSshSandboxCommand).not.toHaveBeenCalled();
-    expect(sshMocks.uploadDirectoryToSshTarget).not.toHaveBeenCalled();
-    expect(sshMocks.spawnCommand).not.toHaveBeenCalled();
-    expect(sshMocks.disposeSshSandboxSession).toHaveBeenCalledOnce();
-  });
-
-  it.each(["upload", "admission"])(
-    "discards staged exec when runtime authority is revoked during %s",
-    async (stage) => {
-      const { backend: pending, revoke } = revocableBackend();
-      const backend = await pending;
-      sshMocks.spawnCommand.mockImplementationOnce(async () => {
-        if (stage === "upload") {
-          revoke();
-        }
-        return spawnResult;
-      });
-
-      const preparing = backend.buildExecSpec({ command: "printf stale", env: {}, usePty: false });
-      if (stage === "upload") {
-        await expect(preparing).rejects.toThrow("runtime removed");
-      } else {
-        const spec = await preparing;
-        revoke();
-        expect(() => spec.assertCurrent?.()).toThrow("runtime removed");
-        await backend.finalizeExec?.({
-          status: "failed",
-          exitCode: null,
-          timedOut: false,
-          token: spec.finalizeToken,
-        });
-      }
-
-      expect(sshMocks.spawnCommand).toHaveBeenCalledTimes(2);
-      expect(requirePreparedSshInvocation(1).argv.at(-1)).toContain(
-        "openclaw-sandbox-exec-cleanup",
-      );
-      expect(sshMocks.disposeSshSandboxSession).toHaveBeenCalledTimes(2);
-    },
-  );
-
   it("adopts a preprovisioned workdir without clearing or uploading placement files", async () => {
     const remoteWorkspaceDir = "/srv/openclaw/workspaces/session-1";
-    const backend = await createPreprovisionedBackend({
-      agentWorkspaceDir: "/tmp/agent",
-      skillsWorkspaceDir: "/tmp/skills",
-    });
+    const backend = await createPreprovisionedSshSandboxBackend(
+      {
+        sessionKey: "agent:worker:task",
+        scopeKey: "agent:worker",
+        workspaceDir: "/tmp/workspace",
+        agentWorkspaceDir: "/tmp/agent",
+        skillsWorkspaceDir: "/tmp/skills",
+        cfg: createBackendSandboxConfig({ target: "peter@example.com:2222" }),
+      },
+      {
+        runtimeId: "remote-exec:environment-1:7:11",
+        remoteWorkspaceDir,
+      },
+    );
 
     expect(backend.runtimeId).toBe("remote-exec:environment-1:7:11");
     expect(backend.workdir).toBe(remoteWorkspaceDir);
     expect(backend.workdirRoots).toEqual([remoteWorkspaceDir]);
 
-    const execSpec = await backend.buildExecSpec(defaultExec);
+    const execSpec = await backend.buildExecSpec({
+      command: "pwd",
+      env: {},
+      usePty: false,
+    });
 
     expect(requirePreparedSshInvocation().stdin).toContain(remoteWorkspaceDir);
     expect(sshMocks.uploadDirectoryToSshTarget).not.toHaveBeenCalled();
     expect(sshMocks.runSshSandboxCommand).not.toHaveBeenCalled();
     await backend.runShellCommand({ script: "pwd" });
     expect(sshMocks.uploadDirectoryToSshTarget).not.toHaveBeenCalled();
-    expect(String(commandAt().remoteCommand)).not.toContain("openclaw-sandbox-clear");
+    expect(String(requireSshRunCommandParams().remoteCommand)).not.toContain(
+      "openclaw-sandbox-clear",
+    );
 
-    await finalize(backend, execSpec);
+    await backend.finalizeExec?.({
+      status: "completed",
+      exitCode: 0,
+      timedOut: false,
+      token: execSpec.finalizeToken,
+    });
   });
 
   it("validates remote workdirs before exec accepts backend-owned cwd", async () => {
-    const root = "/remote/openclaw/openclaw-ssh-agent-worker-abcd1234";
-    const workspaceSrc = `${root}/workspace/src`;
-    const agentSrc = `${root}/agent/src`;
     sshMocks.runSshSandboxCommand
-      .mockResolvedValueOnce(commandResult("1\n"))
-      .mockResolvedValueOnce(commandResult(`${workspaceSrc}\n`))
-      .mockResolvedValueOnce(commandResult("", "remote directory not found\n", 1))
-      .mockResolvedValueOnce(commandResult(`${agentSrc}\n`));
-    const backend = await createBackend();
+      .mockResolvedValueOnce({
+        stdout: Buffer.from("1\n"),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.from("/remote/openclaw/openclaw-ssh-agent-worker-abcd1234/workspace/src\n"),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.from("remote directory not found\n"),
+        code: 1,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.from("/remote/openclaw/openclaw-ssh-agent-worker-abcd1234/agent/src\n"),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      });
 
-    await expect(backend.validateWorkdir?.(workspaceSrc)).resolves.toBe(workspaceSrc);
-    await expect(backend.validateWorkdir?.(`${root}/workspace/missing`)).resolves.toBeNull();
-    await expect(backend.validateWorkdir?.(agentSrc)).resolves.toBe(agentSrc);
+    const backend = await createSshSandboxBackend({
+      sessionKey: "agent:worker:task",
+      scopeKey: "agent:worker",
+      workspaceDir: "/tmp/workspace",
+      agentWorkspaceDir: "/tmp/workspace",
+      cfg: createBackendSandboxConfig({
+        target: "peter@example.com:2222",
+      }),
+    });
 
-    const validationCommand = String(commandAt(1).remoteCommand);
+    await expect(
+      backend.validateWorkdir?.(
+        "/remote/openclaw/openclaw-ssh-agent-worker-abcd1234/workspace/src",
+      ),
+    ).resolves.toBe("/remote/openclaw/openclaw-ssh-agent-worker-abcd1234/workspace/src");
+    await expect(
+      backend.validateWorkdir?.(
+        "/remote/openclaw/openclaw-ssh-agent-worker-abcd1234/workspace/missing",
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      backend.validateWorkdir?.("/remote/openclaw/openclaw-ssh-agent-worker-abcd1234/agent/src"),
+    ).resolves.toBe("/remote/openclaw/openclaw-ssh-agent-worker-abcd1234/agent/src");
+
+    const validationCommand = String(requireSshRunCommandParams(1).remoteCommand);
     expect(validationCommand).toContain("openclaw-validate-workdir");
     expect(validationCommand).toContain("remote directory must stay under root");
-    const agentValidationCommand = String(commandAt(3).remoteCommand);
-    expect(agentValidationCommand).toContain(`${root}/agent`);
+    const agentValidationCommand = String(requireSshRunCommandParams(3).remoteCommand);
+    expect(agentValidationCommand).toContain(
+      "/remote/openclaw/openclaw-ssh-agent-worker-abcd1234/agent",
+    );
   });
 
   it("refreshes materialized skills before validating a skills workdir", async () => {
-    const { skillsWorkspaceDir, runtimePaths, skillsWorkdir } = await skillsFixture();
+    const skillsWorkspaceDir = tempDirs.make("openclaw-ssh-skills-");
+    await fs.mkdir(path.join(skillsWorkspaceDir, "skills", "demo"), { recursive: true });
+    const runtimePaths = resolveSshRuntimePaths("/remote/openclaw", "agent:worker");
+    const skillsWorkdir = path.posix.join(runtimePaths.remoteSkillsWorkspaceDir, "skills", "demo");
     sshMocks.runSshSandboxCommand
-      .mockResolvedValueOnce(commandResult("1\n"))
-      .mockResolvedValueOnce(commandResult())
-      .mockResolvedValueOnce(commandResult(`${skillsWorkdir}\n`));
+      .mockResolvedValueOnce({
+        stdout: Buffer.from("1\n"),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.from(`${skillsWorkdir}\n`),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      });
 
-    const backend = await createBackend({ skillsWorkspaceDir });
+    const backend = await createSshSandboxBackend({
+      sessionKey: "agent:worker:task",
+      scopeKey: "agent:worker",
+      workspaceDir: "/tmp/workspace",
+      agentWorkspaceDir: "/tmp/workspace",
+      skillsWorkspaceDir,
+      cfg: createBackendSandboxConfig({
+        target: "peter@example.com:2222",
+      }),
+    });
 
     await expect(backend.validateWorkdir?.(skillsWorkdir)).resolves.toBe(skillsWorkdir);
     const execSpec = await backend.buildExecSpec({
@@ -600,75 +771,175 @@ describe("ssh sandbox backend", () => {
     });
 
     expect(sshMocks.uploadDirectoryToSshTarget).toHaveBeenCalledOnce();
-    const skillsUploadParams = requireMockRecordArg(
-      sshMocks.uploadDirectoryToSshTarget,
-      0,
-      "skills upload params",
-    );
+    const skillsUploadParams = requireSshUploadParams(0, "skills upload params");
     expect(skillsUploadParams.localDir).toBe(skillsWorkspaceDir);
     expect(skillsUploadParams.remoteDir).toBe(runtimePaths.remoteSkillsWorkspaceDir);
     expect(requirePreparedSshInvocation().stdin).toContain(skillsWorkdir);
-    await finalize(backend, execSpec);
+    await backend.finalizeExec?.({
+      status: "completed",
+      exitCode: 0,
+      timedOut: false,
+      token: execSpec.finalizeToken,
+    });
   });
 
   it("discards validated materialized skills refreshes that do not launch", async () => {
-    const { skillsWorkspaceDir, skillsWorkdir } = await skillsFixture();
+    const skillsWorkspaceDir = tempDirs.make("openclaw-ssh-skills-");
+    await fs.mkdir(path.join(skillsWorkspaceDir, "skills", "demo"), { recursive: true });
+    const runtimePaths = resolveSshRuntimePaths("/remote/openclaw", "agent:worker");
+    const skillsWorkdir = path.posix.join(runtimePaths.remoteSkillsWorkspaceDir, "skills", "demo");
     sshMocks.runSshSandboxCommand
-      .mockResolvedValueOnce(commandResult("1\n"))
-      .mockResolvedValueOnce(commandResult())
-      .mockResolvedValueOnce(commandResult(`${skillsWorkdir}\n`))
-      .mockResolvedValueOnce(commandResult());
+      .mockResolvedValueOnce({
+        stdout: Buffer.from("1\n"),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.from(`${skillsWorkdir}\n`),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.alloc(0),
+        code: 0,
+      });
 
-    const backend = await createBackend({ skillsWorkspaceDir });
+    const backend = await createSshSandboxBackend({
+      sessionKey: "agent:worker:task",
+      scopeKey: "agent:worker",
+      workspaceDir: "/tmp/workspace",
+      agentWorkspaceDir: "/tmp/workspace",
+      skillsWorkspaceDir,
+      cfg: createBackendSandboxConfig({
+        target: "peter@example.com:2222",
+      }),
+    });
 
     await expect(backend.validateWorkdir?.(skillsWorkdir)).resolves.toBe(skillsWorkdir);
     backend.discardPreparedWorkdir?.(skillsWorkdir);
 
     const execSpec = await backend.buildExecSpec({
-      ...defaultExec,
+      command: "pwd",
       workdir: skillsWorkdir,
+      env: {},
+      usePty: false,
     });
 
     expect(sshMocks.uploadDirectoryToSshTarget).toHaveBeenCalledTimes(2);
-    await finalize(backend, execSpec);
+    await backend.finalizeExec?.({
+      status: "completed",
+      exitCode: 0,
+      timedOut: false,
+      token: execSpec.finalizeToken,
+    });
   });
 
   it("refreshes materialized skills before each exec and remote fs command", async () => {
-    const { skillsWorkspaceDir } = await skillsFixture();
-    const backend = await createBackend({ skillsWorkspaceDir });
+    const skillsWorkspaceDir = tempDirs.make("openclaw-ssh-skills-");
+    await fs.mkdir(path.join(skillsWorkspaceDir, "skills"), { recursive: true });
+    const backend = await createSshSandboxBackend({
+      sessionKey: "agent:worker:task",
+      scopeKey: "agent:worker",
+      workspaceDir: "/tmp/workspace",
+      agentWorkspaceDir: "/tmp/workspace",
+      skillsWorkspaceDir,
+      cfg: createBackendSandboxConfig({
+        target: "peter@example.com:2222",
+      }),
+    });
 
-    const firstExec = await backend.buildExecSpec(defaultExec);
-    const secondExec = await backend.buildExecSpec(defaultExec);
+    const firstExec = await backend.buildExecSpec({
+      command: "pwd",
+      env: {},
+      usePty: false,
+    });
+    const secondExec = await backend.buildExecSpec({
+      command: "pwd",
+      env: {},
+      usePty: false,
+    });
     await backend.runShellCommand({
       script: "printf ok",
     });
 
     expect(sshMocks.uploadDirectoryToSshTarget).toHaveBeenCalledTimes(3);
-    expectUpload(0, skillsWorkspaceDir, "/workspace/.openclaw/sandbox-skills");
-    await finalize(backend, firstExec);
-    await finalize(backend, secondExec);
+    const skillsUploadParams = requireSshUploadParams(0, "skills upload params");
+    expect(skillsUploadParams.localDir).toBe(skillsWorkspaceDir);
+    expect(skillsUploadParams.remoteDir).toContain("/workspace/.openclaw/sandbox-skills");
+    await backend.finalizeExec?.({
+      status: "completed",
+      exitCode: 0,
+      timedOut: false,
+      token: firstExec.finalizeToken,
+    });
+    await backend.finalizeExec?.({
+      status: "completed",
+      exitCode: 0,
+      timedOut: false,
+      token: secondExec.finalizeToken,
+    });
   });
 
   it("clears stale remote materialized skills when the local copy is missing", async () => {
     const tmpDir = tempDirs.make("openclaw-ssh-skills-");
     const skillsWorkspaceDir = path.join(tmpDir, "missing");
-    const backend = await createBackend({ skillsWorkspaceDir });
+    const backend = await createSshSandboxBackend({
+      sessionKey: "agent:worker:task",
+      scopeKey: "agent:worker",
+      workspaceDir: "/tmp/workspace",
+      agentWorkspaceDir: "/tmp/workspace",
+      skillsWorkspaceDir,
+      cfg: createBackendSandboxConfig({
+        target: "peter@example.com:2222",
+      }),
+    });
 
-    const execSpec = await backend.buildExecSpec(defaultExec);
+    const execSpec = await backend.buildExecSpec({
+      command: "pwd",
+      env: {},
+      usePty: false,
+    });
 
     expect(sshMocks.uploadDirectoryToSshTarget).not.toHaveBeenCalled();
-    const commandParams = commandAt(1);
+    const commandParams = requireSshRunCommandParams(1);
     expect(commandParams.remoteCommand).toContain("openclaw-sandbox-clear");
     expect(commandParams.remoteCommand).toContain("/workspace/.openclaw/sandbox-skills");
-    await finalize(backend, execSpec);
+    await backend.finalizeExec?.({
+      status: "completed",
+      exitCode: 0,
+      timedOut: false,
+      token: execSpec.finalizeToken,
+    });
   });
 
   it("disposes the exec ssh session when materialized skills refresh fails", async () => {
-    const { skillsWorkspaceDir } = await skillsFixture();
-    const backend = await createBackend({ skillsWorkspaceDir });
+    const skillsWorkspaceDir = tempDirs.make("openclaw-ssh-skills-");
+    await fs.mkdir(path.join(skillsWorkspaceDir, "skills"), { recursive: true });
+    const backend = await createSshSandboxBackend({
+      sessionKey: "agent:worker:task",
+      scopeKey: "agent:worker",
+      workspaceDir: "/tmp/workspace",
+      agentWorkspaceDir: "/tmp/workspace",
+      skillsWorkspaceDir,
+      cfg: createBackendSandboxConfig({
+        target: "peter@example.com:2222",
+      }),
+    });
     sshMocks.uploadDirectoryToSshTarget.mockRejectedValueOnce(new Error("upload failed"));
 
-    await expect(backend.buildExecSpec(defaultExec)).rejects.toThrow("upload failed");
+    await expect(
+      backend.buildExecSpec({
+        command: "pwd",
+        env: {},
+        usePty: false,
+      }),
+    ).rejects.toThrow("upload failed");
 
     expect(sshMocks.uploadDirectoryToSshTarget).toHaveBeenCalledTimes(1);
     expect(sshMocks.disposeSshSandboxSession).toHaveBeenCalledTimes(2);
@@ -677,9 +948,21 @@ describe("ssh sandbox backend", () => {
   it("filters blocked secrets from exec subprocess env", async () => {
     process.env.OPENAI_API_KEY = "sk-test-secret";
     process.env.LANG = "en_US.UTF-8";
-    const backend = await createBackend({ agentWorkspaceDir: "/tmp/agent" });
+    const backend = await createSshSandboxBackend({
+      sessionKey: "agent:worker:task",
+      scopeKey: "agent:worker",
+      workspaceDir: "/tmp/workspace",
+      agentWorkspaceDir: "/tmp/agent",
+      cfg: createBackendSandboxConfig({
+        target: "peter@example.com:2222",
+      }),
+    });
 
-    const execSpec = await backend.buildExecSpec(defaultExec);
+    const execSpec = await backend.buildExecSpec({
+      command: "pwd",
+      env: {},
+      usePty: false,
+    });
 
     expect(execSpec.env?.OPENAI_API_KEY).toBeUndefined();
     expect(execSpec.env?.LANG).toBe("en_US.UTF-8");

@@ -197,6 +197,7 @@ export type PluginRuntimeCore = {
     ) => Promise<import("../../agents/tool-availability-explanation.js").ToolAvailabilityReport>;
     session: {
       resolveStorePath: typeof import("../../config/sessions/paths.js").resolveSessionStorePathCore;
+      resolveSessionFilePath: typeof import("../../config/sessions/paths.js").resolveSessionFilePathCore;
       createSessionEntry: (
         params: {
           cfg: import("../../config/types.openclaw.js").OpenClawConfig;

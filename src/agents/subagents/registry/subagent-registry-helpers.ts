@@ -33,6 +33,14 @@ import {
   resolveSubagentSessionStatus,
 } from "./subagent-session-metrics.js";
 import { resolveCompletionFromSessionEntry } from "./subagent-session-reconciliation.js";
+// Re-exported for subagent-registry.ts, which imports the orphan-reason resolver from here.
+export { resolveSubagentRunOrphanReason } from "./subagent-session-reconciliation.js";
+
+export {
+  getSubagentSessionRuntimeMs,
+  getSubagentSessionStartedAt,
+  resolveSubagentSessionStatus,
+} from "./subagent-session-metrics.js";
 
 /** A kill no operation settlement confirmed is reconciled by the sweeper after this window. */
 export const PROVISIONAL_KILL_RECONCILIATION_MS = 5 * 60_000;

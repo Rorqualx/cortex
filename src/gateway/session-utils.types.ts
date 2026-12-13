@@ -1,3 +1,5 @@
+// Shared Gateway session projection types.
+// Keeps server methods and Control UI payloads aligned.
 import type { FastMode } from "@openclaw/normalization-core/string-coerce";
 import type {
   SessionPlacement,
@@ -6,10 +8,13 @@ import type {
 } from "../../packages/gateway-protocol/src/index.js";
 import type { QueueMode } from "../../packages/gateway-protocol/src/schema/logs-chat.js";
 import type { SessionObserverDigest } from "../../packages/gateway-protocol/src/schema/sessions.js";
-import type { SessionsPatchResult as ProtocolSessionsPatchResult } from "../../packages/gateway-protocol/src/sessions-patch-result.js";
-import type { SessionPreviewItem } from "../config/sessions/session-history-read.types.js";
-import type { SessionEntry, SessionGoal, SessionOrigin } from "../config/sessions/types.js";
-import type { ModelSelectionScope } from "../config/types.agent-defaults.js";
+import type { StickyModelSelectionTarget } from "../agents/sticky-model-selection.js";
+import type {
+  SessionCompactionCheckpoint,
+  SessionEntry,
+  SessionGoal,
+  SessionOrigin,
+} from "../config/sessions/types.js";
 import type { PluginSessionExtensionProjection } from "../plugins/host-hooks.js";
 import type { FastModeSource } from "../shared/fast-mode.js";
 import type {
@@ -37,22 +42,27 @@ export type GatewaySessionsDefaults = {
   thinkingLevels?: GatewayThinkingLevelOption[];
   thinkingOptions?: string[];
   thinkingDefault?: string;
-  modelSelectionTarget?: ModelSelectionScope;
+  modelSelectionTarget?: StickyModelSelectionTarget;
 };
 
-/**
- * The child's current registry run. `paused` is a yielded run awaiting a continuation;
- * its `status` stays the terminal-looking value older clients already render.
- */
-type SubagentRunState = "active" | "paused" | "interrupted" | "historical";
+/** Runtime status surfaced for the latest session run. */
+
+type SubagentRunState = "active" | "interrupted" | "historical";
+
+type SessionCompactionCheckpointPreview = Pick<
+  SessionCompactionCheckpoint,
+  "checkpointId" | "createdAt" | "reason"
+>;
 
 export type GatewaySessionRow = Omit<SessionRow, "archivedBy" | "updatedAt" | "worktree"> & {
   worktree?: SessionEntry["worktree"];
+  /** Fork: LLM-generated conversation title shown in Control UI lists. */
+  llmTitle?: string;
+  origin?: SessionOrigin;
   category?: string;
   subject?: string;
   groupChannel?: string;
   space?: string;
-  origin?: Omit<SessionOrigin, "avatar">;
   updatedAt: number | null;
   archivedBy?: SessionEntry["archivedBy"];
   agentStatus?: SessionEntry["agentStatus"];
@@ -65,13 +75,9 @@ export type GatewaySessionRow = Omit<SessionRow, "archivedBy" | "updatedAt" | "w
   systemSent?: boolean;
   abortedLastRun?: boolean;
   thinkingLevel?: string;
-  contextWindow?: string;
-  contextWindows?: GatewayContextWindowOption[];
-  contextWindowDefault?: string;
   thinkingLevels?: GatewayThinkingLevelOption[];
   thinkingOptions?: string[];
   thinkingDefault?: string;
-  cyberAccessProgram?: SessionEntry["cyberAccessProgram"];
   fastMode?: FastMode;
   effectiveFastMode?: FastMode;
   effectiveFastModeSource?: FastModeSource;
@@ -79,15 +85,10 @@ export type GatewaySessionRow = Omit<SessionRow, "archivedBy" | "updatedAt" | "w
   verboseLevel?: string;
   traceLevel?: string;
   reasoningLevel?: string;
-  /** Configured agent or global reasoning default inherited when reasoningLevel is unset. */
-  reasoningDefault?: "on" | "off" | "stream";
   elevatedLevel?: string;
   sendPolicy?: "allow" | "deny";
   goal?: SessionGoal;
   hasActiveRun?: boolean;
-  backgroundProcessCount?: number;
-  waitingForBackgroundProcess?: boolean;
-  yieldWaitReasons?: SessionRow["yieldWaitReasons"];
   activeRunIds?: string[];
   hasAutomation?: boolean;
   subagentRunState?: SubagentRunState;
@@ -102,12 +103,18 @@ export type GatewaySessionRow = Omit<SessionRow, "archivedBy" | "updatedAt" | "w
   modelSelectionLocked?: boolean;
   runtimeSelectionLocked?: boolean;
   agentRuntime?: GatewayAgentRuntime;
+  contextTokens?: number;
+  contextWindow?: string;
+  contextWindows?: GatewayContextWindowOption[];
+  contextWindowDefault?: string;
   contextBudgetStatus?: SessionEntry["contextBudgetStatus"];
   deliveryContext?: DeliveryContext;
   lastChannel?: string;
   lastTo?: string;
   lastAccountId?: string;
   lastThreadId?: string | number;
+  compactionCheckpointCount?: number;
+  latestCompactionCheckpoint?: SessionCompactionCheckpointPreview;
   pluginExtensions?: PluginSessionExtensionProjection[];
 };
 
@@ -123,10 +130,15 @@ void sessionRowSchemaDriftGuard;
 
 export type GatewayAgentRow = SharedGatewayAgentRow;
 
-export type {
-  SessionTitleFields,
-  SessionPreviewItem,
-} from "../config/sessions/session-history-read.types.js";
+export type SessionTitleFields = {
+  firstUserMessage: string | null;
+  lastMessagePreview: string | null;
+};
+
+export type SessionPreviewItem = {
+  role: "user" | "assistant" | "tool" | "system" | "other";
+  text: string;
+};
 
 export type SessionsPreviewEntry = {
   key: string;
@@ -149,5 +161,15 @@ export type SessionsListResult = SessionsListResultBase<GatewaySessionsDefaults,
 export type SessionListModelCatalog = ReadonlyMap<string, PreparedGatewayModelCatalog | undefined>;
 
 export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
-  resolved?: NonNullable<ProtocolSessionsPatchResult["resolved"]>;
+  entry: SessionEntry;
+  resolved?: {
+    modelProvider?: string;
+    model?: string;
+    agentRuntime?: GatewayAgentRuntime;
+    runtimeSelectionLocked?: boolean;
+    contextWindow?: string;
+    contextWindows?: GatewayContextWindowOption[];
+    thinkingLevel?: string;
+    thinkingLevels?: GatewayThinkingLevelOption[];
+  };
 };

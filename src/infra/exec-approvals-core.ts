@@ -22,6 +22,14 @@ export type ExecApprovalUnavailableDecision = "allow-always";
 
 const EXEC_TARGET_VALUES: readonly ExecTarget[] = ["auto", "sandbox", "gateway", "node"];
 
+export function normalizeExecHost(value?: string | null): ExecHost | null {
+  const normalized = normalizeOptionalLowercaseString(value);
+  if (normalized === "sandbox" || normalized === "gateway" || normalized === "node") {
+    return normalized;
+  }
+  return null;
+}
+
 function normalizeExecPolicyValue<T extends string>(
   value: unknown,
   values: readonly T[],

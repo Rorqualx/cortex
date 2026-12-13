@@ -796,6 +796,14 @@ describe("createOpenClawCodingTools", () => {
     }
   });
 
+  it("keeps skill_forge available under the coding profile", () => {
+    const tools = createOpenClawCodingTools({
+      config: { tools: { profile: "coding" } },
+    });
+
+    expect(toolNameList(tools)).toContain("skill_forge");
+  });
+
   it("can keep message available when a cron route needs it under a provider coding profile", () => {
     const options = {
       config: { tools: { byProvider: { openai: { profile: "coding" } } } },

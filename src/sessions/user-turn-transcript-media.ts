@@ -1,12 +1,10 @@
 import { stageSessionPendingInput } from "../config/sessions/session-accessor.pending-inputs.js";
 import { resolveSessionTranscriptRuntimeTarget } from "../config/sessions/session-accessor.transcript-target.js";
-import { readQueuedChatInputAdmission } from "../gateway/queued-chat-input-admission.js";
-import { observeDiagnosticsTimelinePhases } from "../infra/diagnostics-timeline.js";
 import { hasSqliteWorkerOutcomeUnknown } from "../infra/sqlite-worker-contract.js";
 import { persistUserTurnTranscript } from "./user-turn-transcript.persistence.js";
 import type {
+  UserTurnTranscriptPersistenceTarget,
   UserTurnTranscriptRecorder,
-  UserTurnTranscriptTarget,
 } from "./user-turn-transcript.types.js";
 
 const uncertainInputOwners = new WeakSet<UserTurnTranscriptRecorder>();
@@ -30,30 +28,13 @@ export function retainsUserTurnTranscriptMedia(recorder: UserTurnTranscriptRecor
 
 export async function stageUserTurnPendingInput(
   recorder: UserTurnTranscriptRecorder,
-  target: UserTurnTranscriptTarget,
-  options: Parameters<typeof stageSessionPendingInput>[1] & {
-    storageTarget?: Parameters<
-      NonNullable<UserTurnTranscriptRecorder["stageApproved"]>
-    >[0]["storageTarget"];
-  },
+  target: UserTurnTranscriptPersistenceTarget,
+  options: Parameters<typeof stageSessionPendingInput>[1],
 ): ReturnType<typeof stageSessionPendingInput> {
-  using phase = observeDiagnosticsTimelinePhases("persist.stage.runtimeTarget");
   const config = target.config;
-  const { storageTarget, ...stageOptions } = options;
-  const runtimeTarget =
-    storageTarget ?? (await resolveSessionTranscriptRuntimeTarget(target, config));
-  phase.mark("persist.stage.custody");
-  const replay = readQueuedChatInputAdmission(options.runId);
+  const runtimeTarget = await resolveSessionTranscriptRuntimeTarget(target, config);
   try {
-    return await stageSessionPendingInput(
-      { ...target, ...runtimeTarget },
-      {
-        ...stageOptions,
-        reattachInputId: replay?.target.inputId ?? options.reattachInputId,
-        assertFreshInputCurrent: recorder.assertOriginalInputCommit,
-        config,
-      },
-    );
+    return await stageSessionPendingInput({ ...target, ...runtimeTarget }, { ...options, config });
   } catch (error) {
     return retainUncertainInputMedia(recorder, error);
   }

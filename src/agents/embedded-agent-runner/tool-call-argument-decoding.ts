@@ -1,38 +1,51 @@
-import { mapAssistantMessageStream } from "../../llm/utils/stream-wrapper.js";
 import { decodeHtmlEntities } from "../../shared/html-entities.js";
-import { mapNestedStrings } from "../../shared/map-nested-strings.js";
+import { visitObjectContentBlocks } from "../../shared/message-content-blocks.js";
 import type { StreamFn } from "../runtime/index.js";
-import { wrapStreamObjectEvents } from "./run/stream-wrapper.js";
+import { mapAssistantMessageStream, wrapStreamObjectEvents } from "./run/stream-wrapper.js";
+
+/**
+ * Decodes HTML entities inside streamed tool-call arguments before downstream execution.
+ *
+ * Some providers HTML-escape JSON-ish argument strings in tool-call content blocks; this wrapper
+ * repairs only arguments, preserving user-facing assistant text exactly as emitted.
+ */
+/** Recursively decodes HTML entities in string leaves of an object graph. */
+function decodeHtmlEntitiesInObject(value: unknown): unknown {
+  if (typeof value === "string") {
+    return decodeHtmlEntities(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(decodeHtmlEntitiesInObject);
+  }
+  if (value && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      result[key] = decodeHtmlEntitiesInObject(entry);
+    }
+    return result;
+  }
+  return value;
+}
 
 const decodedToolCallArguments = new WeakSet<object>();
 
 function decodeToolCallArgumentsHtmlEntitiesInMessage(message: unknown): void {
-  if (!message || typeof message !== "object") {
-    return;
-  }
-  const content = (message as { content?: unknown }).content;
-  if (!Array.isArray(content)) {
-    return;
-  }
-  for (const block of content) {
-    if (!block || typeof block !== "object") {
-      continue;
-    }
+  visitObjectContentBlocks(message, (block) => {
     const typedBlock = block as { type?: unknown; arguments?: unknown };
     if (
       typedBlock.type !== "toolCall" ||
       typeof typedBlock.arguments !== "object" ||
       !typedBlock.arguments
     ) {
-      continue;
+      return;
     }
     if (decodedToolCallArguments.has(typedBlock.arguments)) {
-      continue;
+      return;
     }
-    const decoded = mapNestedStrings(typedBlock.arguments, decodeHtmlEntities) as object;
+    const decoded = decodeHtmlEntitiesInObject(typedBlock.arguments) as object;
     decodedToolCallArguments.add(decoded);
     typedBlock.arguments = decoded;
-  }
+  });
 }
 
 /** Wraps a stream function so tool-call arguments are decoded before consumers inspect them. */

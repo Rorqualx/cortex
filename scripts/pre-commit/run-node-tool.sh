@@ -11,12 +11,17 @@ fi
 tool="$1"
 shift
 
-local_tool="$ROOT_DIR/node_modules/.bin/$tool"
-if [[ -x "$local_tool" ]]; then
-  if [[ "$tool" == "oxfmt" && -f "$ROOT_DIR/scripts/run-format.mts" ]]; then
-    exec node "$ROOT_DIR/scripts/run-format.mts" "$@"
-  fi
-  exec "$local_tool" "$@"
+# Prefer the already-installed binary directly. `pnpm exec` runs a deps-status
+# check first (verify-deps-before-run, on by default in pnpm v11); when it
+# decides node_modules is stale it tries to purge+reinstall, which needs a TTY
+# confirmation that git hooks don't have — aborting the commit with
+# ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY. The hook only needs to run the
+# formatter, not reconcile dependencies, so resolve the binary ourselves and
+# skip pnpm entirely. Falls through to the package-manager paths below when the
+# binary isn't hoisted to the root .bin (e.g. a workspace-local tool).
+local_bin="$ROOT_DIR/node_modules/.bin/$tool"
+if [[ -x "$local_bin" ]]; then
+  exec "$local_bin" "$@"
 fi
 
 # Code-only worktrees can use the existing PR tooling owner without linking or
@@ -128,14 +133,7 @@ try {
 fi
 
 if [[ -f "$ROOT_DIR/pnpm-lock.yaml" ]] && command -v pnpm >/dev/null 2>&1; then
-  if [[ ! -e "$ROOT_DIR/node_modules" ]]; then
-    echo "Missing repo dependencies: cannot run $tool without node_modules." >&2
-    echo "Run pnpm install in a normal checkout, or bypass the hook only after separate formatting proof." >&2
-    exit 1
-  fi
-
-  echo "Missing local tool: $local_tool" >&2
-  exit 1
+  exec pnpm exec "$tool" "$@"
 fi
 
 if { [[ -f "$ROOT_DIR/bun.lockb" ]] || [[ -f "$ROOT_DIR/bun.lock" ]]; } && command -v bun >/dev/null 2>&1; then

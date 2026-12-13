@@ -59,6 +59,10 @@ export function resolvePluginSkillRoots(params: {
     workspaceDir,
     config: params.config,
     env: process.env,
+    // allowWorkspaceScopedCurrent surfaces plugins installed under the workspace's
+    // .openclaw/extensions so their shipped skills load; the snapshot resolver alone is
+    // workspace-blind and drops plugin-shipped skills (see workspace-load.test.ts).
+    allowWorkspaceScopedCurrent: true,
   });
   return resolvePluginSkillRootsFromMetadata({ ...params, metadataSnapshot });
 }

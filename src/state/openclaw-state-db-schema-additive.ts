@@ -1,10 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import { isPostgresSqlConnection } from "../infra/sql-connection.js";
-import type { EngineConnection } from "../infra/sql-connection.js";
 import {
   assertSqliteSchemaContains,
-  createSqliteTableContractReader,
-  getCanonicalSqliteNamedIndexNames,
+  getCanonicalSqliteNamedIndexContracts,
   getCanonicalSqliteTableNames,
 } from "../infra/sqlite-schema-contract.js";
 import { createSqliteSchemaEnsurer } from "../infra/sqlite-schema-ensure.js";
@@ -14,7 +11,6 @@ import {
   CLAW_FIRST_USE_ADDITIVE_STATE_COLUMN_DEFINITIONS,
   CLAW_STARTUP_ADDITIVE_STATE_COLUMN_DEFINITIONS,
 } from "./openclaw-state-db-additive-columns.js";
-import { ensureStatePostgresFragment } from "./openclaw-state-db-engine.js";
 import {
   backfillAcpReplayEstimatedBytes,
   backfillCronJobsFromJobJson,
@@ -31,26 +27,23 @@ import { OPENCLAW_STATE_SCHEMA_SQL } from "./openclaw-state-schema.js";
 const tableEnsurers = new Map<string, ReturnType<typeof createSqliteSchemaEnsurer>>();
 
 function ensureTable(
-  database: EngineConnection,
+  database: DatabaseSync,
   table: string,
   options?: Parameters<typeof extractSqliteTableSchema>[2],
 ): void {
-  if (isPostgresSqlConnection(database)) {
-    return ensureStatePostgresFragment(database, table);
-  }
   let ensure = tableEnsurers.get(table);
   if (!ensure) {
     const schema = getOpenClawStateFeatureSchemaSql(table, options);
     ensure = createSqliteSchemaEnsurer(() => schema, {
       tables: getCanonicalSqliteTableNames(schema),
-      indexes: getCanonicalSqliteNamedIndexNames(schema),
+      indexes: getCanonicalSqliteNamedIndexContracts(schema).map(({ name }) => name),
     });
     tableEnsurers.set(table, ensure);
   }
   ensure(database);
 }
 
-export function ensureRepositoryWorkspacePendingResultSchema(database: EngineConnection): void {
+export function ensureRepositoryWorkspacePendingResultSchema(database: DatabaseSync): void {
   const table = "worker_workspace_pending_results";
   if (tableHasColumn(database, table, "repository_workspace_id")) {
     return;
@@ -58,13 +51,13 @@ export function ensureRepositoryWorkspacePendingResultSchema(database: EngineCon
   ensureColumn(database, table, "repository_workspace_id TEXT");
 }
 
-export function ensureSessionRepositoryWorkspaceSchema(database: EngineConnection): void {
+export function ensureSessionRepositoryWorkspaceSchema(database: DatabaseSync): void {
   ensureTable(database, "session_repository_workspaces", {
     errorMessage: "Repository workspace schema marker is missing.",
   });
 }
 
-export function ensureRepositoryGitHubPublicationSchema(database: EngineConnection): void {
+export function ensureRepositoryGitHubPublicationSchema(database: DatabaseSync): void {
   ensureTable(database, "github_repository_publication_requests", {
     endMarker:
       "ON github_repository_publication_requests(owner_profile_id, session_id, idempotency_key) WHERE owner_profile_id IS NOT NULL;",
@@ -72,14 +65,14 @@ export function ensureRepositoryGitHubPublicationSchema(database: EngineConnecti
   });
 }
 
-export function ensureGitHubPublicationSessionLifecycleSchema(database: EngineConnection): void {
+export function ensureGitHubPublicationSessionLifecycleSchema(database: DatabaseSync): void {
   ensureTable(database, "github_publication_session_lifecycles", {
     errorMessage: "GitHub publication lifecycle schema marker is missing.",
   });
 }
 
 /** Lazily install the additive secret store table and index on first write. */
-export function ensureSecretStoreSchema(database: EngineConnection): void {
+export function ensureSecretStoreSchema(database: DatabaseSync): void {
   ensureTable(database, "secret_store_entries", {
     endMarker: "ON secret_store_entries (scope_kind, scope_id, name) WHERE deleted_at_ms IS NULL;",
     errorMessage: "OpenClaw secret store schema marker is missing.",
@@ -88,34 +81,27 @@ export function ensureSecretStoreSchema(database: EngineConnection): void {
 }
 
 /** Lazily install durable MCP OAuth callback correlation on first feature use. */
-export function ensureMcpOAuthPendingSchema(database: EngineConnection): void {
+export function ensureMcpOAuthPendingSchema(database: DatabaseSync): void {
   ensureTable(database, "mcp_oauth_pending_authorizations", {
     errorMessage: "OpenClaw MCP OAuth pending schema marker is missing.",
   });
 }
 
 /** Lazily install the additive device join-code table on first mint or redemption. */
-export function ensureDevicePairingJoinCodeSchema(database: EngineConnection): void {
+export function ensureDevicePairingJoinCodeSchema(database: DatabaseSync): void {
   ensureTable(database, "device_pairing_join_codes", {
     errorMessage: "OpenClaw device pairing join-code schema marker is missing.",
   });
 }
 
-/** Lazily install the additive browser pairing request table on first use. */
-export function ensureDevicePairingBrowserRequestSchema(database: EngineConnection): void {
-  ensureTable(database, "device_pairing_browser_requests", {
-    errorMessage: "OpenClaw device pairing browser request schema marker is missing.",
-  });
-}
-
 /** Lazily installs the Gateway's installation-local config revision key owner. */
-export function ensureConfigRevisionKeySchema(database: EngineConnection): void {
+export function ensureConfigRevisionKeySchema(database: DatabaseSync): void {
   ensureTable(database, "config_revision_keys", {
     errorMessage: "OpenClaw config revision key schema marker is missing.",
   });
 }
 
-export function assertAgentDeletionJournalAvailable(database: EngineConnection): void {
+export function assertAgentDeletionJournalAvailable(database: DatabaseSync): void {
   if (!tableHasColumn(database, "agent_deletion_journal", "agent_id")) {
     throw new Error(
       "Agent deletion journal missing; run openclaw doctor --fix to reconstruct it before restoring or deleting agents.",
@@ -138,7 +124,7 @@ export function reconstructAgentDeletionJournalSchema(
   return !existed;
 }
 
-export function ensureAgentDeletionJournalPhaseSchema(database: EngineConnection): void {
+export function ensureAgentDeletionJournalPhaseSchema(database: DatabaseSync): void {
   assertAgentDeletionJournalAvailable(database);
   if (tableHasColumn(database, "agent_deletion_journal", "phase")) {
     return;
@@ -146,7 +132,7 @@ export function ensureAgentDeletionJournalPhaseSchema(database: EngineConnection
   ensureColumn(database, "agent_deletion_journal", "phase TEXT");
 }
 
-export function ensureAgentDatabaseLeaseSchema(database: EngineConnection): void {
+export function ensureAgentDatabaseLeaseSchema(database: DatabaseSync): void {
   if (tableHasColumn(database, "agent_database_leases", "provenance")) {
     return;
   }
@@ -159,43 +145,43 @@ export function ensureAgentDatabaseLeaseSchema(database: EngineConnection): void
  * existing v6 databases stay valid without it. Uses the canonical schema;
  * a downgraded reader simply loses setup-completion reconciliation.
  */
-export function ensureDevicePairSetupCompletionSchema(database: EngineConnection): void {
+export function ensureDevicePairSetupCompletionSchema(database: DatabaseSync): void {
   ensureTable(database, "device_pair_setup_completions");
 }
 
 /** Lazily add setup correlation only when setup pairing first writes or consumes a token. */
-export function ensureDevicePairSetupBootstrapSchema(database: EngineConnection): void {
+export function ensureDevicePairSetupBootstrapSchema(database: DatabaseSync): void {
   ensureColumn(database, "device_bootstrap_tokens", "setup_id TEXT");
 }
 
 /** Installs environment-owned node binding columns at first cloud enrollment use. */
-export function ensureWorkerEnvironmentNodeEnrollmentSchema(database: EngineConnection): void {
+export function ensureWorkerEnvironmentNodeEnrollmentSchema(database: DatabaseSync): void {
   ensureDevicePairSetupCompletionSchema(database);
   ensureColumn(database, "worker_environments", "node_setup_id TEXT");
   ensureColumn(database, "worker_environments", "node_device_id TEXT");
 }
 
 /** Register fixed build ownership on the dedicated node's current transaction. */
-export function ensureNodeWorkerPreparedWorkspaceSchema(database: EngineConnection): void {
+export function ensureNodeWorkerPreparedWorkspaceSchema(database: DatabaseSync): void {
   // Prepared DDL is reusable; admitted presence still follows transaction rollback.
   ensureTable(database, "node_worker_prepared_workspaces", {
     errorMessage: "Node prepared workspace schema marker is missing.",
   });
 }
 
-function ensureWorkerSessionToolStateSchema(db: EngineConnection): void {
+function ensureWorkerSessionToolStateSchema(db: DatabaseSync): void {
   ensureTable(db, "worker_turn_tool_authorities");
   ensureTable(db, "worker_session_tool_operations");
 }
 
-export function ensureGitHubPublicationSchema(db: EngineConnection): void {
+export function ensureGitHubPublicationSchema(db: DatabaseSync): void {
   ensureTable(db, "github_publication_requests", {
     endMarker: "ON github_publication_requests(status, updated_at_ms, request_id);",
   });
 }
 
 /** First personal publication write only; status and old readers leave this surface dormant. */
-export function ensurePersonalGitHubPublicationSchema(db: EngineConnection): void {
+export function ensurePersonalGitHubPublicationSchema(db: DatabaseSync): void {
   ensureTable(db, "github_personal_publication_requests", {
     endMarker: "ON github_personal_publication_requests(status, updated_at_ms, request_id);",
     errorMessage: "Personal GitHub publication schema marker is missing.",
@@ -203,8 +189,15 @@ export function ensurePersonalGitHubPublicationSchema(db: EngineConnection): voi
 }
 
 /**
- * Complete first-use columns before a STRICT rebuild or in a private port copy.
- * Both require canonical layouts; ordinary admission leaves these columns lazy.
+ * Add the feature-owned first-use columns that a STRICT rebuild cannot skip.
+ *
+ * These columns normally stay absent until their owning feature first writes
+ * them, and the persistent schema contract accepts that shape. The STRICT
+ * table rebuild is the one caller that cannot: it recreates each table from
+ * canonical SQL, which already declares these columns, so a database missing
+ * them fails the canonical column check and rolls the entire repair back.
+ * Ensuring them immediately before that rebuild matches the shape the rebuild
+ * produces anyway, and stays scoped to databases old enough to need it.
  */
 export function ensureFirstUseAdditiveStateColumnsForStrictMigration(db: DatabaseSync): void {
   for (const {
@@ -230,43 +223,6 @@ function ensureColumns(
   return added;
 }
 
-const RETIRED_DIAGNOSTIC_EVENT_INDEX = "idx_diagnostic_events_scope_created";
-
-/**
- * Read-only: whether repair-scope {@link ensureAdditiveStateColumns} would change the
- * catalog: create a worker tool-state table, add a startup column to a present table, or
- * drop the retired diagnostic index. Its row backfills are decided by their own owners.
- */
-export function hasAdditiveStateSchemaRepairWork(db: DatabaseSync): boolean {
-  if (
-    ["worker_turn_tool_authorities", "worker_session_tool_operations"].some(
-      (table) => !tableExists(db, table),
-    )
-  ) {
-    return true;
-  }
-  const definitions = [
-    ...CLAW_STARTUP_ADDITIVE_STATE_COLUMN_DEFINITIONS,
-    ...Object.values(columns)
-      .flat()
-      .map(([tableName, definition]) => ({
-        tableName,
-        columnName: definition.trim().split(/\s+/, 1)[0] ?? "",
-      })),
-  ];
-  return (
-    definitions.some(
-      ({ tableName, columnName }) =>
-        tableExists(db, tableName) && !tableHasColumn(db, tableName, columnName),
-    ) ||
-    Boolean(
-      createSqliteTableContractReader(db)("diagnostic_events")?.indexes.some(
-        (index) => index.name === RETIRED_DIAGNOSTIC_EVENT_INDEX,
-      ),
-    )
-  );
-}
-
 /** Runtime pairs new columns with their transforms; full historical repair stays explicit. */
 export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | "repair"): void {
   const repairHistoricalRows = scope === "repair";
@@ -279,7 +235,7 @@ export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | 
     ensureColumn(db, tableName, `${columnName} ${dataType}`);
   }
   if (ensureColumn(db, ...columns.packageUpdatedAt[0])) {
-    db.exec("UPDATE template_package_refs SET updated_at_ms = installed_at_ms;");
+    db.exec("UPDATE claw_package_refs SET updated_at_ms = installed_at_ms;");
   }
   ensureColumns(db, columns.packageIntegrity);
   const addedDiagnosticEventSequence = ensureColumn(db, ...columns.diagnosticSequence[0]);
@@ -305,7 +261,7 @@ export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | 
     `);
   }
   if (addedDiagnosticEventSequence || repairHistoricalRows) {
-    db.exec(`DROP INDEX IF EXISTS ${RETIRED_DIAGNOSTIC_EVENT_INDEX};`);
+    db.exec("DROP INDEX IF EXISTS idx_diagnostic_events_scope_created;");
   }
   const addedCronLogColumns = ensureColumns(db, columns.cronRunLogs);
   if (
@@ -314,9 +270,10 @@ export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | 
   ) {
     backfillCronRunLogEntryJson(db);
   }
-  const addedAcpReplayColumns = ensureColumns(db, columns.acpReplay).length > 0;
-  if (addedAcpReplayColumns || repairHistoricalRows) {
-    backfillAcpReplayEstimatedBytes(db, addedAcpReplayColumns);
+  // Fork: model-catalog response-probe discovery provenance.
+  ensureColumn(db, "model_catalog_discovered", "source TEXT NOT NULL DEFAULT 'models'");
+  if (ensureColumns(db, columns.acpReplay).length > 0 || repairHistoricalRows) {
+    backfillAcpReplayEstimatedBytes(db);
   }
   const addedCronJobColumns = ensureColumns(db, columns.cronJobs);
   if (
@@ -347,6 +304,14 @@ export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | 
     repairLegacySubagentRetainedResults(db);
   }
   ensureColumns(db, columns.workerEnvironments);
+  // Fork: vault credential auth kinds (bearer/basic/header/login) + metadata.
+  ensureColumn(db, "vault_secret", "credential_type TEXT");
+  ensureColumn(db, "vault_secret", "description TEXT");
+  ensureColumn(db, "vault_secret", "auth_kind TEXT NOT NULL DEFAULT 'bearer'");
+  ensureColumn(db, "vault_secret", "auth_config_json TEXT NOT NULL DEFAULT '{}'");
+  // Fork: credential-revision invalidation for cached login sessions (2026-11-30).
+  ensureColumn(db, "vault_secret", "cred_revision INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "vault_session", "secret_revision INTEGER NOT NULL DEFAULT 0");
   if (repairHistoricalRows || !tableHasColumn(db, "operator_approvals", "resolution_ref")) {
     ensureOperatorApprovalResolutionRefs(db);
   }

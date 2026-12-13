@@ -90,6 +90,8 @@ export type ControlUiBootstrapConfig = {
    * gateways running unreleased branch code.
    */
   devGitBranch?: string;
+  // Fork: consumed by the fork-owned ui/ media preview plumbing (upstream #139346 removed it for their rearchitected UI only).
+  localMediaPreviewRoots?: string[];
   embedSandbox?: ControlUiEmbedSandboxMode;
   allowExternalEmbedUrls?: boolean;
   automaticallyFetchFavicons?: boolean;
@@ -100,6 +102,10 @@ export type ControlUiBootstrapConfig = {
   /** Whether optional composer prediction inference is enabled. */
   composerPredictionsEnabled?: boolean;
   seamColor?: string;
+  /** Resolved `agents.defaults.timeFormat`; "auto" keeps the browser locale default. */
+  timeFormat?: "auto" | "12" | "24";
+  /** Fork: `gateway.controlUi.chatMessageMaxWidth` CSS width cap for chat bubbles. */
+  chatMessageMaxWidth?: string;
   environment?: ControlUiEnvironment;
   /** Whether this Gateway blocks writes to its configuration file. */
   configReadOnly?: boolean;

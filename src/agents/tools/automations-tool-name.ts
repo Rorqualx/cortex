@@ -21,6 +21,11 @@ export const CRON_SCOPED_READ_ACTIONS: readonly string[] = ["list", "get", "runs
  * RFC 0026; same contract as bash -> exec). Not migration debt: no doctor
  * rewrite, no removal window.
  */
+export const LEGACY_AUTOMATIONS_TOOL_NAMES = ["cron"] as const;
+
 export function isAutomationsToolName(name: string): boolean {
-  return name === AUTOMATIONS_TOOL_NAME || name === "cron";
+  return (
+    name === AUTOMATIONS_TOOL_NAME ||
+    (LEGACY_AUTOMATIONS_TOOL_NAMES as readonly string[]).includes(name)
+  );
 }

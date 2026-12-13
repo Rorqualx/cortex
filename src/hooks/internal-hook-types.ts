@@ -1,10 +1,3 @@
-import type { SessionsPatchParams } from "../../packages/gateway-protocol/src/schema/sessions.js";
-import type { WorkspaceBootstrapFile } from "../agents/workspace.js";
-import type { CliDeps } from "../cli/outbound-send-deps.js";
-import type { SessionEntry } from "../config/sessions/types.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
-import type { MessageHookMediaFact } from "./message-hook-media.js";
-
 export type InternalHookEventType = "command" | "session" | "agent" | "gateway" | "message";
 
 const KNOWN_INTERNAL_HOOK_EVENT_FAMILIES = [
@@ -61,137 +54,46 @@ export interface InternalHookEvent {
 
 export type InternalHookHandler = (event: InternalHookEvent) => Promise<void> | void;
 
-export type AgentBootstrapHookContext = {
-  workspaceDir: string;
-  bootstrapFiles: WorkspaceBootstrapFile[];
-  cfg?: OpenClawConfig;
-  sessionKey?: string;
-  sessionId?: string;
-  agentId?: string;
-};
+/**
+ * Canonical set of internal hook event keys that a dispatch site actually emits.
+ * A key is either a bare type (subscribe to every action of that type) or a
+ * `type:action` / `type:action:phase` key. The loader uses this to warn when a
+ * hook subscribes to an event nothing emits (a HOOK.md typo or stale registry),
+ * which would otherwise fail silently — the handler simply never fires.
+ *
+ * CONTRACT: keep in sync with the `createInternalHookEvent(...)` emission sites.
+ * Command actions are the closed set new|reset|stop; compaction emits the
+ * two-segment compact:before / compact:after actions under the `session` type.
+ */
+export const KNOWN_INTERNAL_HOOK_EVENTS: ReadonlySet<string> = new Set([
+  // Bare types — a hook may subscribe to every action of a type.
+  "command",
+  "session",
+  "agent",
+  "gateway",
+  "message",
+  // command:<action> — closed set (ResetCommandAction + stop)
+  "command:new",
+  "command:reset",
+  "command:stop",
+  // session:<action>
+  "session:patch",
+  "session:compact:before",
+  "session:compact:after",
+  // agent:<action>
+  "agent:bootstrap",
+  // gateway:<action>
+  "gateway:startup",
+  "gateway:shutdown",
+  "gateway:pre-restart",
+  // message:<action>
+  "message:received",
+  "message:transcribed",
+  "message:preprocessed",
+  "message:sent",
+]);
 
-export type AgentBootstrapHookEvent = InternalHookEvent & {
-  type: "agent";
-  action: "bootstrap";
-  context: AgentBootstrapHookContext;
-};
-
-type GatewayStartupHookContext = {
-  cfg?: OpenClawConfig;
-  deps?: CliDeps;
-  workspaceDir?: string;
-};
-
-export type GatewayStartupHookEvent = InternalHookEvent & {
-  type: "gateway";
-  action: "startup";
-  context: GatewayStartupHookContext;
-};
-
-export type MessageReceivedHookContext = {
-  /** Sender identifier (e.g., phone number, user ID) */
-  from: string;
-  content: string;
-  /** Unix timestamp when the message was received */
-  timestamp?: number;
-  channelId: string;
-  /** Provider account ID for multi-account setups */
-  accountId?: string;
-  conversationId?: string;
-  /** Message ID from the provider */
-  messageId?: string;
-  /** Staged, locally usable attachments in stable source order. */
-  media?: MessageHookMediaFact[];
-  /** Original attachment facts when local staging has not completed yet. */
-  originalMedia?: MessageHookMediaFact[];
-  /** True when originalMedia is present but media is withheld pending staging. */
-  mediaStagingPending?: boolean;
-  /** Additional provider-specific metadata */
-  metadata?: Record<string, unknown>;
-};
-
-export type MessageSentHookContext = Pick<
-  MessageReceivedHookContext,
-  "content" | "channelId" | "accountId" | "conversationId" | "messageId"
-> & {
-  to: string;
-  success: boolean;
-  error?: string;
-  isGroup?: boolean;
-  groupId?: string;
-};
-
-type MessageEnrichedBodyHookContext = Pick<
-  MessageReceivedHookContext,
-  | "timestamp"
-  | "channelId"
-  | "conversationId"
-  | "messageId"
-  | "media"
-  | "originalMedia"
-  | "mediaStagingPending"
-> & {
-  /** Sender identifier (e.g., phone number, user ID) */
-  from?: string;
-  to?: string;
-  /** Original raw message body (e.g., "🎤 [Audio]") */
-  body?: string;
-  /** Enriched body shown to the agent, including transcript */
-  bodyForAgent?: string;
-  senderId?: string;
-  senderName?: string;
-  senderUsername?: string;
-  provider?: string;
-  surface?: string;
-  /** @deprecated Use `media?.[0]?.path`. */
-  mediaPath?: string;
-  /** @deprecated Use `media?.[0]?.contentType` or `.kind`. */
-  mediaType?: string;
-};
-
-export type MessageTranscribedHookContext = MessageEnrichedBodyHookContext & {
-  transcript: string;
-};
-
-export type MessagePreprocessedHookContext = MessageEnrichedBodyHookContext & {
-  transcript?: string;
-  isGroup?: boolean;
-  groupId?: string;
-};
-
-export type SessionPatchHookContext = {
-  sessionEntry: SessionEntry;
-  patch: SessionsPatchParams;
-  cfg: OpenClawConfig;
-};
-
-export type SessionPatchHookEvent = InternalHookEvent & {
-  type: "session";
-  action: "patch";
-  context: SessionPatchHookContext;
-};
-
-function hasHookEventContext(
-  event: InternalHookEvent,
-  type: InternalHookEventType,
-  action: string,
-): boolean {
-  return (
-    event.type === type &&
-    event.action === action &&
-    event.context !== null &&
-    typeof event.context === "object"
-  );
-}
-
-export function isAgentBootstrapEvent(event: InternalHookEvent): event is AgentBootstrapHookEvent {
-  return (
-    hasHookEventContext(event, "agent", "bootstrap") &&
-    typeof event.context.workspaceDir === "string" &&
-    Array.isArray(event.context.bootstrapFiles)
-  );
-}
-
-export function isGatewayStartupEvent(event: InternalHookEvent): event is GatewayStartupHookEvent {
-  return hasHookEventContext(event, "gateway", "startup");
+/** True when `event` is a hook event key that some dispatch site emits. */
+export function isKnownInternalHookEvent(event: string): boolean {
+  return KNOWN_INTERNAL_HOOK_EVENTS.has(event);
 }

@@ -67,6 +67,16 @@ import { readGatewayRequestMutationAuthority } from "./session-mutation-guards.j
 import type { GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
 import { assertValidParams } from "./validation.js";
 
+export type {
+  ModelAuthExpiry,
+  ModelAuthLogoutResult,
+  ModelAuthOrderSetResult,
+  ModelAuthStatusProfile,
+  ModelAuthStatusProvider,
+  ModelAuthStatusResult,
+  ModelProviderCapability,
+} from "./models-auth-status.types.js";
+
 const log = createSubsystemLogger("models-auth-status");
 // Known presentation labels only. Never project arbitrary provider or token metadata.
 const PROFILE_PLAN_LABELS = new Map([

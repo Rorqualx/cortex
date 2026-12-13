@@ -390,6 +390,8 @@ type GatewayTransportContext = {
   terminalSessions?: TerminalSessionManager;
   subscribeSessionEvents: (connId: string) => void;
   unsubscribeSessionEvents: (connId: string) => void;
+  subscribeActivityEvents: (connId: string) => void;
+  unsubscribeActivityEvents: (connId: string) => void;
   forgetConnectionAncestors: (connId: string) => void;
   subscribeSessionMessageEvents: SessionMessageSubscriberRegistry["subscribe"];
   unsubscribeSessionMessageEvents: SessionMessageSubscriberRegistry["unsubscribe"];

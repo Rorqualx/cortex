@@ -6,37 +6,32 @@ import type {
 } from "@openclaw/acp-core/types";
 import { asNonNegativeFiniteNumber } from "@openclaw/normalization-core/number-coercion";
 import { normalizeOptionalString, type FastMode } from "@openclaw/normalization-core/string-coerce";
+import type { SessionGoal } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
 import type {
   SessionEntryArchiveReason,
   SessionRow,
   SessionRunStatus,
-} from "../../../packages/gateway-protocol/src/index.js";
-import type { QueueMode } from "../../../packages/gateway-protocol/src/schema/logs-chat.js";
-import type { SessionGoal } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
+} from "../../../packages/gateway-protocol/src/schema/sessions-row.js";
 import type { SessionObserverDigest } from "../../../packages/gateway-protocol/src/schema/sessions.js";
 import type { SessionAgentStatus } from "../../../packages/gateway-protocol/src/session-agent-status.js";
 import type { SessionCommunicationPolicy } from "../../../packages/gateway-protocol/src/session-communication.js";
-import type { PreemptiveCompactionRoute as SessionContextBudgetStatusRoute } from "../../agents/embedded-agent-runner/run/preemptive-compaction.types.js";
 import type { ChatType } from "../../channels/chat-type.js";
-import type { TelegramPostingRestriction } from "../../channels/telegram-posting-restrictions.types.js";
 import type {
   CronScheduledToolCallerOrigin,
   CronScheduledToolPolicy,
   CronToolsAllowExecTarget,
   CronToolsAllowExecTargetRequirement,
 } from "../../cron/scheduled-tool-policy.js";
-import type { QueuedOperatorRecoverySource } from "../../gateway/operator-run-recovery-source.codec.js";
 import type { ChannelRouteRef } from "../../plugin-sdk/channel-route.js";
-import type { PluginJsonValue as SessionPluginJsonValue } from "../../plugins/host-hook-json.js";
 import type { SessionBoardFace } from "../../shared/session-types.js";
-import type { SavedSkillPresentation } from "../../skills/library/authoring-presentation.js";
 import type { DeliveryContext } from "../../utils/delivery-context.types.js";
 import type { TtsAutoMode } from "../types.tts.js";
-import type { CliSessionBinding } from "./cli-session-binding.types.js";
+import type { MainRestartRecoveryState } from "./main-session-recovery.types.js";
 import type {
   PendingDeliveryNoticeState,
   PendingFinalDeliveryState,
 } from "./pending-final-delivery-types.js";
+import type { SessionRestartRecoveryState } from "./restart-recovery-types.js";
 import type {
   SessionCreatedActor,
   SessionActor,
@@ -51,34 +46,12 @@ import type { SessionSystemPromptReport } from "./session-system-prompt-report.j
 import type { SessionToolOverrides } from "./session-tool-overrides.js";
 import type { PendingSessionWorktree } from "./session-worktree-intent.js";
 
-export type { CliSessionBinding, CliSessionReseedReceipt } from "./cli-session-binding.types.js";
 export type { SessionToolOverrides } from "./session-tool-overrides.js";
-export type { SessionSystemPromptReport } from "./session-system-prompt-report.js";
 
 export type { SessionScope } from "../types.base.js";
 export type SessionChatType = ChatType;
 export type PersistedSessionRunStatus = Exclude<SessionRunStatus, "running" | "queued">;
-export const SESSION_TOTAL_TOKENS_VERSION = 2 as const;
-
-type SessionGitHubPullRequestSource = {
-  repository: string;
-  repositoryId: number;
-  branch: string;
-  commit: string;
-};
-
-/** Original PR selection for one managed workspace; never a publication receipt or permission grant. */
-export type SessionGitHubPullRequestBinding = {
-  url: string;
-  host: string;
-  number: number;
-  base: SessionGitHubPullRequestSource;
-  head: SessionGitHubPullRequestSource;
-  /** Verified publication before first binding; absent on already-admitted legacy bindings. */
-  origin?: "session-publication" | "external-pr";
-  /** Prepared initial PR head; absence means its first import is incomplete. */
-  preparedHeadCommit?: string;
-};
+export const SESSION_TOTAL_TOKENS_VERSION = 1 as const;
 
 export type SessionOrigin = {
   label?: string;
@@ -137,6 +110,13 @@ type MemoryFlushState =
 
 export type { AcpSessionRuntimeOptions, SessionAcpIdentity, SessionAcpMeta };
 
+export type CliSessionReseedReceipt = {
+  version: 1;
+  promptHash: string;
+  localSessionId: string;
+  userTurnDisposition: "persisted" | "omitted";
+};
+
 export type SessionDiffBaseline = {
   version: 1;
   sessionId: string;
@@ -146,11 +126,66 @@ export type SessionDiffBaseline = {
   truncated?: true;
 };
 
+export type CliSessionBinding = {
+  sessionId: string;
+  /** Last successful assistant boundary accepted by the backend's resume contract. */
+  resumeCheckpointId?: string;
+  /** Resume with the backend's fork argument once, then clear before process start. */
+  forkNextResume?: true;
+  /** Trust an explicitly attached CLI session even when auth, prompt, or MCP fingerprints drift. */
+  forceReuse?: boolean;
+  authProfileId?: string;
+  authEpoch?: string;
+  authEpochVersion?: number;
+  extraSystemPromptHash?: string;
+  messageToolPolicyHash?: string;
+  promptToolNamesHash?: string;
+  cwdHash?: string;
+  mcpConfigHash?: string;
+  mcpResumeHash?: string;
+  /** Identifies one synthetic history prompt and the trusted local handling of its user turn. */
+  reseedReceipt?: CliSessionReseedReceipt;
+};
+
 type AcpSessionBinding = {
   acpBackendId: string;
   acpAgentId: string;
   agentSessionId: string;
 };
+
+export type SessionCompactionCheckpointReason =
+  | "manual"
+  | "auto-threshold"
+  | "overflow-retry"
+  | "timeout-retry";
+
+type SessionCompactionTranscriptReference = {
+  sessionId: string;
+  sessionFile?: string;
+  leafId?: string;
+  entryId?: string;
+};
+
+export type SessionCompactionCheckpoint = {
+  checkpointId: string;
+  sessionKey: string;
+  sessionId: string;
+  createdAt: number;
+  reason: SessionCompactionCheckpointReason;
+  tokensBefore?: number;
+  tokensAfter?: number;
+  tokensVersion?: typeof SESSION_TOTAL_TOKENS_VERSION;
+  summary?: string;
+  firstKeptEntryId?: string;
+  preCompaction: SessionCompactionTranscriptReference;
+  postCompaction: SessionCompactionTranscriptReference;
+};
+
+type SessionContextBudgetStatusRoute =
+  | "fits"
+  | "compact_only"
+  | "truncate_tool_results_only"
+  | "compact_then_truncate";
 
 export type SessionContextBudgetStatus = {
   schemaVersion: 1;
@@ -185,7 +220,13 @@ type SessionPluginDebugEntry = {
   lines: string[];
 };
 
-export type { SessionPluginJsonValue };
+export type SessionPluginJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | SessionPluginJsonValue[]
+  | { [key: string]: SessionPluginJsonValue };
 
 type SessionPluginNextTurnInjection = {
   id: string;
@@ -197,6 +238,21 @@ type SessionPluginNextTurnInjection = {
   ttlMs?: number;
   createdAt: number;
   metadata?: SessionPluginJsonValue;
+};
+
+type SubagentRecoveryState = {
+  /** Consecutive accepted automatic orphan-recovery resumes in the rapid re-wedge window. */
+  automaticAttempts?: number;
+  /** Timestamp (ms) of the latest accepted automatic orphan-recovery resume. */
+  lastAttemptAt?: number;
+  /** Registry run id that triggered the latest automatic orphan-recovery resume. */
+  lastRunId?: string;
+  /** Visible execution retained while the recovered run uses an internal transcript. */
+  sessionLifecycleRunId?: string;
+  /** Timestamp (ms) when automatic recovery was tombstoned for this session. */
+  wedgedAt?: number;
+  /** Human-readable reason automatic recovery was tombstoned. */
+  wedgedReason?: string;
 };
 
 type LaneExecutionState =
@@ -217,10 +273,7 @@ export interface QuotaSuspension {
   summary?: string;
   /** Opaque pointer to an external snapshot blob (path/key); not the briefing text itself. */
   snapshotRef?: string;
-  /**
-   * @deprecated Lane suspension was removed; nothing writes this anymore. Kept only to
-   * hold the shipped SDK surface stable; drop at the next surface window.
-   */
+  /** Lane that was set to concurrency=0 when this suspension was issued. */
   laneId?: string;
   expectedResumeBy?: number; // Reaper TTL (e.g. 30min)
   state: LaneExecutionState; // State machine check for hot-path
@@ -231,10 +284,19 @@ export type {
   SessionGoalStatus,
 } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
 
-type SessionEntryCore = SessionEntryProvenance &
+export type PendingSkillSuggestion = {
+  skillName: string;
+  detectedAt: number;
+};
+
+export type RestartRecoveryRun = {
+  runId: string;
+  lifecycleGeneration: string;
+};
+
+type SessionEntryCore = SessionRestartRecoveryState &
+  SessionEntryProvenance &
   Pick<SessionRow, "permissionMode" | "sandboxMode" | "nativeRuntimeConsent" | "sessionRoot"> & {
-    /** Host-recorded explicit Full access consent; bound to one session incarnation. */
-    fullAccessConsentSessionId?: string;
     /** Collaboration mode. Missing legacy values are equivalent to "shared". */
     visibility?: NonNullable<SessionRow["visibility"]>;
     /**
@@ -256,38 +318,11 @@ type SessionEntryCore = SessionEntryProvenance &
     pluginExtensions?: Record<string, Record<string, SessionPluginJsonValue>>;
     /** Trusted session initialization is incomplete; all work admission stays blocked. */
     initializationPending?: true;
-    /** Ordinary Template admission owns this exact pending incarnation until verified setup. */
-    templateInitialization?: {
-      source: { packageName: string; version?: string };
-      /** The original Add's zone follows this admission through reviewed or chat setup. */
-      deviceTimeZone?: string;
-      agentConfig: import("../types.agents.js").AgentEntryConfig;
-      workspaceIdentity: string;
-      /** Verified intent recorded before instructions or config can change. */
-      preparing?: {
-        agentConfig: import("../types.agents.js").AgentEntryConfig;
-        planDigest: string;
-        sourceIntegrity: string;
-        /** Only previously absent files (digest) and directories (null). */
-        workspaceAdditions: Record<string, string | null>;
-      };
-      configured?: { planDigest: string; sourceIntegrity: string };
-    };
-    /** Creation is finished; Retry continues only this hidden Template setup turn. */
-    templateSetup?: import("../../templates/conversation.js").TemplateSetupOpening & {
-      source: { packageName: string; version?: string };
-      /** From the verified manifest, never inferred from the agent's editable workspace. */
-      requiredAutomationIds?: string[];
-      /** Avoid replaying the greeting when Retry only needs to report dependency results. */
-      openingComplete?: true;
-    };
     /** Top-level SessionEntry mirror slots owned by plugin session extensions. */
     pluginExtensionSlotKeys?: Record<string, Record<string, string>>;
     /** Durable one-shot prompt additions drained before the next agent turn. */
     pluginNextTurnInjections?: Record<string, SessionPluginNextTurnInjection[]>;
     sessionId: string;
-    /** Latest operator client declaration; retained across internal turns and restart. */
-    clientCapabilities?: string[];
     updatedAt: number;
     /** Process-lifetime session whose entry and transcript stay in the in-memory agent database. */
     incognito?: true;
@@ -314,6 +349,10 @@ type SessionEntryCore = SessionEntryProvenance &
     snoozedUntil?: number;
     /** Server-stamped epoch ms when the current snooze was set. */
     snoozedAt?: number;
+    /** Custom sidebar icon in the format accepted by the gateway protocol session-icon helper. */
+    icon?: string;
+    /** Named sidebar tint (SESSION_COLOR_IDS); palette mirrors Claude Code /color for import. */
+    color?: string;
     /** Timestamp (ms) when an operator client last marked the session read. */
     lastReadAt?: number;
     /** Agent-declared sidebar presence; projection drops it after expiresAt. */
@@ -340,8 +379,6 @@ type SessionEntryCore = SessionEntryProvenance &
     spawnedCwd?: string;
     /** Content-free fingerprints for checkout changes that predate this session generation. */
     sessionDiffBaseline?: SessionDiffBaseline;
-    /** Canonical existing directory owned by the user on a paired session host. */
-    deviceFolder?: { deviceId: string; path: string };
     /**
      * Managed worktree bound to this session; set with spawnedCwd at worktree
      * creation and cleared together when a plain New Chat detaches the checkout.
@@ -352,7 +389,6 @@ type SessionEntryCore = SessionEntryProvenance &
       repoRoot: string;
       /** Durable skill workspace prepared when this session runs from a managed worktree. */
       canonicalWorkspaceDir?: string;
-      githubPullRequest?: SessionGitHubPullRequestBinding;
     };
     /** Project registry id selected when this logical session node was created. */
     projectId?: string;
@@ -366,8 +402,6 @@ type SessionEntryCore = SessionEntryProvenance &
     parentSessionLifecycleRevision?: string;
     /** How this session node came to exist; written once and retained across sessionId rotations. */
     createdVia?: SessionCreatedVia;
-    /** Write-once sessions_create intent; spawn lineage still bounds admission depth. */
-    createdIndependently?: true;
     /** Creation-only presentation surface; stored in entry_json without a column projection. */
     createdSurface?: SessionRow["createdSurface"];
     /** Actor that caused node creation, with an optional profile, session, or sender id; written once. */
@@ -394,36 +428,40 @@ type SessionEntryCore = SessionEntryProvenance &
     subagentRole?: "orchestrator" | "leaf";
     /** Explicit control scope assigned at spawn time for subagent control decisions. */
     subagentControlScope?: "children" | "none";
-    /** Spawn-time blind child: its rendered prompt omits its model, identity and workspace path. */
-    blindPrompt?: true;
     /** Version of the requester tool-policy snapshot captured when this child was spawned. */
     inheritedToolPolicyVersion?: 1;
-    /** Restriction provenance for ordinary sender-delegated tool policy. */
+    /** Sender/channel restriction provenance retained with the inherited tool snapshot. */
     inheritedToolPolicySource?: "sender";
-    /** Immutable original execution source required by a constrained delegated session. */
-    delegatedOperatorSource?: QueuedOperatorRecoverySource;
     /** Session-scoped tool deny entries inherited from the caller that created this session. */
     inheritedToolDeny?: string[];
-    /** Telegram account and conversation limits captured when this session was spawned. */
-    inheritedTelegramPostingRestrictions?: readonly TelegramPostingRestriction[];
     /** Session-scoped tool allow entries inherited from the caller that created this session. */
     inheritedToolAllow?: string[];
     /** Host-created native execution exception; the full inherited snapshot still owns completion. */
     delegatedToolPolicy?: {
       requesterSessionKey: string;
       targetAgentId: string;
-      allow?: string[][];
-      requesterAllow?: string[];
       deny: string[];
       /** The immediate parent’s effective deny snapshot, separately from revocation fallback. */
       requesterDeny: string[];
     };
     systemSent?: boolean;
     abortedLastRun?: boolean;
+    /** Interrupted run generations whose late lifecycle events must be ignored. */
+    restartRecoveryRuns?: RestartRecoveryRun[];
+    /** Keeps automatic restart recovery limited to replay-safe tools until the run terminates. */
+    restartRecoveryForceSafeTools?: true;
+    /** LLM-generated session title (auto-title from first turn conversation). */
+    llmTitle?: string;
+    /** Durable guard state for automatic subagent orphan recovery. */
+    subagentRecovery?: SubagentRecoveryState;
     /** Quota cascade protection and state-aware failover status. */
     quotaSuspension?: QuotaSuspension;
     /** Core-owned durable goal state for this thread/session. */
     goal?: SessionGoal;
+    /** Durable one-shot Skill Workshop suggestion for the next interactive turn. */
+    pendingSkillSuggestion?: PendingSkillSuggestion;
+    /** Recent durable-instruction fingerprints already processed by Skill Workshop capture. */
+    skillCaptureSignalHashes?: string[];
     /** Timestamp (ms) when the current sessionId first became active. */
     sessionStartedAt?: number;
     /** Stable usage lineage key for transcript-backed rollups across sessionId rotations. */
@@ -442,8 +480,6 @@ type SessionEntryCore = SessionEntryProvenance &
     status?: PersistedSessionRunStatus;
     /** Compact user-facing reason for the latest failed or timed-out run. */
     lastRunError?: string;
-    /** The latest failed run is diagnostic-only, not a request for the user to retry. */
-    suppressErrorNotice?: boolean;
     /**
      * Session-level stop cutoff captured when /stop is received.
      * Messages at/before this boundary are skipped to avoid replaying
@@ -485,8 +521,6 @@ type SessionEntryCore = SessionEntryProvenance &
         requireExplicitMessageTarget?: boolean;
       };
     };
-    /** Explicit requested access program; omission follows the model/project default. */
-    cyberAccessProgram?: SessionRow["cyberAccessProgram"];
     fastMode?: FastMode;
     toolOverrides?: SessionToolOverrides;
     /** Swarm group for collector-mode child sessions. */
@@ -511,12 +545,8 @@ type SessionEntryCore = SessionEntryProvenance &
     responseUsage?: "on" | "off" | "tokens" | "full";
     providerOverride?: string;
     modelOverride?: string;
-    /** Last submitted selection, retained when picker edits clear runtime fields. */
-    lastSubmittedModel?: { provider: string; model: string };
     /** Session-scoped agent runtime/harness override selected with the model picker. */
     agentRuntimeOverride?: string;
-    /** Present only when a runtime was explicitly selected, not inferred. */
-    agentRuntimeOverrideSource?: "user";
     /**
      * Tracks whether the persisted model selection came from an explicit user
      * action (`/model`, `sessions.patch`), a temporary runtime fallback, or an
@@ -546,7 +576,7 @@ type SessionEntryCore = SessionEntryProvenance &
     sendPolicy?: "allow" | "deny";
     /** Human-selected peer messaging preferences; omitted directions inherit configuration. */
     communication?: SessionCommunicationPolicy;
-    queueMode?: QueueMode;
+    queueMode?: "steer" | "followup" | "collect" | "interrupt";
     queueDebounceMs?: number;
     queueCap?: number;
     queueDrop?: "old" | "new" | "summarize";
@@ -556,7 +586,7 @@ type SessionEntryCore = SessionEntryProvenance &
     usageReport?: { state: "available" | "unavailable" };
     totalTokens?: number;
     pendingFinalDelivery?: PendingFinalDeliveryState;
-    /** @deprecated No longer written or read; dropped on the next write of the row. */
+    /** Owed user-visible notice that a final's delivery outcome stayed unknown (settled unknown custody). */
     pendingDeliveryNotice?: PendingDeliveryNoticeState;
     /**
      * Ordered durable backlog of delivered assistant finals that failed to
@@ -571,8 +601,8 @@ type SessionEntryCore = SessionEntryProvenance &
      * totalTokens as stale/unknown for context-utilization displays.
      */
     totalTokensFresh?: boolean;
-    /** Version 2 includes the last response's completion and pending request additions. */
-    totalTokensVersion?: 1 | typeof SESSION_TOTAL_TOKENS_VERSION;
+    /** Algorithm version stamped alongside totalTokens; unset means legacy/unversioned. */
+    totalTokensVersion?: typeof SESSION_TOTAL_TOKENS_VERSION;
     estimatedCostUsd?: number;
     cacheRead?: number;
     cacheWrite?: number;
@@ -591,29 +621,14 @@ type SessionEntryCore = SessionEntryProvenance &
     agentHarnessId?: string;
     fallbackNotice?: FallbackNoticeState;
     contextTokens?: number;
-    /** Origin of the persisted context window; `resolved` is legacy/unverified. */
+    /** Origin of the persisted context window; absent on legacy/unproven rows. */
     contextTokensSource?: "runtime" | "runtime-configured" | "resolved" | "resolved-v1";
     contextBudgetStatus?: SessionContextBudgetStatus;
     compactionCount?: number;
+    compactionCheckpoints?: SessionCompactionCheckpoint[];
     /** A committed lossy compaction affected this history; cleared with a new session. */
     compactionQualityDegraded?: true;
     memoryFlush?: MemoryFlushState;
-    /**
-     * Last read-only prompt-cache prewarm (`agents.defaults.promptCacheKeepWarm`). It keeps a
-     * keep-warm series and the cache-TTL pruning clock across Gateway restarts. Readers ignore it
-     * unless its reply is still in the transcript they read and the route matches.
-     */
-    promptCacheKeepWarm?: {
-      /** Transcript entry of the provider reply whose cached prefix the pings keep warm. */
-      anchorEntryId: string;
-      provider: string;
-      model: string;
-      /** Request start of the last successful prewarm. */
-      lastPingAt: number;
-      /** Successful prewarms since the last human turn. */
-      pings: number;
-    };
-    promptCacheExpiresAt?: number;
     cliSessionIds?: Record<string, string>;
     cliSessionBindings?: Record<string, CliSessionBinding>;
     /** Initialization fence for seeding canonical ACP metadata; cleared after creation. */
@@ -622,10 +637,6 @@ type SessionEntryCore = SessionEntryProvenance &
     label?: string;
     /** Automatic device name; never claims a custom label or overrides a generated title. */
     autoLabel?: string;
-    /** Persistent sidebar emoji, named glyph, or canonical SVG image data URL. */
-    icon?: string;
-    /** Named sidebar tint (SESSION_COLOR_IDS); palette mirrors Claude Code /color for import. */
-    color?: string;
     /** User-defined organization bucket for session lists; unrelated to chat groupId/groupChannel. */
     category?: string;
     /** Preferred Control UI face when a caller opens this session without explicit face intent. */
@@ -644,8 +655,6 @@ type SessionEntryCore = SessionEntryProvenance &
     /** Last ambient room message durably appended to this transcript, keyed by channel scope. */
     ambientTranscriptWatermarks?: Record<string, AmbientTranscriptWatermark>;
     skillsSnapshot?: SessionSkillSnapshot;
-    /** Parent prompt preference persisted by spawn before the child can launch. */
-    toolUsageRankingSeed?: import("../../agents/tool-usage-ranking.js").ToolUsageRankingSnapshot;
     /** Explicit authorized immutable library pins; current speakers never replace this selection. */
     skillLibrarySelections?: import("../../../packages/gateway-protocol/src/schema/skill-library.js").SkillLibrarySelection[];
     systemPromptReport?: SessionSystemPromptReport;
@@ -667,44 +676,7 @@ export type SessionProfileInvolvement = {
   lastMention?: { generation: string; sequence: number; timestamp: number };
 };
 
-/**
- * The scheduled parent a cron `:run:` row's occurrence was admitted against: the
- * parent's exact incarnation and the occurrence's owner bit.
- */
-export type SessionScheduledMemoryParent = {
-  sessionKey: string;
-  sessionId: string;
-  /** Absent when the job's link recorded only the parent session id. */
-  lifecycleRevision?: string;
-  senderIsOwner: boolean;
-};
-
 export type InternalSessionEntryCore = SessionEntryCore & {
-  /** A failed naming attempt released the transcript fallback; retries must not hide it. */
-  titleFallbackReady?: true;
-  /** Last human tool definition, bound to this incarnation and carrying no authoring grant. */
-  skillLibraryAuthoringPresentation?: SavedSkillPresentation;
-  /**
-   * Written only by cron run preparation on a child-placement `:run:` row, so a
-   * session the run spawns can resolve its memory audience through that parent.
-   */
-  scheduledMemoryParent?: SessionScheduledMemoryParent;
-  /** Atomic history-cut receipt for the exact settled local projection, cleared after adoption. */
-  localWorkspaceHandoff?: {
-    worktreeId: string;
-    fromSessionId: string;
-    toSessionId: string;
-    lifecycleRevision: string | null;
-    projectionRevision: number;
-  };
-  /** Original unbound files, private to this conversation's adopted workspace. */
-  priorWorkspace?: {
-    worktreeId: string;
-    sessionId: string;
-    workspaceDir: string;
-    fileRoot: string;
-    through: { generation: string | null; maxSeq: number | null };
-  };
   /** Personal discovery state, never participation, attribution, or sharing authority. */
   profileInvolvement?: { key: string; profiles: Record<string, SessionProfileInvolvement> };
   /** Transcript-wide account provenance; native binding replacement must not replace it. */
@@ -713,14 +685,10 @@ export type InternalSessionEntryCore = SessionEntryCore & {
   publicShare?: { id: string; sessionId: string; createdAt: number };
   /** Run that owns the current non-terminal Gateway lifecycle projection. */
   lifecycleRunId?: string;
-  /** Restart resume scope the latest run started under; see session-restart-resume-scope. */
-  lifecycleRestartScope?: string;
   /** Exact run that produced the latest terminal Gateway lifecycle projection. */
   lastRunId?: string;
   /** Run admitted by the session lane; overwritten at admission and checked by transcript writes. */
   activeWriterRunId?: string;
-  /** Admitted native shell calls whose terminal transcript write has not been acknowledged. */
-  pendingShellCalls?: import("./session-restart-resume-scope.js").PendingSessionShellCalls;
   /** Canonical remote repository awaiting preparation by this exact session generation. */
   pendingProjectGitUrl?: string;
   /** Authorized worktree intent awaiting preparation by an admitted turn. */
@@ -733,29 +701,9 @@ export type InternalSessionEntryCore = SessionEntryCore & {
   };
   /** Private per-generation ownership for the pre-runtime checkout baseline capture. */
   sessionDiffBaselineCapture?: import("./session-diff-baseline-capture.js").SessionDiffBaselineCapture;
-  /** Running root-session resume only; accepted queued input owns its own durable row. */
-  resumeAfterRestart?: {
-    /** Backend execution whose tool results belong to the interrupted turn. */
-    sourceRunId?: string;
-    /** A direct chat turn in a visible spawned session, not its original delegated run. */
-    directChat?: true;
-    admittedSource?: QueuedOperatorRecoverySource;
-    memoryImport?: import("../../agents/knowledge-scribe-scope.js").MemoryScribeSelection;
-    /** Interrupted turn requester; revalidated before the replacement turn is admitted. */
-    operatorSource?: QueuedOperatorRecoverySource;
-    /** Restart resume scope of the Gateway that wrote the marker; see session-restart-resume-scope. */
-    scope?: string;
-  };
-  /**
-   * Latest authenticated source per person who sent input here, keyed by profile ID. Restored only
-   * through current device, auth, profile and role revalidation; never an executable grant.
-   */
-  operatorSources?: Record<
-    string,
-    import("../../gateway/operator-run-recovery-source.codec.js").OperatorRunRecoverySnapshot
-  >;
-  /** Upgrade-only cycle; remove once stable includes the restart redesign (#185730). */
-  mainRestartRecovery?: { cycleId: string };
+  /** Original host-admitted operator basis, owned by the exact restart source claim. */
+  restartRecoveryOperatorSource?: import("../../gateway/operator-run-recovery-source.js").RestartRecoveryOperatorSource;
+  mainRestartRecovery?: MainRestartRecoveryState;
 };
 
 export interface InternalSessionEntry extends InternalSessionEntryCore {}
@@ -806,21 +754,40 @@ export function resolveSessionPluginTraceLines(
 export function normalizeSessionRuntimeModelFields(entry: SessionEntry): SessionEntry {
   const normalizedModel = normalizeOptionalString(entry.model);
   const normalizedProvider = normalizeOptionalString(entry.modelProvider);
-  // A provider without a model is not durable runtime metadata.
-  const modelProvider = normalizedModel ? normalizedProvider : undefined;
-  if (entry.model === normalizedModel && entry.modelProvider === modelProvider) {
-    return entry;
+  let next = entry;
+
+  if (!normalizedModel) {
+    // A model without a valid provider/model pair is not durable runtime metadata.
+    if (entry.model !== undefined || entry.modelProvider !== undefined) {
+      next = { ...next };
+      delete next.model;
+      delete next.modelProvider;
+    }
+    return next;
   }
-  const next = { ...entry };
-  if (normalizedModel) {
+
+  if (entry.model !== normalizedModel) {
+    if (next === entry) {
+      next = { ...next };
+    }
     next.model = normalizedModel;
-  } else {
-    delete next.model;
   }
-  if (modelProvider) {
-    next.modelProvider = modelProvider;
-  } else if (!normalizedModel || entry.modelProvider !== undefined) {
-    delete next.modelProvider;
+
+  if (!normalizedProvider) {
+    if (entry.modelProvider !== undefined) {
+      if (next === entry) {
+        next = { ...next };
+      }
+      delete next.modelProvider;
+    }
+    return next;
+  }
+
+  if (entry.modelProvider !== normalizedProvider) {
+    if (next === entry) {
+      next = { ...next };
+    }
+    next.modelProvider = normalizedProvider;
   }
   return next;
 }
@@ -890,7 +857,6 @@ function mergeSessionEntryWithPolicy(
     next.createdVia = existing.createdVia;
   }
   next.createdSurface = existing.createdSurface;
-  next.createdIndependently = existing.createdIndependently;
   if (existing.createdActor !== undefined) {
     next.createdActor = existing.createdActor;
   }
@@ -946,24 +912,33 @@ export function mergeSessionEntryPreserveActivity(
   return mergeSessionEntryWithPolicy(existing, patch, true);
 }
 
-export function resolveSessionTotalTokens(entry?: Pick<SessionEntry, "totalTokens"> | null) {
-  return asNonNegativeFiniteNumber(entry?.totalTokens);
+export function resolveSessionTotalTokens(
+  entry?: Pick<SessionEntry, "totalTokens" | "totalTokensFresh"> | null,
+): number | undefined {
+  const total = entry?.totalTokens;
+  if (typeof total !== "number" || !Number.isFinite(total) || total < 0) {
+    return undefined;
+  }
+  return total;
 }
 
 export function resolveFreshSessionTotalTokens(
-  entry?: Pick<SessionEntry, "totalTokens" | "totalTokensFresh" | "totalTokensVersion"> | null,
+  entry?: Pick<SessionEntry, "totalTokens" | "totalTokensFresh"> | null,
 ): number | undefined {
   const total = resolveSessionTotalTokens(entry);
   if (total === undefined) {
     return undefined;
   }
-  if (
-    entry?.totalTokensFresh !== true ||
-    entry.totalTokensVersion !== SESSION_TOTAL_TOKENS_VERSION
-  ) {
+  if (entry?.totalTokensFresh === false) {
     return undefined;
   }
   return total;
+}
+
+export function isSessionTotalTokensFresh(
+  entry?: Pick<SessionEntry, "totalTokens" | "totalTokensFresh"> | null,
+): boolean {
+  return resolveFreshSessionTotalTokens(entry) !== undefined;
 }
 
 export type GroupKeyResolution = {
@@ -973,6 +948,16 @@ export type GroupKeyResolution = {
   chatType?: SessionChatType;
 };
 
+// Canonical snapshot shape (with upstream librarySelections/discoverySkills) lives
+// in session-prompt-types.ts; re-export both so callers importing from this
+// barrel see the single upstream definition rather than a drifting duplicate.
 export type { SessionSkillPromptRef, SessionSkillSnapshot } from "./session-prompt-types.js";
 
+// Canonical report shape (with the injectionStatus native-doc discriminant) lives
+// in session-system-prompt-report.ts; re-export it so callers importing from this
+// barrel see the single upstream definition rather than a drifting duplicate.
+export type { SessionSystemPromptReport } from "./session-system-prompt-report.js";
+
+export const DEFAULT_RESET_TRIGGER = "/new";
 export const DEFAULT_RESET_TRIGGERS = ["/new", "/reset"];
+export const DEFAULT_IDLE_MINUTES = 0;

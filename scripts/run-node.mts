@@ -2,7 +2,7 @@
 import {
   spawn,
   spawnSync,
-  type ChildProcess,
+  type SpawnOptions,
   type SpawnSyncOptionsWithStringEncoding,
 } from "node:child_process";
 import fs from "node:fs";
@@ -10,8 +10,6 @@ import path from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { isForegroundGatewayRunArgv } from "../gateway-run-argv.mjs";
-import { GATEWAY_SERVICE_STOP_TIMEOUT_MS } from "../gateway-shutdown-budget.mjs";
 import { applyCliProfileEnv, parseCliProfileArgs } from "../src/cli/profile.ts";
 import {
   getCommandArgsWithRootOptions,
@@ -30,8 +28,7 @@ import {
 } from "./lib/local-build-metadata.mts";
 import { hasUnjoinedWork } from "./lib/managed-child-process.mts";
 import { acquireManagedCleanup } from "./lib/managed-cleanup-handoff.mts";
-import { pinnedBunEnv, requirePinnedBun } from "./lib/pinned-bun.mts";
-import { resolveQaCodexApiKeyEnvPatch } from "./lib/qa-codex-auth-env.mts";
+import { resolveQaCodexApiKeyEnvPatch, type ReadQaCodexApiKey } from "./lib/qa-codex-auth-env.mts";
 import {
   collectRunNodeBundledPluginBuildEntries,
   hasDirtySourceTree,
@@ -58,19 +55,43 @@ import {
 import { listCoreRuntimePostBuildOutputs, runRuntimePostBuild } from "./runtime-postbuild.mts";
 import { listTsdownOutputRoots } from "./tsdown-build.mts";
 
+type RunNodeChild = {
+  kill?: (signal?: NodeJS.Signals) => boolean | void;
+  on(event: string, callback: (...args: never[]) => void): unknown;
+  off?(event: string, callback: (...args: never[]) => void): unknown;
+  pid?: number;
+  stderr?: Pick<NodeJS.ReadableStream, "on">;
+  stdout?: Pick<NodeJS.ReadableStream, "on">;
+};
+
+type RunNodeSpawn = (command: string, args: string[], options: SpawnOptions) => unknown;
 type RunNodeSpawnSync = (
   command: string,
   args: string[],
   options: SpawnSyncOptionsWithStringEncoding,
 ) => { error?: NodeJS.ErrnoException; status: number | null; stdout?: string | null };
+type RunNodeWritable = {
+  isTTY?: boolean;
+  write(value: string | Uint8Array): unknown;
+};
+type RunNodeRuntimePostBuild = (
+  params?: Parameters<typeof runRuntimePostBuild>[0],
+) => void | Promise<void>;
 type RunNodeMainParams = {
+  spawn?: RunNodeSpawn;
+  spawnSync?: RunNodeSpawnSync;
+  fs?: typeof fs;
+  stderr?: RunNodeWritable;
+  stdout?: RunNodeWritable;
+  process?: NodeJS.Process;
+  signalProcess?: (pid: number, signal?: NodeJS.Signals | number) => boolean | void;
+  execPath?: string;
   cwd?: string;
   args?: string[];
   env?: NodeJS.ProcessEnv;
-  // Publication must join an asynchronous writer before releasing build ownership.
-  runRuntimePostBuild?: (
-    params?: Parameters<typeof runRuntimePostBuild>[0],
-  ) => void | Promise<void>;
+  runRuntimePostBuild?: RunNodeRuntimePostBuild;
+  platform?: NodeJS.Platform;
+  readCodexApiKey?: ReadQaCodexApiKey;
 };
 type RunNodeProgress = {
   clearLine(): void;
@@ -101,13 +122,10 @@ type RunNodeMutableState = {
   outputTee: RunNodeOutputTee | null;
   runNodeProgress: RunNodeProgress | undefined;
 };
-type RunNodeLogDeps = Pick<RunNodeDeps, "env"> &
-  Partial<Pick<RunNodeDeps, "outputTee" | "runNodeProgress">> & {
-    stderr: Pick<NodeJS.WriteStream, "write">;
-  };
-type RunNodeLockDeps = Pick<RunNodeDeps, "cwd" | "env" | "fs" | "process"> & {
+type RunNodeLogDeps = Pick<RunNodeDeps, "env" | "stderr"> &
+  Partial<Pick<RunNodeDeps, "outputTee" | "runNodeProgress">>;
+type RunNodeLockDeps = Pick<RunNodeDeps, "cwd" | "env" | "fs" | "process" | "stderr"> & {
   args: readonly string[];
-  stderr: RunNodeLogDeps["stderr"];
 };
 type BuildRequirement = { shouldBuild: boolean; reason: keyof typeof BUILD_REASON_LABELS };
 type RuntimePostBuildRequirement = {
@@ -120,6 +138,13 @@ type SpawnedProcessResult = {
   forwardedSignal: NodeJS.Signals | null;
 };
 type RunNodeExit = number | NodeJS.Signals;
+
+function asRunNodeChild(value: unknown): RunNodeChild {
+  if (!value || typeof value !== "object" || !("on" in value) || typeof value.on !== "function") {
+    throw new Error("spawn implementation returned an invalid child process");
+  }
+  return value as RunNodeChild;
+}
 
 export { runNodeWatchedPaths };
 
@@ -484,7 +509,8 @@ const hasMissingRequiredRuntimePostBuildOutput = (deps: RunNodeRequirementDeps) 
   );
 };
 
-export const resolveBuildRequirement = (
+/** Decides whether source changes require a new dev build. */
+const computeBuildRequirement = (
   deps: RunNodeRequirementDeps,
   options: { allowEquivalentInputs?: boolean } = {},
 ): BuildRequirement => {
@@ -538,10 +564,7 @@ export const resolveBuildRequirement = (
         ? { shouldBuild: true, reason: "missing_bundled_plugin_dist_entry" }
         : { shouldBuild: false, reason: "clean" };
     }
-    // Dirty inputs whose bytes match the stamp reuse dist: a co-located launcher
-    // must not republish outputs a running source Gateway executes. Without
-    // allowEquivalentInputs, a changed HEAD already returned above.
-    if (stamp.inputSignature !== null && !immutable) {
+    if (options.allowEquivalentInputs && stamp.inputSignature !== null && !immutable) {
       if (stamp.inputSignature !== resolveRunNodeInputSignature(deps, "build")) {
         return { shouldBuild: true, reason: "build_inputs_changed" };
       }
@@ -583,7 +606,8 @@ export const resolveBuildRequirement = (
   return { shouldBuild: false, reason: "clean" };
 };
 
-export const resolveRuntimePostBuildRequirement = (
+/** Decides whether runtime postbuild artifacts need to be regenerated. */
+const computeRuntimePostBuildRequirement = (
   deps: RunNodeRuntimeRequirementDeps,
   options: { requireCleanInputs?: boolean; allowEquivalentInputs?: boolean } = {},
 ): RuntimePostBuildRequirement => {
@@ -644,7 +668,11 @@ export const resolveRuntimePostBuildRequirement = (
         ? { shouldSync: true, reason: "missing_runtime_postbuild_output" }
         : { shouldSync: false, reason: "clean" };
     }
-    if (stamp.inputSignature !== null && !isImmutableGitDeployment(deps)) {
+    if (
+      options.allowEquivalentInputs &&
+      stamp.inputSignature !== null &&
+      !isImmutableGitDeployment(deps)
+    ) {
       if (stamp.inputSignature !== resolveRunNodeInputSignature(deps, "runtime")) {
         return { shouldSync: true, reason: "runtime_inputs_changed" };
       }
@@ -680,7 +708,80 @@ export const resolveRuntimePostBuildRequirement = (
   return { shouldSync: false, reason: "clean" };
 };
 
-const BUILD_REASON_LABELS = {
+// --- Managed-gateway build-suicide suppression (fork) ---
+// run-node runs BEFORE any build and cannot import the compiled supervisor
+// marker helper, so the marker contract is duplicated here. Conceptually mirrors
+// hasOpenClawGatewayServiceMarker() in src/infra/supervisor-markers.ts.
+export const GATEWAY_SERVICE_MARKER_ENV_KEYS = [
+  "OPENCLAW_SERVICE_MARKER",
+  "OPENCLAW_SERVICE_KIND",
+] as const;
+
+export const isManagedGatewayServiceEnv = (env: NodeJS.ProcessEnv): boolean =>
+  env.OPENCLAW_SERVICE_MARKER?.trim() === "openclaw" &&
+  env.OPENCLAW_SERVICE_KIND?.trim() === "gateway";
+
+/** Returns a copy of env with the gateway markers removed (probe the REAL build requirement). */
+export const stripGatewayServiceMarkers = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const stripped = { ...env };
+  for (const key of GATEWAY_SERVICE_MARKER_ENV_KEYS) {
+    delete stripped[key];
+  }
+  return stripped;
+};
+
+// STALE-artifact reasons only: inside the managed gateway these rewrite the LIVE
+// dist (or runtime-postbuild stamp) mid-flight and the launchd rebuild-restart
+// watcher then bounces the gateway, killing the in-flight cron job ("interrupted
+// by gateway restart", no deploy). MISSING-artifact reasons are excluded so a
+// fresh/partial worktree still self-heals instead of crashing at runtime.
+export const STALE_REBUILD_REASONS = new Set<BuildRequirement["reason"]>([
+  "config_newer",
+  "build_stamp_missing_head",
+  "git_head_changed",
+  "dirty_watched_tree",
+  "source_mtime_newer",
+]);
+export const STALE_RUNTIME_POSTBUILD_REASONS = new Set<RuntimePostBuildRequirement["reason"]>([
+  "build_stamp_newer",
+  "runtime_postbuild_stamp_missing_head",
+  "git_head_changed",
+  "dirty_runtime_postbuild_inputs",
+  "runtime_postbuild_input_mtime_newer",
+]);
+
+/** Decides whether source changes require a new dev build (suppressed in the managed gateway). */
+export const resolveBuildRequirement = (
+  deps: RunNodeRequirementDeps,
+  options: { allowEquivalentInputs?: boolean } = {},
+): BuildRequirement => {
+  const requirement = computeBuildRequirement(deps, options);
+  if (
+    requirement.shouldBuild &&
+    STALE_REBUILD_REASONS.has(requirement.reason) &&
+    isManagedGatewayServiceEnv(deps.env)
+  ) {
+    return { shouldBuild: false, reason: "auto_build_suppressed_in_service" };
+  }
+  return requirement;
+};
+
+export const resolveRuntimePostBuildRequirement = (
+  deps: RunNodeRuntimeRequirementDeps,
+  options: { requireCleanInputs?: boolean; allowEquivalentInputs?: boolean } = {},
+): RuntimePostBuildRequirement => {
+  const requirement = computeRuntimePostBuildRequirement(deps, options);
+  if (
+    requirement.shouldSync &&
+    STALE_RUNTIME_POSTBUILD_REASONS.has(requirement.reason) &&
+    isManagedGatewayServiceEnv(deps.env)
+  ) {
+    return { shouldSync: false, reason: "auto_build_suppressed_in_service" };
+  }
+  return requirement;
+};
+
+export const BUILD_REASON_LABELS = {
   force_build: "forced by OPENCLAW_FORCE_BUILD",
   missing_build_stamp: "build stamp missing",
   missing_dist_entry: "dist entry missing",
@@ -693,10 +794,11 @@ const BUILD_REASON_LABELS = {
   missing_bundled_plugin_dist_entry: "bundled plugin dist entry missing",
   source_mtime_newer: "source mtime newer than build stamp",
   missing_private_qa_dist: "private QA dist entry missing",
+  auto_build_suppressed_in_service: "auto build suppressed inside managed gateway service",
   clean: "clean",
 };
 
-const RUNTIME_POSTBUILD_REASON_LABELS = {
+export const RUNTIME_POSTBUILD_REASON_LABELS = {
   force_runtime_postbuild: "forced by OPENCLAW_FORCE_RUNTIME_POSTBUILD",
   missing_runtime_postbuild_output: "required runtime postbuild output missing",
   missing_runtime_postbuild_stamp: "runtime postbuild stamp missing",
@@ -709,6 +811,7 @@ const RUNTIME_POSTBUILD_REASON_LABELS = {
   git_head_changed: "git head changed",
   dirty_runtime_postbuild_inputs: "dirty runtime postbuild inputs",
   runtime_postbuild_input_mtime_newer: "runtime postbuild input mtime newer than stamp",
+  auto_build_suppressed_in_service: "auto build suppressed inside managed gateway service",
   clean: "clean",
 };
 
@@ -845,7 +948,7 @@ const logRunner = (message: string, deps: RunNodeLogDeps) => {
 const RUN_NODE_PROGRESS_FRAMES = ["-", "\\", "|", "/"];
 
 const shouldUseRunNodeProgress = (deps: RunNodeDeps) =>
-  deps.stderr.isTTY &&
+  deps.stderr?.isTTY === true &&
   deps.env.OPENCLAW_RUNNER_PROGRESS !== "0" &&
   deps.env.CI !== "true" &&
   !deps.outputTee;
@@ -916,7 +1019,7 @@ const withRunNodeProgress = async <T,>(
 
 const writeRunnerStream = (
   deps: RunNodeDeps,
-  stream: NodeJS.WriteStream,
+  stream: RunNodeWritable,
   chunk: string | Uint8Array,
 ) => {
   deps.runNodeProgress?.clearLine();
@@ -941,17 +1044,22 @@ const parsePositiveInteger = (value: unknown) => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 };
 
-const listRunNodeCpuProfiles = (deps: RunNodeDeps, absoluteProfileDir: string) => {
+const listRunNodeCpuProfiles = (
+  deps: RunNodeDeps,
+  absoluteProfileDir: string,
+  commandName: string,
+) => {
   let entries;
   try {
     entries = deps.fs.readdirSync(absoluteProfileDir, { withFileTypes: true });
   } catch {
     return [];
   }
+  const prefix = `openclaw-${commandName}-`;
   return entries
     .filter(
       (entry) =>
-        entry.isFile() && entry.name.startsWith("CPU.") && entry.name.endsWith(".cpuprofile"),
+        entry.isFile() && entry.name.startsWith(prefix) && entry.name.endsWith(".cpuprofile"),
     )
     .flatMap((entry) => {
       const filePath = path.join(absoluteProfileDir, entry.name);
@@ -965,12 +1073,16 @@ const listRunNodeCpuProfiles = (deps: RunNodeDeps, absoluteProfileDir: string) =
     .toSorted((left, right) => left.mtimeMs - right.mtimeMs);
 };
 
-const pruneRunNodeCpuProfiles = (deps: RunNodeDeps, absoluteProfileDir: string) => {
+const pruneRunNodeCpuProfiles = (
+  deps: RunNodeDeps,
+  absoluteProfileDir: string,
+  commandName: string,
+) => {
   const maxFiles = parsePositiveInteger(deps.env[RUN_NODE_CPU_PROF_MAX_FILES_ENV]);
   if (!maxFiles) {
     return;
   }
-  const profiles = listRunNodeCpuProfiles(deps, absoluteProfileDir);
+  const profiles = listRunNodeCpuProfiles(deps, absoluteProfileDir, commandName);
   const deleteCount = Math.max(0, profiles.length - maxFiles + 1);
   for (const profile of profiles.slice(0, deleteCount)) {
     try {
@@ -988,17 +1100,18 @@ const resolveRunNodeCpuProfileArgs = (deps: RunNodeDeps) => {
   }
 
   const absoluteProfileDir = path.resolve(deps.cwd, profileDir);
+  deps.fs.mkdirSync(absoluteProfileDir, { recursive: true });
   deps.env[RUN_NODE_CPU_PROF_DIR_ENV] = absoluteProfileDir;
 
   const commandName = sanitizeCpuProfileNamePart(deps.args[0]);
-  const commandProfileDir = path.join(absoluteProfileDir, `openclaw-${commandName}`);
-  deps.fs.mkdirSync(commandProfileDir, { recursive: true });
-  pruneRunNodeCpuProfiles(deps, commandProfileDir);
-  const relativeProfileDir = path.relative(deps.cwd, commandProfileDir) || commandProfileDir;
-  logRunner(`Writing Node CPU profiles to ${relativeProfileDir}.`, deps);
-  // Respawns and workers inherit these flags. Node's default names include the
-  // actual PID and thread ID; a fixed name lets the last launcher overwrite them.
-  return ["--cpu-prof", `--cpu-prof-dir=${commandProfileDir}`];
+  pruneRunNodeCpuProfiles(deps, absoluteProfileDir, commandName);
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const pid = Number.isInteger(deps.process.pid) && deps.process.pid > 0 ? deps.process.pid : "pid";
+  const profileName = `openclaw-${commandName}-${pid}-${timestamp}.cpuprofile`;
+  const profilePath = path.join(absoluteProfileDir, profileName);
+  const relativeProfilePath = path.relative(deps.cwd, profilePath) || profilePath;
+  logRunner(`Writing Node CPU profile to ${relativeProfilePath}.`, deps);
+  return ["--cpu-prof", `--cpu-prof-dir=${absoluteProfileDir}`, `--cpu-prof-name=${profileName}`];
 };
 
 const resolveRunNodeDiagnosticArgs = (deps: RunNodeDeps) => {
@@ -1014,14 +1127,14 @@ const shouldUseRunNodeChildProcessGroup = (deps: RunNodeDeps) =>
   deps.platform !== "win32" && !deps.process.stdin?.isTTY;
 
 const signalSpawnedProcess = (
-  childProcess: ChildProcess,
+  childProcess: RunNodeChild,
   signal: NodeJS.Signals,
   useProcessGroup: boolean,
   deps: RunNodeDeps,
 ) => {
   if (useProcessGroup && typeof childProcess.pid === "number") {
     try {
-      deps.process.kill(-childProcess.pid, signal);
+      deps.signalProcess(-childProcess.pid, signal);
       return;
     } catch (error) {
       if (hasErrorCode(error, "ESRCH") || hasErrorCode(error, "EPERM")) {
@@ -1037,15 +1150,14 @@ const signalSpawnedProcess = (
 };
 
 const waitForSpawnedProcess = async (
-  childProcess: ChildProcess,
+  childProcess: RunNodeChild,
   deps: RunNodeDeps,
   acceptShutdownGrace = false,
-  initialShutdownGraceMs = RUN_NODE_DEFAULT_SHUTDOWN_GRACE_MS,
 ) => {
   let forwardedSignal: NodeJS.Signals | null = null;
   let forceKillTimer: NodeJS.Timeout | null = null;
   let cleanedForwardedSignalGroup = false;
-  let shutdownGraceMs = initialShutdownGraceMs;
+  let shutdownGraceMs = RUN_NODE_DEFAULT_SHUTDOWN_GRACE_MS;
   const useProcessGroup = shouldUseRunNodeChildProcessGroup(deps);
 
   const onMessage = (message: unknown) => {
@@ -1132,11 +1244,6 @@ const getInterruptedSpawnOutcome = (
 const runNodeChild = async (deps: RunNodeDeps, args: string[], execPath = deps.execPath) => {
   deps.cancellation.signal.throwIfAborted();
   const useProcessGroup = shouldUseRunNodeChildProcessGroup(deps);
-  // The source launcher must leave the Gateway time to drain and close under
-  // the same stop policy as an installed service. Other commands keep 5s.
-  const shutdownGraceMs = isForegroundGatewayRunArgv([deps.execPath, "openclaw.mjs", ...deps.args])
-    ? GATEWAY_SERVICE_STOP_TIMEOUT_MS
-    : RUN_NODE_DEFAULT_SHUTDOWN_GRACE_MS;
   // The parent route grants lifecycle IPC; generic children must not extend
   // the launcher's five-second force-kill boundary with a shaped message.
   const acceptShutdownGrace =
@@ -1144,20 +1251,22 @@ const runNodeChild = async (deps: RunNodeDeps, args: string[], execPath = deps.e
       commandPath: ["qa", "mantis", "run"],
       mode: "command-path",
     }) !== null;
-  const nodeProcess = deps.spawn(execPath, args, {
-    cwd: deps.cwd,
-    detached: useProcessGroup,
-    env: deps.env,
-    stdio: deps.outputTee
-      ? acceptShutdownGrace
-        ? ["inherit", "pipe", "pipe", "ipc"]
-        : ["inherit", "pipe", "pipe"]
-      : acceptShutdownGrace
-        ? ["inherit", "inherit", "inherit", "ipc"]
-        : "inherit",
-  });
+  const nodeProcess = asRunNodeChild(
+    deps.spawn(execPath, args, {
+      cwd: deps.cwd,
+      detached: useProcessGroup,
+      env: deps.env,
+      stdio: deps.outputTee
+        ? acceptShutdownGrace
+          ? ["inherit", "pipe", "pipe", "ipc"]
+          : ["inherit", "pipe", "pipe"]
+        : acceptShutdownGrace
+          ? ["inherit", "inherit", "inherit", "ipc"]
+          : "inherit",
+    }),
+  );
   pipeSpawnedOutput(nodeProcess, deps);
-  const res = await waitForSpawnedProcess(nodeProcess, deps, acceptShutdownGrace, shutdownGraceMs);
+  const res = await waitForSpawnedProcess(nodeProcess, deps, acceptShutdownGrace);
   const interrupted = getInterruptedSpawnOutcome(res, deps.platform);
   if (interrupted !== null) {
     return interrupted;
@@ -1165,17 +1274,15 @@ const runNodeChild = async (deps: RunNodeDeps, args: string[], execPath = deps.e
   return res.exitCode ?? 1;
 };
 
-const runOpenClaw = (deps: RunNodeDeps) => {
-  const bun = resolveTestRuntime(deps.env) === "bun" ? requirePinnedBun(deps.env) : undefined;
-  return runNodeChild(
-    bun ? { ...deps, env: { ...deps.env, ...pinnedBunEnv(bun, deps.env) } } : deps,
+const runOpenClaw = (deps: RunNodeDeps) =>
+  runNodeChild(
+    deps,
     [...resolveRunNodeDiagnosticArgs(deps), "openclaw.mjs", ...deps.args],
-    bun ?? deps.execPath,
+    resolveTestRuntime(deps.env) === "bun" ? "bun" : deps.execPath,
   );
-};
 
 const pipeSpawnedOutput = (
-  childProcess: ChildProcess,
+  childProcess: RunNodeChild,
   deps: RunNodeDeps,
   options: { stdoutTarget?: "stdout" | "stderr" } = {},
 ) => {
@@ -1379,18 +1486,7 @@ export const acquireRunNodeBuildLock = async (
         removeLockDir();
       };
     } catch (error) {
-      const code = error instanceof Error && "code" in error ? error.code : undefined;
-      if (code === "EACCES" || code === "EROFS") {
-        throw Object.assign(
-          new Error(
-            `Cannot prepare source-runner artifacts (${code}). The CLI command has not run. ` +
-              "Source development needs a writable checkout. For an installed release, use its installed `openclaw` command or run `node openclaw.mjs ...` from that built release.",
-            { cause: error },
-          ),
-          { code },
-        );
-      }
-      if (code !== "EEXIST") {
+      if (!hasErrorCode(error, "EEXIST")) {
         throw error;
       }
       if (removeStaleBuildLock(deps, lockDir, staleMs)) {
@@ -1446,14 +1542,8 @@ const withRunNodeRuntimePublication = async <T,>(deps: RunNodeDeps, publish: () 
 };
 
 const syncRuntimeArtifacts = async (deps: RunNodeDeps) => {
-  // Metadata sync prunes plugins outside its selection, and this refresh cannot
-  // recompile them. Keep the private QA plugins a private QA build compiled.
-  const privateQaBuild = deps.privateQaRequiredDistEntries.every(
-    (entry) => statMtime(entry, deps.fs) != null,
-  );
-  const env = privateQaBuild ? { ...deps.env, OPENCLAW_BUILD_PRIVATE_QA: "1" } : deps.env;
   try {
-    await deps.runRuntimePostBuild({ cwd: deps.cwd, env });
+    await deps.runRuntimePostBuild({ cwd: deps.cwd, env: deps.env });
   } catch (error) {
     logRunner(`Failed to write runtime build artifacts: ${getErrorMessage(error)}`, deps);
     return false;
@@ -1619,12 +1709,10 @@ const runQaReportFromSource = (deps: RunNodeDeps, script: QaReportScript) => {
 };
 
 function createRunNodeDeps(params: RunNodeMainParams) {
-  const postbuild: NonNullable<RunNodeMainParams["runRuntimePostBuild"]> =
-    params.runRuntimePostBuild ?? runRuntimePostBuild;
   const cwd = params.cwd ?? process.cwd();
   const distRoot = path.join(cwd, "dist");
   const args = params.args ?? process.argv.slice(2);
-  const execPath = process.execPath;
+  const execPath = params.execPath ?? process.execPath;
   const env = params.env ? { ...params.env } : { ...process.env };
   // Select this checkout's plugins over tracked installs without changing source/dist loading.
   env.OPENCLAW_DEV_SOURCE_ROOT ??= cwd;
@@ -1634,18 +1722,22 @@ function createRunNodeDeps(params: RunNodeMainParams) {
     runNodeProgress: undefined,
   };
   return {
-    spawn,
-    spawnSync,
-    fs,
-    stderr: process.stderr,
-    stdout: process.stdout,
-    process,
+    spawn: params.spawn ?? spawn,
+    spawnSync: params.spawnSync ?? spawnSync,
+    fs: params.fs ?? fs,
+    stderr: params.stderr ?? process.stderr,
+    stdout: params.stdout ?? process.stdout,
+    process: params.process ?? process,
     execPath,
     cwd,
     args,
     env,
-    platform: process.platform,
-    runRuntimePostBuild: postbuild,
+    platform: params.platform ?? process.platform,
+    readCodexApiKey: params.readCodexApiKey,
+    signalProcess:
+      params.signalProcess ??
+      ((pid: number, signal?: NodeJS.Signals | number) => process.kill(pid, signal)),
+    runRuntimePostBuild: params.runRuntimePostBuild ?? runRuntimePostBuild,
     cancellation: new AbortController(),
     distRoot,
     distEntry: path.join(distRoot, "/entry.js"),
@@ -1692,6 +1784,7 @@ export async function runNodeMain(params: RunNodeMainParams = {}): Promise<RunNo
       resolveQaCodexApiKeyEnvPatch({
         args: deps.args,
         env: deps.env,
+        readCodexApiKey: deps.readCodexApiKey,
       }),
     );
   }
@@ -1818,18 +1911,22 @@ export async function runNodeMain(params: RunNodeMainParams = {}): Promise<RunNo
             );
             return await withRunNodeProgress(deps, "Building local CLI artifacts", async () => {
               deps.cancellation.signal.throwIfAborted();
-              const build = deps.spawn(
-                deps.execPath,
-                distArtifactEntryArgs(path.join(deps.cwd, "scripts/build-all.mts"), ["qaRuntime"]),
-                {
-                  cwd: deps.cwd,
-                  detached: shouldUseRunNodeChildProcessGroup(deps),
-                  env: {
-                    ...deps.env,
-                    [RUN_NODE_SKIP_DTS_BUILD_ENV]: deps.env[RUN_NODE_SKIP_DTS_BUILD_ENV] ?? "1",
+              const build = asRunNodeChild(
+                deps.spawn(
+                  deps.execPath,
+                  distArtifactEntryArgs(path.join(deps.cwd, "scripts/build-all.mts"), [
+                    "qaRuntime",
+                  ]),
+                  {
+                    cwd: deps.cwd,
+                    detached: shouldUseRunNodeChildProcessGroup(deps),
+                    env: {
+                      ...deps.env,
+                      [RUN_NODE_SKIP_DTS_BUILD_ENV]: deps.env[RUN_NODE_SKIP_DTS_BUILD_ENV] ?? "1",
+                    },
+                    stdio: ["inherit", "pipe", "pipe"],
                   },
-                  stdio: ["inherit", "pipe", "pipe"],
-                },
+                ),
               );
               pipeSpawnedOutput(build, deps, { stdoutTarget: "stderr" });
               const result = await waitForSpawnedProcess(build, deps);

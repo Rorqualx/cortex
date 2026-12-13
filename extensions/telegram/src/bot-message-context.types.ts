@@ -27,6 +27,8 @@ export type TelegramMediaRef = {
   /** Telegram source identity, stable across file-id changes and local restaging. */
   fileUniqueId?: string;
   stickerMetadata?: StickerMetadata;
+  // Album flushes process one captioned primary message while sibling messages
+  // remain in the prompt cache; keep their ids so context can hydrate each one.
   sourceMessageId?: string;
   unavailable?: { reason: "oversize"; limit: string } | { reason: "download-failed" };
 };

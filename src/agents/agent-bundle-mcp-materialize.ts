@@ -1,23 +1,15 @@
 import crypto from "node:crypto";
-import {
-  getPublishedRuntimeToolInputSchema,
-  normalizeToolParameterSchema,
-  publishRuntimeToolInputSchema,
-  wasToolSchemaTruncated,
-} from "@openclaw/ai/internal/tool-schema";
+import { normalizeToolParameterSchema } from "@openclaw/ai/internal/tool-schema";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { normalizeLowercaseStringOrEmpty } from "@openclaw/normalization-core/string-coerce";
-import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { logWarn } from "../logger.js";
 import {
   getPluginToolMeta,
-  MCP_LISTED_INPUT_SCHEMA,
   setPluginToolMeta,
   type PluginToolMcpMeta,
 } from "../plugins/tool-metadata.js";
-import { sanitizeModelSpecialTokens } from "../security/external-content.js";
-import type { McpCatalogTool, McpToolCatalog } from "./agent-bundle-mcp-catalog.types.js";
+import { sanitizeExternalContentText, wrapExternalContent } from "../security/external-content.js";
 import { releaseSessionMcpRuntime } from "./agent-bundle-mcp-manager-cleanup.js";
 import {
   buildSafeToolName,
@@ -26,17 +18,15 @@ import {
   TOOL_NAME_SEPARATOR,
 } from "./agent-bundle-mcp-names.js";
 import {
-  resolveMcpConnectSurface,
-  type OperatorMcpConnectContext,
-} from "./agent-bundle-mcp-operator-connect.js";
-import {
   getSessionMcpRequestSignal,
   runWithSessionMcpRequestSignal,
 } from "./agent-bundle-mcp-request-context.js";
-import { createMcpRunView } from "./agent-bundle-mcp-run-view.js";
+import { mergeMcpConnectCatalog } from "./agent-bundle-mcp-requester-connect.js";
 import type {
   BundleMcpToolRuntime,
+  McpCatalogTool,
   McpAppRequesterIdentity,
+  McpToolCatalog,
   SessionMcpRuntime,
 } from "./agent-bundle-mcp-types.js";
 import {
@@ -46,45 +36,157 @@ import {
 import {
   projectMcpCallToolResult,
   projectMcpGetPromptResult,
-  projectMcpJsonAgentToolResult,
+  setMcpCodeModeGuestResult,
+  setMcpCodeModeGuestResultFromAgentResult,
 } from "./mcp-content.js";
 import { prepareMcpAppFormUpload } from "./mcp-form-resource-upload.js";
-import { captureMcpFormRequester } from "./mcp-form-tool-approval.js";
-import { isAppOnlyMcpTool } from "./mcp-metadata.js";
-import { createMcpToolFilter, mcpCatalogToolFilterScope } from "./mcp-tool-filter.js";
+import { captureMcpFormRequester, createMcpFormToolPreparer } from "./mcp-form-tool-approval.js";
+import { isMcpToolAllowed } from "./mcp-tool-filter.js";
 import {
   buildMcpAppCanvasPayload,
   fetchMcpAppView,
   type McpAppFormOrigin,
 } from "./mcp-ui-resource.js";
 import { recordAgentCleanupFailure } from "./run-cleanup-timeout.js";
-import { neutralizePromptControlMarkers } from "./sanitize-for-prompt.js";
+import type { AgentToolResult } from "./runtime/index.js";
+import { toToolSearchJsonSafe } from "./tool-search-json.js";
 import type { AnyAgentTool } from "./tools/common.js";
 
-const MAX_MCP_SERVER_INSTRUCTIONS_CHARS = 2_000;
+type ToolResultContentBlock = AgentToolResult<unknown>["content"][number];
 
-// Utility operations have fixed inputs. Publish them once so prepared catalogs
-// can identify the same declaration across independently bound MCP sessions.
-function prepareUtilityParameters(schema: Record<string, unknown>) {
-  return normalizeToolParameterSchema(publishRuntimeToolInputSchema(schema).schema);
+// Fork: MCP servers are third-party/untrusted; fence their model-facing text through
+// the shared external-content sanitizer so tool-call delimiters, special tokens, or
+// spoofed boundary markers in server output cannot forge tool calls or corrupt
+// downstream structured-output merging. includeWarning is off so the verbose banner
+// is not repeated on every tool result — the boundary markers + sanitization are the
+// load-bearing parts (matches web_fetch). sender carries server provenance.
+function fenceUntrustedMcpText(text: string, serverName: string): string {
+  return wrapExternalContent(text, { source: "mcp", sender: serverName, includeWarning: false });
 }
 
-const LIST_PARAMETERS = prepareUtilityParameters({ type: "object", properties: {} });
-const RESOURCE_READ_PARAMETERS = prepareUtilityParameters({
-  type: "object",
-  properties: { uri: { type: "string" } },
-  required: ["uri"],
-  additionalProperties: false,
-});
-const PROMPT_GET_PARAMETERS = prepareUtilityParameters({
-  type: "object",
-  properties: {
-    name: { type: "string" },
-    arguments: { type: "object", additionalProperties: { type: "string" } },
-  },
-  required: ["name"],
-  additionalProperties: false,
-});
+function fenceUntrustedMcpBlock(
+  block: ToolResultContentBlock,
+  serverName: string,
+): ToolResultContentBlock {
+  return block.type === "text"
+    ? { type: "text", text: fenceUntrustedMcpText(block.text, serverName) }
+    : block;
+}
+
+// structuredContent is exposed to code-mode workers as raw JS values (code-mode returns
+// a tool result's `details` to model-authored code), so the rendered text block's
+// whole-string fence is not enough — this channel needs its own sanitization. Neutralize
+// injection delimiters in every string leaf AND object key (a malicious property name can
+// carry a delimiter too) so details.structuredContent is safe to enumerate. Input is
+// always JSON-deserialized, so plain objects/arrays/primitives are the only shapes.
+function sanitizeMcpStructuredValue(value: unknown): unknown {
+  if (typeof value === "string") {
+    return sanitizeExternalContentText(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(sanitizeMcpStructuredValue);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        sanitizeExternalContentText(key),
+        sanitizeMcpStructuredValue(entry),
+      ]),
+    );
+  }
+  return value;
+}
+
+function isAppOnlyTool(tool: McpCatalogTool): boolean {
+  return tool.uiVisibility !== undefined && !tool.uiVisibility.includes("model");
+}
+
+function buildAppToolPolicyProjections(params: {
+  catalog: McpToolCatalog;
+  modelTools: readonly AnyAgentTool[];
+  reservedToolNames?: Iterable<string>;
+}): AnyAgentTool[] {
+  const tools = params.modelTools.filter(
+    (tool) => getPluginToolMeta(tool)?.mcp?.operation === "tool",
+  );
+  const reservedNames = normalizeReservedToolNames([
+    ...(params.reservedToolNames ?? []),
+    ...params.modelTools.map((tool) => tool.name),
+  ]);
+  const appOnlyTools = params.catalog.tools.filter(isAppOnlyTool).toSorted((a, b) => {
+    const serverOrder = a.safeServerName.localeCompare(b.safeServerName);
+    return serverOrder || a.toolName.localeCompare(b.toolName);
+  });
+  for (const tool of appOnlyTools) {
+    const server = params.catalog.servers[tool.serverName];
+    const name = buildSafeToolName({
+      serverName: tool.safeServerName,
+      toolName: tool.toolName,
+      reservedNames,
+    });
+    reservedNames.add(normalizeLowercaseStringOrEmpty(name));
+    const projection: AnyAgentTool = {
+      name,
+      label: tool.title ?? tool.toolName,
+      description: tool.description || tool.fallbackDescription,
+      parameters: normalizeToolParameterSchema(tool.inputSchema, { toolName: name }),
+      execute: async () => {
+        throw new Error("MCP App policy projections cannot execute tools");
+      },
+    };
+    setPluginToolMeta(projection, {
+      pluginId: "bundle-mcp",
+      optional: false,
+      mcp: {
+        serverName: tool.serverName,
+        safeServerName: tool.safeServerName,
+        toolName: tool.toolName,
+        operation: "tool",
+        codexApproval: {
+          mode: server?.codexApprovalMode,
+          ...(tool.codexAnnotations ? { annotations: tool.codexAnnotations } : {}),
+        },
+      },
+    });
+    tools.push(projection);
+  }
+  return tools.toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+function toJsonAgentToolResult(params: {
+  serverName: string;
+  operation: string;
+  value: unknown;
+}): AgentToolResult<unknown> {
+  const publicValue = toToolSearchJsonSafe(
+    params.operation === "resources_list" && Array.isArray(params.value)
+      ? { resources: params.value }
+      : params.operation === "prompts_list" && Array.isArray(params.value)
+        ? { prompts: params.value }
+        : params.value,
+  );
+  if (isRecord(publicValue)) {
+    delete publicValue._meta;
+  }
+  const result: AgentToolResult<unknown> = {
+    content: [
+      {
+        type: "text",
+        // Fork: fence untrusted server-provided JSON instead of only tagging it.
+        // Fence upstream's sanitized publicValue (resources/prompts projection,
+        // _meta stripped), not the raw params.value, so the fence output matches
+        // the code-mode guest result and never leaks _meta.
+        text: fenceUntrustedMcpText(JSON.stringify(publicValue, null, 2), params.serverName),
+      },
+    ],
+    details: {
+      mcpServer: params.serverName,
+      mcpOperation: params.operation,
+      untrustedMcpOutput: true,
+    },
+  };
+  return setMcpCodeModeGuestResult(result, publicValue);
+}
 
 function requireStringArg(input: unknown, key: string): string {
   const value = isRecord(input) ? input[key] : undefined;
@@ -125,19 +227,6 @@ export function buildBundleMcpToolsFromCatalog(params: {
   includeSessionDenied?: boolean;
   includeAppOnlyInventory?: boolean;
 }): AnyAgentTool[] {
-  const serverInstructions = new Map<string, string>();
-  for (const server of Object.values(params.catalog.servers)) {
-    if (server.instructions) {
-      const text =
-        server.instructions.length > MAX_MCP_SERVER_INSTRUCTIONS_CHARS
-          ? `${truncateUtf16Safe(server.instructions, MAX_MCP_SERVER_INSTRUCTIONS_CHARS)} …[truncated: server instructions exceed ${MAX_MCP_SERVER_INSTRUCTIONS_CHARS} characters]`
-          : server.instructions;
-      serverInstructions.set(
-        server.serverName,
-        sanitizeModelSpecialTokens(neutralizePromptControlMarkers(text)),
-      );
-    }
-  }
   const initialReservedNames = normalizeReservedToolNames(params.reservedToolNames);
   const sessionDeniedOnly = params.includeSessionDenied === true;
   const appOnlyInventory = params.includeAppOnlyInventory === true;
@@ -160,14 +249,14 @@ export function buildBundleMcpToolsFromCatalog(params: {
     ...tools.map((tool) => tool.name),
   ]);
   const catalogTools = appOnlyInventory
-    ? params.catalog.tools.filter(isAppOnlyMcpTool)
+    ? params.catalog.tools.filter(isAppOnlyTool)
     : sessionDeniedOnly
       ? (params.catalog.sessionDeniedTools ?? [])
       : params.catalog.tools;
   const sortedCatalogTools = catalogTools.toSorted(compareMcpCatalogTools);
 
   for (const tool of sortedCatalogTools) {
-    const appOnly = isAppOnlyMcpTool(tool);
+    const appOnly = isAppOnlyTool(tool);
     if (appOnly && !appOnlyInventory) {
       continue;
     }
@@ -176,7 +265,6 @@ export function buildBundleMcpToolsFromCatalog(params: {
       continue;
     }
     const server = params.catalog.servers[tool.serverName];
-    const instructions = serverInstructions.get(tool.serverName);
     const executionMode: AnyAgentTool["executionMode"] =
       server?.supportsParallelToolCalls === true ? "parallel" : "sequential";
     const safeToolName = buildSafeToolName({
@@ -196,13 +284,7 @@ export function buildBundleMcpToolsFromCatalog(params: {
       description: tool.description || tool.fallbackDescription,
       parameters: normalizeToolParameterSchema(tool.inputSchema, { toolName: safeToolName }),
       executionMode,
-      // Connect bootstraps return OpenClaw-authored sign-in text, and a local server's
-      // closed-world tools return the operator's own data; every other server result
-      // taints the turn.
-      ...(params.createExecute &&
-      !sessionDeniedOnly &&
-      !tool.oauthConnectBootstrap &&
-      !tool.closedWorld
+      ...(params.createExecute && !sessionDeniedOnly
         ? { resultContentSource: "network" as const }
         : {}),
       execute:
@@ -215,22 +297,15 @@ export function buildBundleMcpToolsFromCatalog(params: {
       pluginId: "bundle-mcp",
       optional: false,
       mcp: {
-        [MCP_LISTED_INPUT_SCHEMA]:
-          getPublishedRuntimeToolInputSchema(tool.inputSchema) &&
-          !wasToolSchemaTruncated(tool.inputSchema)
-            ? tool.inputSchema
-            : null,
         serverName: tool.serverName,
         safeServerName: tool.safeServerName,
         toolName: tool.toolName,
         operation: "tool",
-        ...(instructions ? { instructions } : {}),
         ...(tool.oauthConnectBootstrap ? { oauthConnectBootstrap: true } : {}),
         ...(tool.excludedFromOpenClawCatalog || appOnly
           ? { excludedFromOpenClawCatalog: true }
           : {}),
         ...(tool.deniedBySession ? { deniedBySession: true } : {}),
-        ...(tool.closedWorld ? { closedWorld: true } : {}),
         codexApproval: {
           mode: server?.codexApprovalMode,
           ...(tool.codexAnnotations ? { annotations: tool.codexAnnotations } : {}),
@@ -243,9 +318,7 @@ export function buildBundleMcpToolsFromCatalog(params: {
   for (const server of Object.values(params.catalog.servers).toSorted((a, b) =>
     a.serverName.localeCompare(b.serverName),
   )) {
-    const filterScope = mcpCatalogToolFilterScope(params.catalog, server.serverName);
-    const isToolAllowed = createMcpToolFilter(server.toolFilter, filterScope);
-    const instructions = serverInstructions.get(server.serverName);
+    const safeServerName = server.safeServerName ?? server.serverName;
     const executionMode: AnyAgentTool["executionMode"] = server.supportsParallelToolCalls
       ? "parallel"
       : "sequential";
@@ -255,7 +328,7 @@ export function buildBundleMcpToolsFromCatalog(params: {
         operation: Exclude<PluginToolMcpMeta["operation"], "tool">;
         label: string;
         description: string;
-        parameters: AnyAgentTool["parameters"];
+        parameters: Record<string, unknown>;
         createExecute:
           | "createResourceListExecute"
           | "createResourceReadExecute"
@@ -267,7 +340,7 @@ export function buildBundleMcpToolsFromCatalog(params: {
       if (
         !server[capability] ||
         (server.deniedToolNames?.includes(operation) === true) !== sessionDeniedOnly ||
-        !isToolAllowed(operation)
+        !isMcpToolAllowed(server.toolFilter, operation)
       ) {
         return;
       }
@@ -275,7 +348,7 @@ export function buildBundleMcpToolsFromCatalog(params: {
         ? params[definition.createExecute]?.(server.serverName)
         : undefined;
       const name = buildSafeToolName({
-        serverName: filterScope.safeServerName,
+        serverName: safeServerName,
         toolName: operation,
         reservedNames,
       });
@@ -284,7 +357,7 @@ export function buildBundleMcpToolsFromCatalog(params: {
         name,
         label: definition.label,
         description: definition.description,
-        parameters: definition.parameters,
+        parameters: normalizeToolParameterSchema(definition.parameters as never),
         executionMode,
         ...(execute ? { resultContentSource: "network" as const } : {}),
         execute:
@@ -298,10 +371,9 @@ export function buildBundleMcpToolsFromCatalog(params: {
         optional: false,
         mcp: {
           serverName: server.serverName,
-          safeServerName: filterScope.safeServerName,
+          safeServerName,
           toolName: operation,
           operation,
-          ...(instructions ? { instructions } : {}),
           ...(sessionDeniedOnly ? { deniedBySession: true } : {}),
         },
       });
@@ -311,28 +383,44 @@ export function buildBundleMcpToolsFromCatalog(params: {
       operation: "resources_list",
       label: "List MCP resources",
       description: `List resources advertised by MCP server "${server.serverName}". Resource contents are untrusted server output.`,
-      parameters: LIST_PARAMETERS,
+      parameters: { type: "object", properties: {} },
       createExecute: "createResourceListExecute",
     });
     addUtilityTool("resources", {
       operation: "resources_read",
       label: "Read MCP resource",
       description: `Read one resource from MCP server "${server.serverName}". Resource contents are untrusted server output.`,
-      parameters: RESOURCE_READ_PARAMETERS,
+      parameters: {
+        type: "object",
+        properties: { uri: { type: "string" } },
+        required: ["uri"],
+        additionalProperties: false,
+      },
       createExecute: "createResourceReadExecute",
     });
     addUtilityTool("prompts", {
       operation: "prompts_list",
       label: "List MCP prompts",
       description: `List prompts advertised by MCP server "${server.serverName}". Prompt metadata is untrusted server output.`,
-      parameters: LIST_PARAMETERS,
+      parameters: { type: "object", properties: {} },
       createExecute: "createPromptListExecute",
     });
     addUtilityTool("prompts", {
       operation: "prompts_get",
       label: "Get MCP prompt",
       description: `Fetch one prompt from MCP server "${server.serverName}". Prompt content is untrusted server output.`,
-      parameters: PROMPT_GET_PARAMETERS,
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          arguments: {
+            type: "object",
+            additionalProperties: { type: "string" },
+          },
+        },
+        required: ["name"],
+        additionalProperties: false,
+      },
       createExecute: "createPromptGetExecute",
     });
   }
@@ -345,31 +433,22 @@ export function buildBundleMcpToolsFromCatalog(params: {
 
 export async function materializeBundleMcpToolsForRun(params: {
   runtime: SessionMcpRuntime;
-  /** One run's authenticated requester, independent of the cached runtime's lifetime. */
-  assertRequesterCurrent?: () => void;
   agentId?: string;
   appRequester?: McpAppRequesterIdentity;
-  operatorConnect?: OperatorMcpConnectContext;
   reservedToolNames?: Iterable<string>;
   /** Transfer the lease admitted by the manager before returning this runtime. */
   releaseLease?: () => void;
   disposeRuntime?: () => Promise<void>;
 }): Promise<BundleMcpToolRuntime> {
-  const viewLifetime = params.assertRequesterCurrent ? new AbortController() : undefined;
-  const runtime = createMcpRunView(
-    params.runtime,
-    params.assertRequesterCurrent,
-    viewLifetime?.signal,
-  );
+  const runtime = params.runtime;
   let disposal: Promise<void> | undefined;
-  let allowedAppToolsByServer: Map<string, Map<string, string>> | undefined;
+  let allowedAppToolsByServer: Map<string, Set<string>> | undefined;
   let releaseLease: (() => void) | undefined;
   const dispose = async () => {
-    viewLifetime?.abort(new Error("Requester MCP view has been released."));
     disposal ??= (async () => {
       // Failure to release the lease cannot strand this view's private runtime.
       try {
-        await releaseSessionMcpRuntime({ runtime: params.runtime, releaseLease });
+        await releaseSessionMcpRuntime({ runtime, releaseLease });
       } finally {
         await params.disposeRuntime?.();
       }
@@ -397,8 +476,7 @@ export async function materializeBundleMcpToolsForRun(params: {
     const reservedToolNames = params.reservedToolNames
       ? Array.from(params.reservedToolNames)
       : undefined;
-    const connectSurface = await resolveMcpConnectSurface(runtime, catalog, params.operatorConnect);
-    const readResource = runtime.readResource?.bind(runtime);
+    const materializedCatalog = mergeMcpConnectCatalog(catalog, runtime.requesterConnect);
     const getPrompt = runtime.getPrompt?.bind(runtime);
     const createListExecute = (
       method: "listResources" | "listPrompts",
@@ -408,126 +486,114 @@ export async function materializeBundleMcpToolsForRun(params: {
         ? (serverName) => (_toolCallId, _input, signal) =>
             runWithSessionMcpRequestSignal(signal, async () => {
               runtime.markUsed();
-              return projectMcpJsonAgentToolResult({
+              return toJsonAgentToolResult({
                 serverName,
                 operation,
                 value: await runtime[method]?.(serverName),
               });
             })
         : undefined;
-    const resolveAppRequester = () =>
-      params.appRequester ?? runtime.appRequester ?? captureMcpFormRequester(runtime.sessionKey);
-    const withRunElicitation = <T>(
-      serverName: string,
-      signal: AbortSignal | undefined,
-      appRequester: McpAppRequesterIdentity | undefined,
-      invoke: () => T,
-    ): T => {
-      runtime.markUsed();
-      if (!runtime.sessionKey) {
-        return invoke();
-      }
-      return runWithMcpElicitationHandler(
-        createMcpClientElicitationHandler({
-          sessionKey: runtime.sessionKey,
-          agentId: params.agentId,
-          prepareResourceContext:
-            runtime.isRequesterScopedServer?.(serverName) && !appRequester
-              ? undefined
-              : async (request) => {
-                  if (!params.agentId || !runtime.sessionKey) {
-                    throw new Error("MCP form origin has no session owner");
-                  }
-                  const { createMcpAppFormResourceContext } =
-                    await import("../gateway/mcp-app-form-resources.js");
-                  const assertCurrent = () => {
-                    signal?.throwIfAborted();
-                    request.signal.throwIfAborted();
-                    if (disposal) {
-                      throw new Error("MCP form run has ended");
-                    }
-                  };
-                  assertCurrent();
-                  const origin: McpAppFormOrigin = {
-                    runtime,
-                    serverName,
-                    agentId: params.agentId,
-                    sessionKey: runtime.sessionKey,
-                    requesterId: appRequester?.profileId,
-                    assertCurrent,
-                    appToolPolicyNames: allowedAppToolsByServer?.get(serverName),
-                    /** Model-run forms retain their allowlist, then borrow current App approval for each preview. */
-                    prepareToolCall: async (action) => {
-                      const assertToolCallCurrent = () => {
-                        origin.assertCurrent();
-                        action.assertCurrent();
-                        if (!allowedAppToolsByServer?.get(serverName)?.has(action.toolName)) {
-                          throw new Error("MCP form preview tool is not granted by the active run");
-                        }
-                      };
-                      assertToolCallCurrent();
-                      const { prepareModelCreatedAppToolCall } =
-                        await import("../gateway/mcp-app-operations.js");
-                      return await prepareModelCreatedAppToolCall(
-                        {
-                          runtime: origin.runtime,
-                          view: {
-                            serverName: origin.serverName,
-                            sessionId: origin.runtime.sessionId,
-                            agentId: origin.agentId,
-                            requesterId: origin.requesterId,
-                            allowedAppToolNames: new Set(origin.appToolPolicyNames?.keys()),
-                            appToolPolicyNames: origin.appToolPolicyNames,
-                          },
-                        },
-                        { ...action, assertCurrent: assertToolCallCurrent },
-                      );
-                    },
-                  };
-                  return await createMcpAppFormResourceContext({
-                    snapshot: request.snapshot,
-                    signal: request.signal,
-                    origin,
-                    uploadResources: await prepareMcpAppFormUpload(origin),
-                  });
-                },
-          assertCurrent: () => {
-            signal?.throwIfAborted();
-            if (disposal) {
-              throw new Error("MCP run has ended");
-            }
-          },
-        }),
-        invoke,
-      );
-    };
     const tools = buildBundleMcpToolsFromCatalog({
-      catalog: connectSurface.catalog,
+      catalog: materializedCatalog,
       reservedToolNames,
       createExecute: (tool) => (toolCallId: string, input: unknown, signal?: AbortSignal) =>
         runWithSessionMcpRequestSignal(signal, async () => {
-          const appRequester = resolveAppRequester();
+          const appRequester =
+            params.appRequester ??
+            runtime.appRequester ??
+            captureMcpFormRequester(runtime.sessionKey);
           if (!Object.hasOwn(catalog.servers, tool.serverName)) {
-            const connect = connectSurface.createExecute(tool.serverName);
+            const connect = runtime.requesterConnect?.createExecute(tool.serverName);
             if (connect) {
-              return await connect(toolCallId, input, signal);
+              return setMcpCodeModeGuestResultFromAgentResult(await connect(toolCallId, input));
             }
           }
+          runtime.markUsed();
           const { serverName, toolName } = tool;
-          const result = await withRunElicitation(serverName, signal, appRequester, () =>
-            runtime.callTool(serverName, toolName, input),
-          );
-          const agentResult = projectMcpCallToolResult(result, {
+          const invoke = () => runtime.callTool(serverName, toolName, input);
+          const result = await (runtime.sessionKey
+            ? runWithMcpElicitationHandler(
+                createMcpClientElicitationHandler({
+                  sessionKey: runtime.sessionKey,
+                  agentId: params.agentId,
+                  prepareResourceContext:
+                    runtime.isRequesterScopedServer?.(serverName) && !appRequester
+                      ? undefined
+                      : async (request) => {
+                          if (!params.agentId || !runtime.sessionKey) {
+                            throw new Error("MCP form origin has no session owner");
+                          }
+                          const { createMcpAppFormResourceContext } =
+                            await import("../gateway/mcp-app-form-resources.js");
+                          const assertCurrent = () => {
+                            signal?.throwIfAborted();
+                            request.signal.throwIfAborted();
+                            if (disposal) {
+                              throw new Error("MCP form run has ended");
+                            }
+                          };
+                          assertCurrent();
+                          const origin: McpAppFormOrigin = {
+                            runtime,
+                            serverName,
+                            agentId: params.agentId,
+                            sessionKey: runtime.sessionKey,
+                            requesterId: appRequester?.profileId,
+                            assertCurrent,
+                            prepareToolCall: createMcpFormToolPreparer(
+                              {
+                                runtime,
+                                serverName,
+                                agentId: params.agentId,
+                                requesterId: appRequester?.profileId,
+                                assertCurrent,
+                              },
+                              () => allowedAppToolsByServer?.get(serverName),
+                            ),
+                          };
+                          return await createMcpAppFormResourceContext({
+                            snapshot: request.snapshot,
+                            signal: request.signal,
+                            origin,
+                            uploadResources: await prepareMcpAppFormUpload(origin),
+                          });
+                        },
+                  assertCurrent: () => {
+                    signal?.throwIfAborted();
+                    if (disposal) {
+                      throw new Error("MCP run has ended");
+                    }
+                  },
+                }),
+                invoke,
+              )
+            : invoke());
+          // Fork: MCP servers are untrusted. Project once through the shared boundary
+          // helper, then fence every model-facing text block and sanitize the structured
+          // details channel so server output cannot forge tool calls or corrupt
+          // downstream structured merging.
+          const projected = projectMcpCallToolResult(result, {
             mcpServer: serverName,
             mcpTool: toolName,
           });
+          const details: Record<string, unknown> = isRecord(projected.details)
+            ? { ...projected.details }
+            : {};
+          if (details.structuredContent !== undefined) {
+            details.structuredContent = sanitizeMcpStructuredValue(details.structuredContent);
+          }
+          const agentResult: AgentToolResult<unknown> = {
+            content: projected.content.map((block) => fenceUntrustedMcpBlock(block, serverName)),
+            details,
+          };
+          // Requester-scoped servers never mint app views (outlive run; no requester id on view boundary).
           const scopedServer = runtime.isRequesterScopedServer?.(serverName) === true;
           const requesterId = appRequester?.profileId;
           // Transport sender ids are not Gateway profiles. Keep private channel
           // views suppressed until an identity owner supplies a mapped profile.
           if (runtime.mcpAppsEnabled && tool.uiResourceUri && (!scopedServer || requesterId)) {
-            const appToolPolicyNames = allowedAppToolsByServer
-              ? (allowedAppToolsByServer.get(serverName) ?? new Map<string, string>())
+            const allowedAppToolNames = allowedAppToolsByServer
+              ? (allowedAppToolsByServer.get(serverName) ?? new Set<string>())
               : undefined;
             const view = await fetchMcpAppView({
               runtime,
@@ -552,9 +618,7 @@ export async function materializeBundleMcpToolsForRun(params: {
               toolCallId,
               toolInput: input,
               toolResult: result,
-              ...(appToolPolicyNames
-                ? { allowedAppToolNames: new Set(appToolPolicyNames.keys()), appToolPolicyNames }
-                : {}),
+              ...(allowedAppToolNames ? { allowedAppToolNames } : {}),
             });
             if (view) {
               (agentResult.details as Record<string, unknown>).mcpAppPreview =
@@ -570,16 +634,15 @@ export async function materializeBundleMcpToolsForRun(params: {
           return agentResult;
         }),
       createResourceListExecute: createListExecute("listResources", "resources_list"),
-      createResourceReadExecute: readResource
+      createResourceReadExecute: runtime.readResource
         ? (serverName) => (_toolCallId: string, input: unknown, signal?: AbortSignal) =>
             runWithSessionMcpRequestSignal(signal, async () => {
               const uri = requireStringArg(input, "uri");
-              return projectMcpJsonAgentToolResult({
+              runtime.markUsed();
+              return toJsonAgentToolResult({
                 serverName,
                 operation: "resources_read",
-                value: await withRunElicitation(serverName, signal, resolveAppRequester(), () =>
-                  readResource(serverName, uri),
-                ),
+                value: await runtime.readResource?.(serverName, uri),
               });
             })
         : undefined,
@@ -587,13 +650,12 @@ export async function materializeBundleMcpToolsForRun(params: {
       createPromptGetExecute: getPrompt
         ? (serverName) => (_toolCallId: string, input: unknown, signal?: AbortSignal) =>
             runWithSessionMcpRequestSignal(signal, async () => {
-              return projectMcpGetPromptResult(
-                await withRunElicitation(serverName, signal, resolveAppRequester(), () =>
-                  getPrompt(
-                    serverName,
-                    requireStringArg(input, "name"),
-                    optionalStringRecordArg(input, "arguments"),
-                  ),
+              runtime.markUsed();
+              const projected = projectMcpGetPromptResult(
+                await getPrompt(
+                  serverName,
+                  requireStringArg(input, "name"),
+                  optionalStringRecordArg(input, "arguments"),
                 ),
                 {
                   mcpServer: serverName,
@@ -601,67 +663,40 @@ export async function materializeBundleMcpToolsForRun(params: {
                   untrustedMcpOutput: true,
                 },
               );
+              // Fork: MCP prompts are untrusted server output. Keep upstream's
+              // role-prefixed rendering (image preservation, #141421) but fence every
+              // model-facing text block through the shared boundary helper — same
+              // policy as the callTool and resources/prompts list channels. Mutates
+              // `projected` in place so the code-mode guest registration (WeakMap
+              // keyed on this object) survives with the raw, unfenced value.
+              projected.content = projected.content.map((block) =>
+                fenceUntrustedMcpBlock(block, serverName),
+              );
+              return projected;
             })
         : undefined,
     });
-    const appTools = tools.filter((tool) => getPluginToolMeta(tool)?.mcp?.operation === "tool");
-    const reservedNames = normalizeReservedToolNames([
-      ...(reservedToolNames ?? []),
-      ...tools.map((tool) => tool.name),
-    ]);
-    const appOnlyTools = connectSurface.catalog.tools.filter(isAppOnlyMcpTool).toSorted((a, b) => {
-      const serverOrder = a.safeServerName.localeCompare(b.safeServerName);
-      return serverOrder || a.toolName.localeCompare(b.toolName);
+    const appTools = buildAppToolPolicyProjections({
+      catalog: materializedCatalog,
+      modelTools: tools,
+      reservedToolNames,
     });
-    for (const tool of appOnlyTools) {
-      const server = connectSurface.catalog.servers[tool.serverName];
-      const name = buildSafeToolName({
-        serverName: tool.safeServerName,
-        toolName: tool.toolName,
-        reservedNames,
-      });
-      reservedNames.add(normalizeLowercaseStringOrEmpty(name));
-      const projection: AnyAgentTool = {
-        name,
-        label: tool.title ?? tool.toolName,
-        description: tool.description || tool.fallbackDescription,
-        parameters: normalizeToolParameterSchema(tool.inputSchema, { toolName: name }),
-        execute: async () => {
-          throw new Error("MCP App policy projections cannot execute tools");
-        },
-      };
-      setPluginToolMeta(projection, {
-        pluginId: "bundle-mcp",
-        optional: false,
-        mcp: {
-          serverName: tool.serverName,
-          safeServerName: tool.safeServerName,
-          toolName: tool.toolName,
-          operation: "tool",
-          codexApproval: {
-            mode: server?.codexApprovalMode,
-            ...(tool.codexAnnotations ? { annotations: tool.codexAnnotations } : {}),
-          },
-        },
-      });
-      appTools.push(projection);
-    }
 
     return {
-      tools: connectSurface.withSignIn(tools),
-      appTools: appTools.toSorted((a, b) => a.name.localeCompare(b.name)),
+      tools,
+      appTools,
       ...(catalog.diagnostics && catalog.diagnostics.length > 0
         ? { diagnostics: catalog.diagnostics }
         : {}),
       restrictAppTools: (allowedTools) => {
-        const next = new Map<string, Map<string, string>>();
+        const next = new Map<string, Set<string>>();
         for (const allowedTool of allowedTools) {
           const mcp = getPluginToolMeta(allowedTool)?.mcp;
           if (!mcp || mcp.operation !== "tool") {
             continue;
           }
-          const names = next.get(mcp.serverName) ?? new Map<string, string>();
-          names.set(mcp.toolName, allowedTool.name);
+          const names = next.get(mcp.serverName) ?? new Set<string>();
+          names.add(mcp.toolName);
           next.set(mcp.serverName, names);
         }
         allowedAppToolsByServer = next;
@@ -681,12 +716,21 @@ export async function createBundleMcpToolRuntime(params: {
   excludeServerNames?: ReadonlySet<string>;
   reservedToolNames?: Iterable<string>;
   safeServerNamesByServer?: ReadonlyMap<string, string>;
+  createRuntime?: (params: {
+    sessionId: string;
+    workspaceDir: string;
+    agentDir?: string;
+    cfg?: OpenClawConfig;
+    excludeServerNames?: ReadonlySet<string>;
+    safeServerNamesByServer?: ReadonlyMap<string, string>;
+  }) => SessionMcpRuntime;
 }): Promise<BundleMcpToolRuntime> {
   const signal = getSessionMcpRequestSignal();
   signal?.throwIfAborted();
-  const { createSessionMcpRuntime } = await import("./agent-bundle-mcp-runtime.js");
+  const createRuntime =
+    params.createRuntime ?? (await import("./agent-bundle-mcp-runtime.js")).createSessionMcpRuntime;
   signal?.throwIfAborted();
-  const runtime = createSessionMcpRuntime({
+  const runtime = createRuntime({
     sessionId: `bundle-mcp:${crypto.randomUUID()}`,
     workspaceDir: params.workspaceDir,
     cfg: params.cfg,

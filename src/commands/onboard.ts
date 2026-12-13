@@ -32,6 +32,7 @@ import { GENERIC_PROVIDER_AUTH_CHOICES } from "./auth-choice-options.static.js";
 import { resolveOnboardingSetupTarget } from "./onboard-agent-target.js";
 import { DEFAULT_WORKSPACE, handleReset } from "./onboard-helpers.js";
 import { hasInteractiveOnboardingTty } from "./onboard-interactive-runner.js";
+import { refreshDiscoveredModelsAfterOnboard } from "./onboard-model-refresh.js";
 import { inferAuthChoiceFromFlags } from "./onboard-non-interactive/local/auth-choice-inference.js";
 import { applyNonInteractiveGatewayConfig } from "./onboard-non-interactive/local/gateway-config.js";
 import {
@@ -698,4 +699,6 @@ export async function setupWizardCommand(
     await runSetup(normalizedOpts, runtime);
   };
   await withSetupMigrationTargetLock(resolveStateDir(), runSetupAfterOptionalReset);
+  // Once a provider is configured, auto-discover its live models (best-effort).
+  await refreshDiscoveredModelsAfterOnboard(runtime);
 }

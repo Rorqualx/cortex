@@ -24,7 +24,7 @@ export interface Skill {
   discoveryRoot?: { path: string; worktree: boolean };
   /** Assigned by Gateway discovery, never accepted from the workspace provider. */
   fileHost?: "gateway" | "workspace";
-  /** @deprecated Ignored; retained for API compatibility until the next Plugin SDK major. */
+  /** Deterministic marker for the SKILL.md content rendered as <version>. */
   promptVersion?: string;
   sourceInfo: SourceInfo;
   disableModelInvocation: boolean;

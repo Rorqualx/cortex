@@ -274,6 +274,7 @@ export async function prepareToolExecutionEnd(
     ctx.params.toolUsageRecorder.record(toolUsageId);
   }
   ctx.state.lastToolError = terminal.lastToolError;
+  ctx.state.lastToolRecovery = terminal.lastToolRecovery;
   const terminalErrorStatus = terminal.executionStarted ? "failed" : "blocked";
   const toolErrorSummary = ctx.state.lastToolError
     ? summarizeToolValidationError(ctx.state.lastToolError)

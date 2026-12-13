@@ -1,4 +1,6 @@
+import { normalizeLowercaseStringOrEmpty } from "@openclaw/normalization-core/string-coerce";
 import type { z } from "zod";
+import type { DoomLoopGuardConfig } from "../agents/doom-loop-guard.js";
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
 import type { AgentElevatedAllowFromConfig } from "./types.base.js";
 import type { ConfiguredProviderRequest } from "./types.provider-request.js";
@@ -49,6 +51,13 @@ export type MediaToolsConfig = {
   models?: MediaUnderstandingModelConfig[];
   /** Max concurrent media understanding runs. */
   concurrency?: number;
+  asyncCompletion?: {
+    /**
+     * Deprecated compatibility flag. Async media generation completions stay
+     * requester-session mediated so source delivery policy remains agent-owned.
+     */
+    directSend?: boolean;
+  };
   image?: MediaUnderstandingCapabilityConfig;
   audio?: MediaUnderstandingCapabilityConfig;
   video?: MediaUnderstandingCapabilityConfig;
@@ -56,7 +65,40 @@ export type MediaToolsConfig = {
 
 export type ToolProfileId = NonNullable<SchemaToolsConfig["profile"]>;
 
-export type ToolLoopDetectionConfig = NonNullable<SchemaToolsConfig["loopDetection"]>;
+export type ToolLoopDetectionDetectorConfig = {
+  /** Enable warning/blocking for repeated identical calls to the same tool/params. */
+  genericRepeat?: boolean;
+  /** Enable warning/blocking for known no-progress polling loops. */
+  knownPollNoProgress?: boolean;
+  /** Enable warning/blocking for no-progress ping-pong alternating patterns. */
+  pingPong?: boolean;
+};
+
+export type ToolLoopPostCompactionGuardConfig = {
+  /** How many attempts post-compaction the guard remains armed (default: 3). */
+  windowSize?: number;
+};
+
+export type ToolLoopDetectionConfig = {
+  /** Enable tool-loop protection (default: false). */
+  enabled?: boolean;
+  /** Maximum tool call history entries retained for loop detection (default: 30). */
+  historySize?: number;
+  /** Warning threshold before a warning-only loop classification (default: 10). */
+  warningThreshold?: number;
+  /** Block repeated calls to the same unavailable tool after this many misses (default: 10). */
+  unknownToolThreshold?: number;
+  /** Critical threshold for blocking repetitive loops (default: 20). */
+  criticalThreshold?: number;
+  /** Global no-progress breaker threshold (default: 30). */
+  globalCircuitBreakerThreshold?: number;
+  /** Detector toggles. */
+  detectors?: ToolLoopDetectionDetectorConfig;
+  /** Post-compaction loop guard: aborts when the agent repeats the same (tool, args, result) immediately after auto-compaction-retry. */
+  postCompactionGuard?: ToolLoopPostCompactionGuardConfig;
+  /** Doom loop guard: aborts when consecutive LLM/tool/network failures reach threshold. */
+  doomLoopGuard?: DoomLoopGuardConfig;
+};
 
 export type ToolSearchConfig = NonNullable<SchemaToolsConfig["toolSearch"]>;
 export type ToolSearchSelector = NonNullable<Exclude<ToolSearchConfig, boolean>["include"]>[number];
@@ -81,7 +123,10 @@ export function parseToolsBySenderTypedKey(
   rawKey: string,
 ): { type: ToolsBySenderKeyType; value: string } | undefined {
   const trimmed = rawKey.trim();
-  const lowered = trimmed.toLowerCase();
+  if (!trimmed) {
+    return undefined;
+  }
+  const lowered = normalizeLowercaseStringOrEmpty(trimmed);
   for (const type of TOOLS_BY_SENDER_KEY_TYPES) {
     const prefix = `${type}:`;
     if (!lowered.startsWith(prefix)) {
@@ -121,7 +166,7 @@ export type GitHubToolIdentityConfig = NonNullable<SchemaToolsConfig["github"]>;
 
 export type AgentToolsConfig = Omit<
   NonNullable<z.input<typeof AgentEntrySchema>["tools"]>,
-  "toolsBySender" | "exec" | "elevated"
+  "toolsBySender" | "exec" | "elevated" | "loopDetection"
 > & {
   toolsBySender?: GroupToolPolicyBySenderConfig;
   exec?: ExecToolConfig;
@@ -129,11 +174,29 @@ export type AgentToolsConfig = Omit<
     enabled?: boolean;
     allowFrom?: AgentElevatedAllowFromConfig;
   };
+  /** Runtime loop detection for repetitive/stuck tool-call patterns. */
+  loopDetection?: ToolLoopDetectionConfig;
+};
+
+/**
+ * Bash-command discipline rules (all on by default). Each `false` disables one
+ * rule; `enabled: false` disables the whole guard. See bash-command-discipline.ts.
+ */
+export type BashDisciplineConfig = {
+  enabled?: boolean;
+  /** Block recursive/codebase grep|rg (redirect to ast-grep). */
+  astGrep?: boolean;
+  /** Block foreground dev/serve/watch/follow/large-sleep (require background). */
+  background?: boolean;
+  /** Block bare cat/sed/head/tail file reads (redirect to the read tool). */
+  preferRead?: boolean;
+  /** Block force-push, reset --hard, clean -fd. */
+  git?: boolean;
 };
 
 export type ToolsConfig = Omit<
   SchemaToolsConfig,
-  "toolsBySender" | "media" | "web" | "exec" | "elevated" | "links"
+  "toolsBySender" | "media" | "web" | "exec" | "elevated" | "links" | "loopDetection"
 > & {
   toolsBySender?: GroupToolPolicyBySenderConfig;
   media?: MediaToolsConfig;
@@ -141,6 +204,10 @@ export type ToolsConfig = Omit<
   elevated?: AgentToolsConfig["elevated"];
   links?: LinkToolsConfig;
   web?: NonNullable<ParsedToolsConfig["web"]>;
+  /** Bash-command discipline guard (ast-grep/background/read/git rules). On by default. */
+  bashDiscipline?: BashDisciplineConfig;
+  /** Runtime loop detection for repetitive/stuck tool-call patterns. */
+  loopDetection?: ToolLoopDetectionConfig;
 };
 
 export type MessageToolsConfig = NonNullable<SchemaToolsConfig["message"]>;

@@ -3,25 +3,26 @@ import "./attempt-spawn-workspace.tools-mock.test-support.js";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { cleanupSessionResources } from "@openclaw/ai/internal/runtime";
-import { findNormalizedProviderValue } from "@openclaw/model-catalog-core/provider-id";
 import { normalizeLowercaseStringOrEmpty } from "@openclaw/normalization-core/string-coerce";
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 import type {
-  ContextEngine,
+  AssembleResult,
+  BootstrapResult,
+  CompactResult,
   ContextEngineInfo,
   ContextEngineMaintenanceResult,
+  ContextEngineSessionTarget,
+  IngestBatchResult,
+  IngestResult,
 } from "../../../context-engine/types.js";
+import { formatErrorMessage } from "../../../infra/errors.js";
 import { bindStreamLlmRuntime } from "../../../llm/model-runtime-binding.js";
+import type { Model } from "../../../llm/types.js";
 // Shared harness and mocks for embedded attempt spawn-workspace tests.
-// Preserve snapshot-reader and lifecycle registration before the attempt graph loads.
-import "../../../plugins/current-plugin-metadata.test-support.js";
+import { makeEmptyPluginMetadataOwners } from "../../../plugins/current-plugin-metadata.test-support.js";
 import type { getGlobalHookRunner } from "../../../plugins/hook-runner-global.js";
-import { createEmptyPluginMetadataSnapshot } from "../../../plugins/plugin-metadata-empty.test-support.js";
 import type { PluginMetadataSnapshot } from "../../../plugins/plugin-metadata-snapshot.js";
-import { withSessionTurn } from "../../../sessions/session-controller.admission.js";
 import { createLazyPromise } from "../../../shared/lazy-runtime.js";
-import { withEnvAsync } from "../../../test-utils/env.js";
 import { prepareSystemAgentRunAdmission } from "../../admitted-run-context.js";
 import type { EmbeddedContextFile } from "../../embedded-agent-helpers/context-file.js";
 import type { Agent, AgentMessage, StreamFn } from "../../runtime/index.js";
@@ -30,15 +31,12 @@ import {
   agentSessionQueuePromptContext,
   agentSessionSetPromptPreparation,
 } from "../../sessions/agent-session-prompting.js";
-import type { AgentSession } from "../../sessions/index.js";
+import type { AgentSession, CreateAgentSessionOptions } from "../../sessions/index.js";
 import { convertToLlm } from "../../sessions/messages.js";
 import {
   getModelRegistryRuntime,
   initializeModelRegistryRuntime,
 } from "../../sessions/model-registry-runtime.js";
-import type { CreateAgentSessionOptions } from "../../sessions/sdk.js";
-import { wrapToolDefinition } from "../../sessions/tools/tool-definition-wrapper.js";
-import { makeProviderModelFixture } from "../../test-helpers/provider-model-fixture.js";
 import type { WorkspaceBootstrapFile } from "../../workspace.js";
 import {
   createTestPromptContextQueue,
@@ -58,10 +56,17 @@ type SubscribeEmbeddedAgentSessionFn =
   typeof import("../../embedded-agent-subscribe.js").subscribeEmbeddedAgentSession;
 type GuardSessionManagerFn =
   typeof import("../../session-tool-result-guard-wrapper.js").guardSessionManager;
+type ShouldPreemptivelyCompactBeforePromptFn =
+  typeof import("./preemptive-compaction.js").shouldPreemptivelyCompactBeforePrompt;
 type CreateCodingToolsFn = (
   ...args: Parameters<typeof import("../../agent-tools.js").createOpenClawCodingToolsInternal>
 ) => unknown;
 
+type UnknownMock = Mock<(...args: unknown[]) => unknown>;
+type AsyncUnknownMock = Mock<(...args: unknown[]) => Promise<unknown>>;
+type AsyncContextEngineMaintenanceMock = Mock<
+  (...args: unknown[]) => Promise<ContextEngineMaintenanceResult | undefined>
+>;
 type BootstrapContext = {
   bootstrapFiles: WorkspaceBootstrapFile[];
   contextFiles: EmbeddedContextFile[];
@@ -72,25 +77,116 @@ type CapturedTrajectoryEvent = {
   workspaceDir?: string;
 };
 
-const hoisted = vi.hoisted(() => {
-  const mock = () => vi.fn<(...args: unknown[]) => unknown>();
-  const asyncMock = (implementation: (...args: unknown[]) => Promise<unknown>) =>
-    vi.fn(implementation);
+const normalizeMockProviderId = normalizeLowercaseStringOrEmpty;
+
+type AttemptSpawnWorkspaceHoisted = {
+  spawnSubagentDirectMock: UnknownMock;
+  createAgentSessionMock: Mock<(options: CreateAgentSessionOptions) => unknown>;
+  applyExtraParamsToAgentMock: UnknownMock;
+  sessionManagerOpenMock: UnknownMock;
+  guardSessionManagerMock: Mock<GuardSessionManagerFn>;
+  defaultResourceLoaderInitMock: UnknownMock;
+  resolveSandboxContextMock: UnknownMock;
+  ensureGlobalUndiciEnvProxyDispatcherMock: UnknownMock;
+  ensureGlobalUndiciDispatcherStreamTimeoutsMock: UnknownMock;
+  createOpenClawCodingToolsMock: Mock<CreateCodingToolsFn>;
+  subscribeEmbeddedAgentSessionMock: Mock<SubscribeEmbeddedAgentSessionFn>;
+  installToolResultContextGuardMock: UnknownMock;
+  installContextEngineLoopHookMock: UnknownMock;
+  flushPendingToolResultsAfterIdleMock: AsyncUnknownMock;
+  resolveBootstrapFilesForRunMock: Mock<(...args: unknown[]) => Promise<WorkspaceBootstrapFile[]>>;
+  resolveBootstrapContextForRunMock: Mock<() => Promise<BootstrapContext>>;
+  isWorkspaceBootstrapPendingMock: Mock<(workspaceDir: string) => Promise<boolean>>;
+  resolveContextInjectionModeMock: Mock<() => "always" | "continuation-skip">;
+  hasCompletedBootstrapTurnMock: Mock<() => Promise<boolean>>;
+  resolveEmbeddedRunSkillEntriesMock: UnknownMock;
+  resolveSkillsPromptForRunMock: UnknownMock;
+  supportsModelToolsMock: Mock<(model?: unknown) => boolean>;
+  getGlobalHookRunnerMock: Mock<typeof getGlobalHookRunner>;
+  initializeGlobalHookRunnerMock: UnknownMock;
+  runContextEngineMaintenanceMock: AsyncContextEngineMaintenanceMock;
+  detectAndLoadPromptImagesMock: AsyncUnknownMock;
+  getHistoryLimitFromSessionKeyMock: Mock<
+    (sessionKey: string | undefined, config: unknown, route?: unknown) => number | undefined
+  >;
+  limitHistoryTurnsMock: Mock<<T>(messages: T, limit: number | undefined) => T>;
+  preemptiveCompactionCalls: Parameters<ShouldPreemptivelyCompactBeforePromptFn>[0][];
+  compactionReserveTokens: number;
+  systemPromptTexts: string[];
+  embeddedSystemPromptInputs: unknown[];
+  trajectoryEvents: CapturedTrajectoryEvent[];
+  sessionManager: SessionManagerMocks;
+};
+
+
+type AttemptBaseMocks = Omit<AttemptSpawnWorkspaceHoisted, keyof ReturnType<typeof getSkillMocks>>;
+
+const hoisted = vi.hoisted((): AttemptBaseMocks => {
   // Hoisted mocks must exist before the runner module graph is imported, because
   // runEmbeddedAttempt captures these dependencies at module load.
+  const spawnSubagentDirectMock = vi.fn();
+  const createAgentSessionMock = vi.fn<(options: CreateAgentSessionOptions) => unknown>();
+  const applyExtraParamsToAgentMock = vi.fn();
+  const sessionManagerOpenMock = vi.fn();
+  const guardSessionManagerMock = vi.fn<GuardSessionManagerFn>((sessionManager) => sessionManager);
+  const defaultResourceLoaderInitMock = vi.fn();
+  const resolveSandboxContextMock = vi.fn();
+  const ensureGlobalUndiciEnvProxyDispatcherMock = vi.fn();
+  const ensureGlobalUndiciDispatcherStreamTimeoutsMock = vi.fn();
+  const createOpenClawCodingToolsMock = vi.fn<CreateCodingToolsFn>(() => []);
+  const installToolResultContextGuardMock = vi.fn(() => () => {});
+  const installContextEngineLoopHookMock = vi.fn(() => () => {});
+  const flushPendingToolResultsAfterIdleMock = vi.fn(async () => {});
+  const subscribeEmbeddedAgentSessionMock = vi.fn<SubscribeEmbeddedAgentSessionFn>(() =>
+    createSubscriptionMock(),
+  );
   const resolveBootstrapContextForRunMock = vi.fn<() => Promise<BootstrapContext>>(async () => ({
     bootstrapFiles: [],
     contextFiles: [],
   }));
+  const resolveBootstrapFilesForRunMock = vi.fn<
+    (...args: unknown[]) => Promise<WorkspaceBootstrapFile[]>
+  >(async () => {
+    const context = await resolveBootstrapContextForRunMock();
+    return context.bootstrapFiles;
+  });
+  const isWorkspaceBootstrapPendingMock = vi.fn<(workspaceDir: string) => Promise<boolean>>(
+    async () => false,
+  );
+  const resolveContextInjectionModeMock = vi.fn<() => "always" | "continuation-skip">(
+    () => "always",
+  );
+  const hasCompletedBootstrapTurnMock = vi.fn<() => Promise<boolean>>(async () => false);
+  const supportsModelToolsMock = vi.fn<(model?: unknown) => boolean>(() => true);
+  const initializeGlobalHookRunnerMock = vi.fn();
+  const runContextEngineMaintenanceMock = vi.fn(async (_params?: unknown) => undefined);
+  const detectAndLoadPromptImagesMock = vi.fn(async () => ({
+    images: [],
+    imageFactIndexes: [],
+    detectedRefs: [],
+    failedMediaCount: 0,
+    loadedCount: 0,
+    skippedCount: 0,
+  }));
+  const getHistoryLimitFromSessionKeyMock = vi.fn<
+    (sessionKey: string | undefined, config: unknown, route?: unknown) => number | undefined
+  >(() => undefined);
+  const limitHistoryTurnsMock = vi.fn<<T>(messages: T, limit: number | undefined) => T>(
+    (messages) => messages,
+  );
+  const preemptiveCompactionCalls: Parameters<ShouldPreemptivelyCompactBeforePromptFn>[0][] = [];
+  const compactionReserveTokens = 0;
+  const systemPromptTexts: string[] = [];
+  const embeddedSystemPromptInputs: unknown[] = [];
+  const trajectoryEvents: CapturedTrajectoryEvent[] = [];
   const getBranch = vi.fn(() => []);
-  const sessionManager: SessionManagerMocks = {
+  const sessionManager = {
     getSessionTarget: vi.fn(() => undefined),
     getSessionId: vi.fn(() => "embedded-session"),
     getAppendParentId: vi.fn<() => string | null>(() => null),
     getHeader: vi.fn(() => ({ version: 3 })),
     getLeafId: vi.fn<() => string | null>(() => null),
     getLeafEntry: vi.fn(() => null),
-    hasLoadedTranscriptTail: () => true,
     getEntry: vi.fn(() => undefined),
     getEntries: vi.fn(() => []),
     getBranch,
@@ -113,68 +209,82 @@ const hoisted = vi.hoisted(() => {
     removeTrailingEntriesAsync: vi.fn(async () => 0),
   };
   return {
-    spawnSubagentDirectMock: mock(),
-    createAgentSessionMock: vi.fn<(options: CreateAgentSessionOptions) => unknown>(),
-    applyExtraParamsToAgentMock: mock(),
-    sessionManagerOpenMock: mock(),
-    guardSessionManagerMock: vi.fn<GuardSessionManagerFn>((manager) => manager),
-    defaultResourceLoaderInitMock: mock(),
-    resolveSandboxContextMock: mock(),
-    ensureGlobalUndiciEnvProxyDispatcherMock: mock(),
-    ensureGlobalUndiciDispatcherStreamTimeoutsMock: mock(),
-    createOpenClawCodingToolsMock: vi.fn<CreateCodingToolsFn>(() => []),
-    subscribeEmbeddedAgentSessionMock: vi.fn<SubscribeEmbeddedAgentSessionFn>(() =>
-      createSubscriptionMock(),
-    ),
-    installToolResultContextGuardMock: mock().mockImplementation(() => () => {}),
-    installContextEngineLoopHookMock: mock().mockImplementation(() => () => {}),
-    flushPendingToolResultsAfterIdleMock: asyncMock(async () => {}),
-    resolveBootstrapFilesForRunMock: vi.fn(
-      async (..._args: unknown[]) => (await resolveBootstrapContextForRunMock()).bootstrapFiles,
-    ),
+    spawnSubagentDirectMock,
+    createAgentSessionMock,
+    applyExtraParamsToAgentMock,
+    sessionManagerOpenMock,
+    guardSessionManagerMock,
+    defaultResourceLoaderInitMock,
+    resolveSandboxContextMock,
+    ensureGlobalUndiciEnvProxyDispatcherMock,
+    ensureGlobalUndiciDispatcherStreamTimeoutsMock,
+    createOpenClawCodingToolsMock,
+    subscribeEmbeddedAgentSessionMock,
+    installToolResultContextGuardMock,
+    installContextEngineLoopHookMock,
+    flushPendingToolResultsAfterIdleMock,
+    resolveBootstrapFilesForRunMock,
     resolveBootstrapContextForRunMock,
-    isWorkspaceBootstrapPendingMock: vi.fn<(workspaceDir: string) => Promise<boolean>>(
-      async () => false,
-    ),
-    resolveContextInjectionModeMock: vi.fn<() => "always" | "continuation-skip">(() => "always"),
-    hasCompletedBootstrapTurnMock: vi.fn<() => Promise<boolean>>(async () => false),
-    supportsModelToolsMock: vi.fn<(model?: unknown) => boolean>(() => true),
+    isWorkspaceBootstrapPendingMock,
+    resolveContextInjectionModeMock,
+    hasCompletedBootstrapTurnMock,
+    supportsModelToolsMock,
     getGlobalHookRunnerMock: vi.fn<typeof getGlobalHookRunner>(() => null),
-    initializeGlobalHookRunnerMock: mock(),
-    runContextEngineMaintenanceMock: vi.fn<
-      (...args: unknown[]) => Promise<ContextEngineMaintenanceResult | undefined>
-    >(async () => undefined),
-    detectAndLoadPromptImagesMock: asyncMock(async () => ({
-      images: [],
-      imageFactIndexes: [],
-      detectedRefs: [],
-      failedMediaCount: 0,
-      loadedCount: 0,
-      skippedCount: 0,
-    })),
-    getHistoryLimitFromSessionKeyMock: vi.fn<
-      (sessionKey: string | undefined, config: unknown, route?: unknown) => number | undefined
-    >(() => undefined),
-    limitHistoryTurnsMock: vi.fn<<T>(messages: T, limit: number | undefined) => T>(
-      (messages) => messages,
-    ),
-    trajectoryEvents: Array<CapturedTrajectoryEvent>(),
+    initializeGlobalHookRunnerMock,
+    runContextEngineMaintenanceMock,
+    detectAndLoadPromptImagesMock,
+    getHistoryLimitFromSessionKeyMock,
+    limitHistoryTurnsMock,
+    preemptiveCompactionCalls,
+    compactionReserveTokens,
+    systemPromptTexts,
+    embeddedSystemPromptInputs,
+    trajectoryEvents,
     sessionManager,
   };
 });
 
-export function getHoisted() {
+export function getHoisted(): AttemptSpawnWorkspaceHoisted {
   return Object.assign(hoisted, getSkillMocks());
 }
 
-const emptyPluginMetadataSnapshot: PluginMetadataSnapshot = createEmptyPluginMetadataSnapshot();
+const emptyPluginIndex: PluginMetadataSnapshot["index"] = {
+  version: 1,
+  hostContractVersion: "test",
+  compatRegistryVersion: "test",
+  migrationVersion: 1,
+  policyHash: "",
+  generatedAtMs: 1,
+  installRecords: {},
+  plugins: [],
+  diagnostics: [],
+};
+const emptyPluginMetadataSnapshot: PluginMetadataSnapshot = {
+  policyHash: "",
+  index: emptyPluginIndex,
+  registryIndex: emptyPluginIndex,
+  registryDiagnostics: [],
+  manifestRegistry: { plugins: [], diagnostics: [] },
+  plugins: [],
+  diagnostics: [],
+  byPluginId: new Map(),
+  normalizePluginId: (pluginId: string) => pluginId,
+  declaredProviderOwners: new Map(),
+  owners: makeEmptyPluginMetadataOwners(),
+  metrics: {
+    registrySnapshotMs: 0,
+    manifestRegistryMs: 0,
+    ownerMapsMs: 0,
+    totalMs: 0,
+    indexPluginCount: 0,
+    manifestPluginCount: 0,
+  },
+};
 
-// mock-isolation: Keep installed plugins and process-wide metadata out of the empty registry fixture.
 vi.mock("../../../plugins/plugin-metadata-snapshot.js", () => ({
   isPluginMetadataSnapshotCompatible: () => true,
   listPluginOriginsFromMetadataSnapshot: () => new Map(),
   loadPluginMetadataSnapshot: () => emptyPluginMetadataSnapshot,
-  loadPluginMetadataSnapshotForRegistry: () => emptyPluginMetadataSnapshot,
   resolvePluginMetadataSnapshot: () => emptyPluginMetadataSnapshot,
 }));
 
@@ -235,46 +345,49 @@ vi.mock("../../sessions/resource-loader.js", () => ({
   },
 }));
 
-// mock-isolation: Keep session storage inside the in-memory attempt fixture.
-vi.mock("../../sessions/session-manager.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../sessions/session-manager.js")>()),
-  SessionManager: {
-    inMemory: hoisted.sessionManagerOpenMock,
-    openAsync: async (...args: unknown[]) => hoisted.sessionManagerOpenMock(...args),
-  },
-}));
+vi.mock("../../sessions/index.js", () => {
+  function AuthStorage() {}
+  function ModelRegistry() {}
+  const estimateTokens = (value: unknown) =>
+    Math.max(1, Math.ceil(JSON.stringify(value ?? "").length / 4));
 
-vi.mock("../../sessions/compaction/compaction.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../sessions/compaction/compaction.js")>()),
-  estimateTokens: (value: unknown) =>
-    Math.max(1, Math.ceil(JSON.stringify(value ?? "").length / 4)),
-  generateSummary: async () => "",
-}));
+  return {
+    AuthStorage,
+    createAgentSession: (options: CreateAgentSessionOptions) =>
+      hoisted.createAgentSessionMock(options),
+    estimateTokens,
+    generateSummary: async () => "",
+    ModelRegistry,
+    SessionManager: {
+      inMemory: (...args: unknown[]) => hoisted.sessionManagerOpenMock(...args),
+      openAsync: async (...args: unknown[]) => hoisted.sessionManagerOpenMock(...args),
+    },
+  };
+});
 
 // mock-isolation: Keep session storage and provider runtime outside the attempt fixture.
 vi.mock("../../sessions/sdk.js", () => ({
-  createAgentSession: hoisted.createAgentSessionMock,
+  createAgentSession: (options: CreateAgentSessionOptions) =>
+    hoisted.createAgentSessionMock(options),
 }));
 
-// mock-isolation: Observe child dispatch without launching a real subagent.
 vi.mock("../../subagents/spawn/subagent-spawn.js", () => ({
   SUBAGENT_SPAWN_MODES: ["run", "session"],
-  spawnSubagentDirect: hoisted.spawnSubagentDirectMock,
+  spawnSubagentDirect: (...args: unknown[]) => hoisted.spawnSubagentDirectMock(...args),
 }));
 
-vi.mock("../../sandbox/context.js", async () => ({
-  ...(await vi.importActual<typeof import("../../sandbox/context.js")>("../../sandbox/context.js")),
-  resolveSandboxContext: hoisted.resolveSandboxContextMock,
+vi.mock("../../sandbox.js", () => ({
+  resolveSandboxContext: (...args: unknown[]) => hoisted.resolveSandboxContextMock(...args),
 }));
 
-// mock-isolation: The fixture owns its synthetic session manager and tool-result capture.
 vi.mock("../../session-tool-result-guard-wrapper.js", () => ({
-  guardSessionManager: hoisted.guardSessionManagerMock,
+  guardSessionManager: (...args: Parameters<GuardSessionManagerFn>) =>
+    hoisted.guardSessionManagerMock(...args),
 }));
 
-// mock-isolation: Supply explicit stream callbacks without starting real session subscriptions.
 vi.mock("../../embedded-agent-subscribe.js", () => ({
-  subscribeEmbeddedAgentSession: hoisted.subscribeEmbeddedAgentSessionMock,
+  subscribeEmbeddedAgentSession: (params: Parameters<SubscribeEmbeddedAgentSessionFn>[0]) =>
+    hoisted.subscribeEmbeddedAgentSessionMock(params),
 }));
 
 vi.mock("../../../plugins/hook-runner-global.js", () => ({
@@ -297,34 +410,43 @@ vi.mock("../../../infra/machine-name.js", () => ({
 // mock-isolation: attempt orchestration observes setup without replacing the process dispatcher.
 vi.mock("../../../infra/net/undici-global-dispatcher.js", () => ({
   DEFAULT_UNDICI_STREAM_TIMEOUT_MS: 120_000,
-  ensureGlobalUndiciEnvProxyDispatcher: hoisted.ensureGlobalUndiciEnvProxyDispatcherMock,
-  ensureGlobalUndiciDispatcherStreamTimeouts:
-    hoisted.ensureGlobalUndiciDispatcherStreamTimeoutsMock,
+  ensureGlobalUndiciEnvProxyDispatcher: (...args: unknown[]) =>
+    hoisted.ensureGlobalUndiciEnvProxyDispatcherMock(...args),
+  ensureGlobalUndiciDispatcherStreamTimeouts: (...args: unknown[]) =>
+    hoisted.ensureGlobalUndiciDispatcherStreamTimeoutsMock(...args),
 }));
 
-vi.mock("../../../tts/tts-settings.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../tts/tts-settings.js")>()),
-  buildTtsSystemPromptHintAsync: async () => undefined,
+vi.mock("../../../tts/tts-settings.js", () => ({
+  buildTtsSystemPromptHint: () => undefined,
+  resolveModelOverridePolicy: () => undefined,
+  setTtsMachinePrefsPathResolver: () => undefined,
 }));
 
-vi.mock("../../bootstrap-files.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../bootstrap-files.js")>()),
-  makeBootstrapWarn: () => () => {},
-  resolveBootstrapFilesForRun: hoisted.resolveBootstrapFilesForRunMock,
-  resolveBootstrapContextForRun: hoisted.resolveBootstrapContextForRunMock,
-  resolveContextInjectionMode: hoisted.resolveContextInjectionModeMock,
-  hasCompletedBootstrapTurn: hoisted.hasCompletedBootstrapTurnMock,
-}));
+vi.mock("../../bootstrap-files.js", async () => {
+  const actual = await vi.importActual<typeof import("../../bootstrap-files.js")>(
+    "../../bootstrap-files.js",
+  );
+  return {
+    ...actual,
+    makeBootstrapWarn: () => () => {},
+    isWorkspaceBootstrapPending: hoisted.isWorkspaceBootstrapPendingMock,
+    resolveBootstrapFilesForRun: hoisted.resolveBootstrapFilesForRunMock,
+    resolveBootstrapContextForRun: hoisted.resolveBootstrapContextForRunMock,
+    resolveContextInjectionMode: hoisted.resolveContextInjectionModeMock,
+    hasCompletedBootstrapTurn: hoisted.hasCompletedBootstrapTurnMock,
+  };
+});
 
-vi.mock("../../workspace.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../workspace.js")>()),
-  isWorkspaceBootstrapPending: hoisted.isWorkspaceBootstrapPendingMock,
-  isWorkspaceSetupCompleted: vi.fn(async () => false),
-}));
+vi.mock("../../workspace.js", async () => {
+  const actual = await vi.importActual<typeof import("../../workspace.js")>("../../workspace.js");
+  return {
+    ...actual,
+    isWorkspaceBootstrapPending: hoisted.isWorkspaceBootstrapPendingMock,
+  };
+});
 
-// mock-isolation: Observe maintenance admission without running background engine work.
 vi.mock("../context-engine-maintenance.js", () => ({
-  runContextEngineMaintenance: hoisted.runContextEngineMaintenanceMock,
+  runContextEngineMaintenance: (params: unknown) => hoisted.runContextEngineMaintenanceMock(params),
 }));
 
 vi.mock("../../docs-path.js", () => ({
@@ -336,8 +458,10 @@ vi.mock("../../agent-project-settings.js", () => ({
   createPreparedEmbeddedAgentSettingsManager: () => ({
     reload: async () => {},
     getCompactionEnabled: () => true,
-    getCompactionReserveTokens: () => 0,
+    getCompactionReserveTokens: () => hoisted.compactionReserveTokens,
     getCompactionKeepRecentTokens: () => 40_000,
+    getDefaultProvider: () => undefined,
+    getDefaultModel: () => undefined,
     getDefaultThinkingLevel: () => undefined,
     getBlockImages: () => false,
     getSteeringMode: () => undefined,
@@ -345,7 +469,11 @@ vi.mock("../../agent-project-settings.js", () => ({
     getTransport: () => undefined,
     getThinkingBudgets: () => undefined,
     getProviderRetrySettings: () => ({ maxRetryDelayMs: undefined }),
+    getImageAutoResize: () => false,
+    getShellCommandPrefix: () => undefined,
+    getShellPath: () => undefined,
     getGlobalSettings: () => ({}),
+    getProjectSettings: () => ({}),
     applyOverrides: () => {},
     setCompactionEnabled: () => {},
   }),
@@ -366,27 +494,57 @@ vi.mock("../tool-schema-runtime.js", () => ({
   normalizeProviderToolSchemas: ({ tools }: { tools: unknown[] }) => tools,
 }));
 
-vi.mock("../tool-result-context-guard.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../tool-result-context-guard.js")>()),
-  installToolResultContextGuard: hoisted.installToolResultContextGuardMock,
-  installContextEngineLoopHook: hoisted.installContextEngineLoopHookMock,
-}));
+vi.mock("../tool-result-context-guard.js", async () => {
+  const actual = await vi.importActual<typeof import("../tool-result-context-guard.js")>(
+    "../tool-result-context-guard.js",
+  );
+  return {
+    ...actual,
+    formatContextLimitTruncationNotice: (truncatedChars: number) =>
+      `[... ${Math.max(
+        1,
+        Math.floor(truncatedChars),
+      )} more characters truncated; rerun with narrower args if needed]`,
+    installToolResultContextGuard: (...args: unknown[]) =>
+      (hoisted.installToolResultContextGuardMock as (...args: unknown[]) => unknown)(...args),
+    installContextEngineLoopHook: (...args: unknown[]) =>
+      (hoisted.installContextEngineLoopHookMock as (...args: unknown[]) => unknown)(...args),
+  };
+});
 
-// mock-isolation: The fixture controls pending tool results instead of waiting on a real stream.
 vi.mock("../wait-for-idle-before-flush.js", () => ({
-  flushPendingToolResultsAfterIdle: hoisted.flushPendingToolResultsAfterIdleMock,
+  flushPendingToolResultsAfterIdle: (...args: unknown[]) =>
+    (hoisted.flushPendingToolResultsAfterIdleMock as (...args: unknown[]) => unknown)(...args),
 }));
 
 // mock-isolation: Workspace tests supply synthetic media without filesystem hydration.
 vi.mock("./images.js", () => ({
-  detectAndLoadPromptImages: hoisted.detectAndLoadPromptImagesMock,
+  detectAndLoadPromptImages: (...args: unknown[]) =>
+    (hoisted.detectAndLoadPromptImagesMock as (...args: unknown[]) => unknown)(...args),
   hydratePromptMediaMessages: async (messages: AgentMessage[]) => messages,
 }));
 
-vi.mock("../../system-prompt-config.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../system-prompt-config.js")>()),
-  buildConfiguredAgentSystemPrompt: () => "system prompt",
+// mock-isolation: Workspace tests supply runtime facts without host discovery.
+vi.mock("../../system-prompt-params.js", () => ({
+  buildSystemPromptParams: () => ({
+    runtimeInfo: {},
+  }),
 }));
+
+vi.mock("../../system-prompt-report.js", () => ({
+  buildSystemPromptReport: () => undefined,
+}));
+
+vi.mock("../../system-prompt-config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../system-prompt-config.js")>();
+  return {
+    ...actual,
+    buildConfiguredAgentSystemPrompt: (params: unknown) => {
+      hoisted.embeddedSystemPromptInputs.push(params);
+      return "system prompt";
+    },
+  };
+});
 
 vi.mock("../extra-params.js", async () => {
   const actual = await vi.importActual<typeof import("../extra-params.js")>("../extra-params.js");
@@ -402,13 +560,15 @@ vi.mock("../extra-params.js", async () => {
       modelId: string;
       agentId?: string;
       extraParamsOverride?: Record<string, unknown>;
+      resolvedExtraParams?: Record<string, unknown>;
     }) => ({
-      ...actual.resolveExtraParams({
-        cfg: params.cfg as Parameters<typeof actual.resolveExtraParams>[0]["cfg"],
-        provider: params.provider,
-        modelId: params.modelId,
-        agentId: params.agentId,
-      }),
+      ...(params.resolvedExtraParams ??
+        actual.resolveExtraParams({
+          cfg: params.cfg as Parameters<typeof actual.resolveExtraParams>[0]["cfg"],
+          provider: params.provider,
+          modelId: params.modelId,
+          agentId: params.agentId,
+        })),
       ...(params.extraParamsOverride
         ? Object.fromEntries(
             Object.entries(params.extraParamsOverride).filter(([, value]) => value !== undefined),
@@ -428,8 +588,9 @@ vi.mock("../../cache-trace.js", () => ({
 }));
 
 // mock-isolation: Exercise attempt workspace routing without constructing unrelated tools.
-vi.mock("../../agent-tools.async.js", () => ({
+vi.mock("../../agent-tools.js", () => ({
   createOpenClawCodingToolsInternalAsync: hoisted.createOpenClawCodingToolsMock,
+  resolveToolLoopDetectionConfig: () => undefined,
 }));
 
 vi.mock("../../agent-bundle-mcp-tools.js", () => ({
@@ -448,10 +609,20 @@ vi.mock("../../../image-generation/runtime.js", () => ({
   listRuntimeImageGenerationProviders: () => [],
 }));
 
-// mock-isolation: Workspace attempts pin synthetic models without loading the provider registry.
 vi.mock("../../model-selection.js", () => ({
-  findNormalizedProviderValue,
-  normalizeProviderId: normalizeLowercaseStringOrEmpty,
+  findNormalizedProviderValue: <T>(entries: Record<string, T> | undefined, provider: string) => {
+    if (!entries) {
+      return undefined;
+    }
+    const providerKey = normalizeMockProviderId(provider);
+    for (const [key, value] of Object.entries(entries)) {
+      if (normalizeMockProviderId(key) === providerKey) {
+        return value;
+      }
+    }
+    return undefined;
+  },
+  normalizeProviderId: normalizeMockProviderId,
   resolveDefaultModelForAgent: () => ({ provider: "openai", model: "gpt-test" }),
 }));
 
@@ -463,9 +634,14 @@ vi.mock("../../custom-api-registry.js", () => ({
   ensureCustomApiRegistered: () => {},
 }));
 
+// mock-isolation: Workspace attempts do not resolve auth mode from host profiles or environment keys.
+vi.mock("../../model-auth.js", () => ({
+  resolveModelAuthModeAsync: () => undefined,
+}));
+
 vi.mock("../../model-tool-support.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../model-tool-support.js")>()),
-  supportsModelTools: hoisted.supportsModelToolsMock,
+  supportsModelTools: (...args: unknown[]) => hoisted.supportsModelToolsMock(...args),
 }));
 
 vi.mock("../../provider-stream.js", () => ({
@@ -497,14 +673,33 @@ vi.mock("../compaction-runtime-context.js", () => ({
   buildEmbeddedCompactionRuntimeContext: () => ({}),
 }));
 
+vi.mock("./preemptive-compaction.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./preemptive-compaction.js")>();
+  return {
+    ...actual,
+    shouldPreemptivelyCompactBeforePrompt: (
+      params: Parameters<typeof actual.shouldPreemptivelyCompactBeforePrompt>[0],
+    ) => {
+      hoisted.preemptiveCompactionCalls.push(params);
+      return actual.shouldPreemptivelyCompactBeforePrompt(params);
+    },
+  };
+});
+
 vi.mock("../compaction-safety-timeout.js", () => ({
   resolveCompactionTimeoutMs: () => undefined,
 }));
 
-// mock-isolation: Supply explicit history limits independently of runtime configuration.
 vi.mock("../history.js", () => ({
-  getHistoryLimitFromSessionKey: hoisted.getHistoryLimitFromSessionKeyMock,
-  limitHistoryTurns: hoisted.limitHistoryTurnsMock,
+  // Forward the account id too: dropping it here would hide whether the prompt
+  // path actually scopes the limit to the routed account.
+  getHistoryLimitFromSessionKey: (
+    sessionKey: string | undefined,
+    config: unknown,
+    route?: unknown,
+  ) => hoisted.getHistoryLimitFromSessionKeyMock(sessionKey, config, route),
+  limitHistoryTurns: (messages: unknown, limit: number | undefined) =>
+    hoisted.limitHistoryTurnsMock(messages, limit),
 }));
 
 vi.mock("../logger.js", () => ({
@@ -526,11 +721,22 @@ vi.mock("../sandbox-info.js", () => ({
   resolveEmbeddedSandboxInfoExecPolicy: () => ({}),
 }));
 
-vi.mock("../thinking.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../thinking.js")>()),
-  dropReasoningFromHistory: <T>(messages: T) => messages,
-  dropThinkingBlocks: <T>(messages: T) => messages,
-}));
+vi.mock("../thinking.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../thinking.js")>();
+  return {
+    ...actual,
+    dropReasoningFromHistory: <T>(messages: T) => messages,
+    dropThinkingBlocks: <T>(messages: T) => messages,
+  };
+});
+
+vi.mock("../utils.js", async () => {
+  const actual = await vi.importActual<typeof import("../utils.js")>("../utils.js");
+  return {
+    ...actual,
+    describeUnknownError: (error: unknown) => formatErrorMessage(error),
+  };
+});
 
 vi.mock("./compaction-retry-aggregate-timeout.js", () => ({
   hasActiveCompactionRetryWork: ({
@@ -574,8 +780,12 @@ type SessionPromptOverride = (
 
 function createCompletedAssistantStream() {
   return {
-    result: async () => ({ role: "assistant", content: "done" }),
-    [Symbol.asyncIterator]: () => (async function* () {})(),
+    async result() {
+      return { role: "assistant", content: "done" };
+    },
+    [Symbol.asyncIterator]() {
+      return (async function* () {})();
+    },
   };
 }
 const ATTEMPT_SPAWN_WORKSPACE_TEST_SPECIFIER = "./attempt.ts?spawn-workspace-test";
@@ -648,7 +858,7 @@ export function resetEmbeddedAttemptHarness(
   });
   hoisted.subscribeEmbeddedAgentSessionMock
     .mockReset()
-    .mockImplementation(params.subscribeImpl ?? (() => createSubscriptionMock()));
+    .mockImplementation(() => createSubscriptionMock());
   hoisted.installToolResultContextGuardMock.mockReset().mockReturnValue(() => {});
   hoisted.installContextEngineLoopHookMock.mockReset().mockReturnValue(() => {});
   hoisted.flushPendingToolResultsAfterIdleMock.mockReset().mockResolvedValue(undefined);
@@ -657,7 +867,8 @@ export function resetEmbeddedAttemptHarness(
     contextFiles: [],
   });
   hoisted.resolveBootstrapFilesForRunMock.mockReset().mockImplementation(async () => {
-    return (await hoisted.resolveBootstrapContextForRunMock()).bootstrapFiles;
+    const context = await hoisted.resolveBootstrapContextForRunMock();
+    return context.bootstrapFiles;
   });
   hoisted.isWorkspaceBootstrapPendingMock.mockReset().mockResolvedValue(false);
   hoisted.resolveContextInjectionModeMock.mockReset().mockReturnValue("always");
@@ -668,8 +879,15 @@ export function resetEmbeddedAttemptHarness(
   hoisted.runContextEngineMaintenanceMock.mockReset().mockResolvedValue(undefined);
   hoisted.getHistoryLimitFromSessionKeyMock.mockReset().mockReturnValue(undefined);
   hoisted.limitHistoryTurnsMock.mockReset().mockImplementation((messages) => messages);
+  hoisted.preemptiveCompactionCalls.length = 0;
+  hoisted.compactionReserveTokens = 0;
+  hoisted.systemPromptTexts.length = 0;
+  hoisted.embeddedSystemPromptInputs.length = 0;
   hoisted.trajectoryEvents.length = 0;
   resetSessionManagerMocks(hoisted.sessionManager, params.sessionMessages);
+  if (params.subscribeImpl) {
+    hoisted.subscribeEmbeddedAgentSessionMock.mockImplementation(params.subscribeImpl);
+  }
 }
 
 export async function cleanupTempPaths(tempPaths: string[]) {
@@ -683,10 +901,13 @@ export async function cleanupTempPaths(tempPaths: string[]) {
 
 export function createDefaultEmbeddedSession(params?: {
   initialMessages?: unknown[];
-  prompt?: SessionPromptOverride;
+  prompt?: (
+    session: MutableSession,
+    prompt: string,
+    options?: { images?: unknown[]; preflightResult?: (submitted: boolean) => void },
+  ) => Promise<void>;
 }): MutableSession {
   let activeToolNames: string[] = [];
-  let configuredTools: Agent["state"]["tools"] = [];
   const promptContextQueue = createTestPromptContextQueue((message) => {
     session.messages = [...session.messages, message];
   });
@@ -698,9 +919,6 @@ export function createDefaultEmbeddedSession(params?: {
         options?: { images?: unknown[]; preflightResult?: (submitted: boolean) => void };
       }
     | undefined;
-  const appendDone = () => {
-    session.messages = [...session.messages, { role: "assistant", content: "done", timestamp: 2 }];
-  };
   const session: MutableSession = {
     sessionId: "embedded-session",
     messages: [...(params?.initialMessages ?? [])],
@@ -708,10 +926,6 @@ export function createDefaultEmbeddedSession(params?: {
     isStreaming: false,
     subscribe: () => () => {},
     agent: {
-      hasPendingSteeringMessage: () => false,
-      getToolInterruptionStatus: () => ({ interruptible: [], blocked: [] }),
-      interruptTools: () => ({ status: "idle", tools: [] }),
-      subscribeToolInterruptionStatus: () => () => {},
       convertToLlm,
       prompt: async (prompt, options) => {
         pendingPrompt = {
@@ -721,9 +935,8 @@ export function createDefaultEmbeddedSession(params?: {
         await session.agent.streamFn?.(
           testModel,
           {
-            systemPrompt: session.agent.state.systemPrompt,
+            systemPrompt: session.agent.state.systemPrompt ?? "",
             messages: session.messages as Parameters<StreamFn>[1]["messages"],
-            tools: session.agent.state.tools,
           },
           {},
         );
@@ -744,14 +957,6 @@ export function createDefaultEmbeddedSession(params?: {
       // session double never emits them.
       subscribe: () => () => {},
       state: {
-        systemPrompt: "",
-        get tools() {
-          return configuredTools.filter((tool) => activeToolNames.includes(tool.name));
-        },
-        set tools(tools) {
-          configuredTools = [...tools];
-          activeToolNames = tools.map((tool) => tool.name);
-        },
         get messages() {
           return session.messages;
         },
@@ -761,11 +966,11 @@ export function createDefaultEmbeddedSession(params?: {
       },
     },
     getActiveToolNames: () => [...activeToolNames],
-    getToolDefinition: () => undefined,
     setActiveToolsByName: (toolNames) => {
       activeToolNames = [...toolNames];
     },
     setBaseSystemPrompt: (systemPrompt) => {
+      hoisted.systemPromptTexts.push(systemPrompt);
       session.agent.state.systemPrompt = systemPrompt;
     },
     prompt: async (prompt, options) => {
@@ -774,12 +979,18 @@ export function createDefaultEmbeddedSession(params?: {
       if (params?.prompt) {
         return;
       }
-      appendDone();
+      session.messages = [
+        ...session.messages,
+        { role: "assistant", content: "done", timestamp: 2 },
+      ];
     },
     sendCustomMessage: async (message, options) => {
       session.messages = [...session.messages, { role: "custom", timestamp: 1, ...message }];
       if (options?.deliverAs !== "nextTurn" && options?.triggerTurn) {
-        appendDone();
+        session.messages = [
+          ...session.messages,
+          { role: "assistant", content: "done", timestamp: 2 },
+        ];
       }
     },
     abort: async () => {},
@@ -824,26 +1035,73 @@ export function createContextEngineBootstrapAndAssemble() {
   };
 }
 
-const testModel = makeProviderModelFixture({
-  id: "gpt-test",
+const testModel = {
   api: "openai-completions",
   provider: "openai",
-  baseUrl: "https://api.openai.com/v1",
+  compat: {},
   contextWindow: 8192,
-});
+  input: ["text"],
+} as unknown as Model;
 
 const testAuthStorage = {
   getApiKey: async () => undefined,
 };
 
 export async function createContextEngineAttemptRunner(params: {
-  contextEngine: Pick<ContextEngine, "assemble"> &
-    Partial<
-      Pick<ContextEngine, "bootstrap" | "afterTurn" | "ingestBatch" | "ingest" | "compact">
-    > & {
-      maintain?: boolean | ContextEngine["maintain"];
-      info?: Partial<ContextEngineInfo>;
-    };
+  contextEngine: {
+    bootstrap?: (params: {
+      sessionId: string;
+      sessionKey?: string;
+      sessionFile: string;
+    }) => Promise<BootstrapResult>;
+    maintain?:
+      | boolean
+      | ((params: {
+          sessionId: string;
+          sessionKey?: string;
+          sessionFile: string;
+          runtimeContext?: Record<string, unknown>;
+        }) => Promise<{
+          changed: boolean;
+          bytesFreed: number;
+          rewrittenEntries: number;
+          reason?: string;
+        }>);
+    assemble: (params: {
+      sessionId: string;
+      sessionKey?: string;
+      messages: AgentMessage[];
+      tokenBudget?: number;
+      model?: string;
+    }) => Promise<AssembleResult>;
+    afterTurn?: (params: {
+      sessionId: string;
+      sessionKey?: string;
+      sessionFile: string;
+      messages: AgentMessage[];
+      prePromptMessageCount: number;
+      tokenBudget?: number;
+      runtimeContext?: Record<string, unknown>;
+    }) => Promise<void>;
+    ingestBatch?: (params: {
+      sessionId: string;
+      sessionKey?: string;
+      messages: AgentMessage[];
+    }) => Promise<IngestBatchResult>;
+    ingest?: (params: {
+      sessionId: string;
+      sessionKey?: string;
+      message: AgentMessage;
+    }) => Promise<IngestResult>;
+    compact?: (params: {
+      sessionId: string;
+      sessionKey: string;
+      agentId?: string;
+      sessionTarget?: ContextEngineSessionTarget;
+      tokenBudget?: number;
+    }) => Promise<CompactResult>;
+    info?: Partial<ContextEngineInfo>;
+  };
   attemptOverrides?: Partial<Parameters<Awaited<ReturnType<typeof loadRunEmbeddedAttempt>>>[0]>;
   createSession?: () => EmbeddedAttemptSession;
   sessionMessages?: AgentMessage[];
@@ -860,6 +1118,9 @@ export async function createContextEngineAttemptRunner(params: {
   params.tempPaths.push(workspaceDir, agentDir);
   const seedMessages: AgentMessage[] =
     params.sessionMessages ?? ([{ role: "user", content: "seed", timestamp: 1 }] as AgentMessage[]);
+  const infoId = params.contextEngine.info?.id ?? "test-context-engine";
+  const infoName = params.contextEngine.info?.name ?? "Test Context Engine";
+  const infoVersion = params.contextEngine.info?.version ?? "0.0.1";
   const maintain =
     typeof rawMaintain === "function"
       ? rawMaintain
@@ -886,107 +1147,96 @@ export async function createContextEngineAttemptRunner(params: {
         initialMessages: seedMessages,
         prompt: params.sessionPrompt,
       });
-    session.agent.state.systemPrompt = options.systemPrompt;
-    session.agent.state.tools = (options.customTools ?? [])
-      .filter((tool) => options.tools.includes(tool.name))
-      .map((tool) => wrapToolDefinition(tool));
-    session.setActiveToolsByName(session.agent.state.tools.map((tool) => tool.name));
     // Nested tool observations append through the same manager the runner prepared.
     session.sessionManager = options.sessionManager;
-    const definitions = new Map((options.customTools ?? []).map((tool) => [tool.name, tool]));
-    session.getToolDefinition = (name) => definitions.get(name);
     if (session.agent.streamFn) {
       bindStreamLlmRuntime(session.agent.streamFn, modelRuntime);
     }
     return { session };
   });
 
-  return await withEnvAsync(
-    {
-      OPENCLAW_TRAJECTORY: params.trajectory === true ? undefined : "0",
-      OPENCLAW_TRAJECTORY_DIR: params.trajectory === true ? workspaceDir : undefined,
-    },
-    async () => {
-      const attempt: Omit<EmbeddedRunAttemptParams, "admittedRunContext"> = {
+  const previousTrajectoryEnv = process.env.OPENCLAW_TRAJECTORY;
+  const previousTrajectoryDirEnv = process.env.OPENCLAW_TRAJECTORY_DIR;
+  if (params.trajectory !== true) {
+    process.env.OPENCLAW_TRAJECTORY = "0";
+    delete process.env.OPENCLAW_TRAJECTORY_DIR;
+  } else {
+    delete process.env.OPENCLAW_TRAJECTORY;
+    process.env.OPENCLAW_TRAJECTORY_DIR = workspaceDir;
+  }
+  try {
+    const attempt: Omit<EmbeddedRunAttemptParams, "admittedRunContext"> = {
+      sessionId: "embedded-session",
+      sessionKey: params.sessionKey,
+      sessionFile: params.sessionKey,
+      sessionTarget: {
+        agentId: "main",
         sessionId: "embedded-session",
         sessionKey: params.sessionKey,
-        sessionFile: params.sessionKey,
-        sessionTarget: {
-          agentId: "main",
-          sessionId: "embedded-session",
-          sessionKey: params.sessionKey,
-          storePath: sessionStore,
+        storePath: sessionStore,
+      },
+      workspaceDir,
+      agentDir,
+      config: { session: { store: sessionStore } },
+      prompt: "hello",
+      timeoutMs: 10_000,
+      runId: "run-context-engine-forwarding",
+      provider: "openai",
+      modelId: "gpt-test",
+      model: testModel,
+      authStorage: testAuthStorage as never,
+      authProfileStore: { version: 1, profiles: {} },
+      modelRegistry: modelRegistry as never,
+      thinkLevel: "off",
+      disableTools: true,
+      disableMessageTool: true,
+      contextTokenBudget: 2048,
+      contextEngine: {
+        ...contextEngineRest,
+        ingest: params.contextEngine.ingest ?? (async () => ({ ingested: true })),
+        compact:
+          params.contextEngine.compact ??
+          (async () => ({ ok: false, compacted: false, reason: "not used in this test" })),
+        ...(maintain ? { maintain } : {}),
+        info: {
+          ...params.contextEngine.info,
+          id: infoId,
+          name: infoName,
+          version: infoVersion,
         },
-        workspaceDir,
-        agentDir,
-        config: { session: { store: sessionStore } },
-        prompt: "hello",
-        timeoutMs: 10_000,
-        runId: "run-context-engine-forwarding",
-        provider: "openai",
-        modelId: "gpt-test",
-        model: testModel,
-        authStorage: testAuthStorage as never,
-        authProfileStore: { version: 1, profiles: {} },
-        modelRegistry: modelRegistry as never,
-        thinkLevel: "off",
-        disableTools: true,
-        disableMessageTool: true,
-        contextTokenBudget: 2048,
-        contextEngine: {
-          ...contextEngineRest,
-          ingest: params.contextEngine.ingest ?? (async () => ({ ingested: true })),
-          compact:
-            params.contextEngine.compact ??
-            (async () => ({ ok: false, compacted: false, reason: "not used in this test" })),
-          ...(maintain ? { maintain } : {}),
-          info: {
-            ...params.contextEngine.info,
-            id: params.contextEngine.info?.id ?? "test-context-engine",
-            name: params.contextEngine.info?.name ?? "Test Context Engine",
-            version: params.contextEngine.info?.version ?? "0.0.1",
-          },
-        },
-        ...params.attemptOverrides,
-      };
-      // This runner owns a fresh store per call, even when its fixture session ID is reused.
-      using _ = {
-        [Symbol.dispose]: () => cleanupSessionResources(attempt.sessionId),
-      };
-      const admittedRunContext = params.attemptOverrides?.admittedRunContext;
-      const runAttempt = async (context: NonNullable<typeof admittedRunContext>) => {
-        if (attempt.replyOperation) {
-          return await (
-            await loadRunEmbeddedAttempt()
-          )({ ...attempt, admittedRunContext: context });
-        }
-        return await withSessionTurn(
-          {
-            sessionKey: attempt.sessionKey,
-            sessionId: attempt.sessionId,
-            agentId: attempt.agentId,
-            sessionTarget: attempt.sessionTarget,
-          },
-          async (replyOperation) =>
-            await (
-              await loadRunEmbeddedAttempt()
-            )({ ...attempt, admittedRunContext: context, replyOperation }),
-        );
-      };
-      if (admittedRunContext) {
-        return await runAttempt(admittedRunContext);
-      }
-      const admission = prepareSystemAgentRunAdmission(
-        attempt.config ?? {},
-        attempt.runId,
-        attempt.agentId ?? "main",
-        "embedded-attempt-test",
-      );
-      try {
-        return await runAttempt(await admission.admit("embedded"));
-      } finally {
-        admission.close();
-      }
-    },
-  );
+      },
+      ...params.attemptOverrides,
+    };
+    const admittedRunContext = params.attemptOverrides?.admittedRunContext;
+    if (admittedRunContext) {
+      return await (
+        await loadRunEmbeddedAttempt()
+      )({ ...attempt, admittedRunContext });
+    }
+    const admission = prepareSystemAgentRunAdmission(
+      attempt.config ?? {},
+      attempt.runId,
+      attempt.agentId ?? "main",
+      "embedded-attempt-test",
+    );
+    try {
+      return await (
+        await loadRunEmbeddedAttempt()
+      )({ ...attempt, admittedRunContext: await admission.admit("embedded") });
+    } finally {
+      admission.close();
+    }
+  } finally {
+    if (previousTrajectoryEnv === undefined) {
+      delete process.env.OPENCLAW_TRAJECTORY;
+    } else {
+      process.env.OPENCLAW_TRAJECTORY = previousTrajectoryEnv;
+    }
+    if (previousTrajectoryDirEnv === undefined) {
+      delete process.env.OPENCLAW_TRAJECTORY_DIR;
+    } else {
+      process.env.OPENCLAW_TRAJECTORY_DIR = previousTrajectoryDirEnv;
+    }
+  }
 }
+/* oxlint-disable max-lines -- TODO: split this grandfathered oversized file. */

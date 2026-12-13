@@ -1,13 +1,28 @@
-/** Tool mutation and replay-safety classification. */
+/**
+ * Tool mutation classification and fingerprinting.
+ *
+ * Identifies mutating tool calls and file targets so retry/recovery logic can reason about side effects.
+ */
+import { stableStringify } from "@openclaw/normalization-core";
 import { asOptionalObjectRecord as asRecord } from "@openclaw/normalization-core/record-coerce";
 import {
   normalizeLowercaseStringOrEmpty,
   normalizeOptionalLowercaseString,
   normalizeOptionalString,
 } from "@openclaw/normalization-core/string-coerce";
-import { resolveCoreToolFacts } from "./tool-catalog.js";
+import { sha256Hex } from "../infra/crypto-digest.js";
+import { isLikelyMutatingToolName } from "./tool-mutation-names.js";
 import { isAutomationsToolName } from "./tools/automations-tool-name.js";
 import { isComputerObservationAction } from "./tools/computer-tool-shared.js";
+
+export { isLikelyMutatingToolName };
+
+// File-mutation tools that can recover the same path through another tool.
+const FILE_MUTATING_TOOL_NAMES = new Set(["apply_patch", "edit", "write"]);
+
+// Args aliases that identify the file target on a file-mutating call.
+const FILE_TARGET_PATH_ARG_KEYS = ["path", "file_path", "filePath", "filepath", "file"] as const;
+const FILE_TARGET_OLDPATH_ARG_KEYS = ["oldPath", "old_path"] as const;
 
 const READ_ONLY_ACTIONS = new Set([
   "get",
@@ -56,6 +71,29 @@ const MESSAGE_READ_ONLY_ACTIONS = new Set([
   "event_list",
 ]);
 
+const REPLAY_SAFE_TOOL_NAMES = new Set([
+  "agents_list",
+  "conversations_list",
+  "find",
+  "get_goal",
+  "glob",
+  "grep",
+  "view_image",
+  "ls",
+  "memory_get",
+  "pdf",
+  "read",
+  "search",
+  "sessions_history",
+  "sessions_list",
+  "sessions_search",
+  "tool_describe",
+  "tool_search",
+  "web_fetch",
+  "web_search",
+  "x_search",
+]);
+
 const BROWSER_READ_ONLY_ACTIONS = new Set(["console", "profiles", "snapshot", "status", "tabs"]);
 // These tools use the same closed action set for mutation and replay decisions.
 // Missing and unknown actions remain mutating and cannot be replayed.
@@ -89,9 +127,30 @@ const UNSAFE_RG_FLAGS = new Set(["--hostname-bin", "--pre", "--pre-glob", "--sea
 const UNSAFE_RG_VALUE_FLAGS = ["--hostname-bin", "--pre", "--pre-glob"] as const;
 const SHELL_EXPANSION_CHARS = new Set(["$", "*", "?", "[", "]", "{", "}", "~"]);
 
+// Structured file-target identity for cross-tool same-target recovery.
+// Carried alongside `actionFingerprint` so comparison does not have to
+// re-parse the joined fingerprint string. Re-parsing was unsafe because
+// `buildToolActionFingerprint` stores raw path values in a `|`-delimited
+// string, so a path containing `|` could over-match (e.g. `/tmp/a|left` and
+// `/tmp/a|right` would both extract as `path=/tmp/a`).
+export type FileTarget = {
+  path?: string;
+  oldpath?: string;
+};
+
 type ToolMutationState = {
   mutatingAction: boolean;
   replaySafe: boolean;
+  ownerKey?: string;
+  actionFingerprint?: string;
+  fileTarget?: FileTarget;
+};
+
+type ToolActionRef = {
+  toolName: string;
+  meta?: string;
+  actionFingerprint?: string;
+  fileTarget?: FileTarget;
 };
 
 function normalizeActionName(value: unknown): string | undefined {
@@ -300,18 +359,43 @@ function isReadOnlyShellTokens(tokens: readonly string[]): boolean {
   return false;
 }
 
-function classifyToolCall(toolName: string, args: unknown): ToolMutationState {
+function normalizeFingerprintValue(value: unknown): string | undefined {
+  if (typeof value === "string") {
+    const normalized = value.trim();
+    return normalized ? normalizeLowercaseStringOrEmpty(normalized) : undefined;
+  }
+  if (typeof value === "number" || typeof value === "bigint" || typeof value === "boolean") {
+    return normalizeLowercaseStringOrEmpty(String(value));
+  }
+  return undefined;
+}
+
+function appendFingerprintAlias(
+  parts: string[],
+  record: Record<string, unknown> | undefined,
+  label: string,
+  keys: string[],
+): boolean {
+  for (const key of keys) {
+    const value = normalizeFingerprintValue(record?.[key]);
+    if (!value) {
+      continue;
+    }
+    parts.push(`${label}=${value}`);
+    return true;
+  }
+  return false;
+}
+
+export function isMutatingToolCall(toolName: string, args: unknown): boolean {
   const normalized = normalizeLowercaseStringOrEmpty(toolName);
   const record = asRecord(args);
   const action = normalizeActionName(record?.action);
   const readOnlyActions = READ_ONLY_TOOL_ACTIONS.get(normalized);
   if (readOnlyActions) {
-    const replaySafe = action != null && readOnlyActions.has(action);
-    return { mutatingAction: !replaySafe, replaySafe };
+    return action == null || !readOnlyActions.has(action);
   }
-  const safety = resolveCoreToolFacts(normalized)?.replay;
-  let replaySafe = safety === "both" || safety === "recorded";
-  let mutatingAction = false;
+
   switch (normalized) {
     case "write":
     case "edit":
@@ -322,71 +406,220 @@ function classifyToolCall(toolName: string, args: unknown): ToolMutationState {
     case "conversations_turn":
     case "create_goal":
     case "update_goal":
-      mutatingAction = true;
-      break;
+      return true;
     case "exec":
     case "bash":
-      mutatingAction = !isPlainReadOnlyShellCommand(readShellCommand(record));
-      break;
+      return !isPlainReadOnlyShellCommand(readShellCommand(record));
     case "process":
-      mutatingAction = action != null && PROCESS_MUTATING_ACTIONS.has(action);
-      replaySafe = action != null && PROCESS_REPLAY_SAFE_ACTIONS.has(action);
-      break;
+      return action != null && PROCESS_MUTATING_ACTIONS.has(action);
     case "computer":
-      replaySafe = isComputerObservationAction(action, record?.dialogAction);
-      mutatingAction = !replaySafe;
-      break;
+      return !isComputerObservationAction(action, record?.dialogAction);
     case "subagents":
-      mutatingAction = action === "cancel" || action === "kill" || action === "steer";
-      replaySafe = action == null || action === "list";
-      break;
+      return action === "cancel" || action === "kill" || action === "steer";
     case "session_status":
-      mutatingAction = typeof record?.model === "string" && record.model.trim().length > 0;
-      replaySafe = !mutatingAction;
-      break;
+      return typeof record?.model === "string" && record.model.trim().length > 0;
     case "presence":
-      mutatingAction = action != null && !PRESENCE_REPLAY_SAFE_ACTIONS.has(action);
-      replaySafe = !mutatingAction;
-      break;
-    case "browser":
-      replaySafe = action != null && BROWSER_READ_ONLY_ACTIONS.has(action);
-      break;
-    case "skill_workshop":
-    case "skill_library":
-      replaySafe = action === "list" || action === "inspect" || action === "read";
-      break;
-    case "transcripts":
-      replaySafe = action === "status";
-      break;
+      return action != null && !PRESENCE_REPLAY_SAFE_ACTIONS.has(action);
     default: {
-      if (isAutomationsToolName(normalized) || normalized === "canvas") {
-        replaySafe = action != null && READ_ONLY_ACTIONS.has(action);
-        mutatingAction = !replaySafe;
-      } else if (normalized.endsWith("_actions")) {
-        mutatingAction = action == null || !READ_ONLY_ACTIONS.has(action);
-      } else {
-        mutatingAction = normalized.startsWith("message_") || normalized.includes("send");
+      if (
+        isAutomationsToolName(normalized) ||
+        normalized === "canvas" ||
+        normalized.endsWith("_actions")
+      ) {
+        return action == null || !READ_ONLY_ACTIONS.has(action);
       }
+      if (normalized.startsWith("message_") || normalized.includes("send")) {
+        return true;
+      }
+      return false;
     }
   }
-  return { mutatingAction, replaySafe };
-}
-
-export function isMutatingToolCall(toolName: string, args: unknown): boolean {
-  return classifyToolCall(toolName, args).mutatingAction;
 }
 
 /** Return true only for tool calls whose structured contract proves replay safety. */
 export function isReplaySafeToolCall(toolName: string, args: unknown): boolean {
-  return classifyToolCall(toolName, args).replaySafe;
+  const normalized = normalizeLowercaseStringOrEmpty(toolName);
+  const record = asRecord(args);
+  const action = normalizeActionName(record?.action);
+  if (REPLAY_SAFE_TOOL_NAMES.has(normalized)) {
+    return true;
+  }
+  const readOnlyActions = READ_ONLY_TOOL_ACTIONS.get(normalized);
+  if (readOnlyActions) {
+    return action != null && readOnlyActions.has(action);
+  }
+  switch (normalized) {
+    case "process":
+      return action != null && PROCESS_REPLAY_SAFE_ACTIONS.has(action);
+    case "subagents":
+      return action == null || action === "list";
+    case "session_status":
+      return !isMutatingToolCall(normalized, args);
+    case "browser":
+      return action != null && BROWSER_READ_ONLY_ACTIONS.has(action);
+    case "computer":
+      return isComputerObservationAction(action, record?.dialogAction);
+    case "skill_workshop":
+      return action === "list" || action === "inspect" || action === "read";
+    case "transcripts":
+      return action === "status";
+    case "presence":
+      return action == null || PRESENCE_REPLAY_SAFE_ACTIONS.has(action);
+    default: {
+      if (isAutomationsToolName(normalized) || normalized === "canvas") {
+        return action != null && READ_ONLY_ACTIONS.has(action);
+      }
+      return false;
+    }
+  }
+}
+
+function buildToolActionFingerprint(
+  toolName: string,
+  args: unknown,
+  meta?: string,
+): string | undefined {
+  if (!isMutatingToolCall(toolName, args)) {
+    return undefined;
+  }
+  const normalizedTool = normalizeLowercaseStringOrEmpty(toolName);
+  // sessions_spawn has no stable target: retries adjust args (drop a rejected
+  // cwd, reword the task), so arg/meta identity never matches and a recovered
+  // failure keeps warning "Sub-agent failed". A later successful spawn in the
+  // same run is the recovery proof; keep the identity at tool level.
+  if (normalizedTool === "sessions_spawn") {
+    return `tool=${normalizedTool}`;
+  }
+  const record = asRecord(args);
+  const action = normalizeActionName(record?.action);
+  const parts = [`tool=${normalizedTool}`];
+  if (action) {
+    parts.push(`action=${action}`);
+  }
+  let hasStableTarget = false;
+  hasStableTarget =
+    appendFingerprintAlias(parts, record, "path", [
+      "path",
+      "file_path",
+      "filePath",
+      "filepath",
+      "file",
+    ]) || hasStableTarget;
+  hasStableTarget =
+    appendFingerprintAlias(parts, record, "oldpath", ["oldPath", "old_path"]) || hasStableTarget;
+  hasStableTarget =
+    appendFingerprintAlias(parts, record, "newpath", ["newPath", "new_path"]) || hasStableTarget;
+  hasStableTarget =
+    appendFingerprintAlias(parts, record, "to", ["to", "target"]) || hasStableTarget;
+  hasStableTarget =
+    appendFingerprintAlias(parts, record, "messageid", ["messageId", "message_id"]) ||
+    hasStableTarget;
+  hasStableTarget =
+    appendFingerprintAlias(parts, record, "sessionkey", ["sessionKey", "session_key"]) ||
+    hasStableTarget;
+  hasStableTarget =
+    appendFingerprintAlias(parts, record, "jobid", ["jobId", "job_id"]) || hasStableTarget;
+  hasStableTarget = appendFingerprintAlias(parts, record, "id", ["id"]) || hasStableTarget;
+  hasStableTarget = appendFingerprintAlias(parts, record, "model", ["model"]) || hasStableTarget;
+  const normalizedMeta = normalizeOptionalLowercaseString(meta?.trim().replace(/\s+/g, " "));
+  // Meta text often carries volatile details (for example "N chars").
+  // Prefer stable arg-derived keys for matching; only fall back to meta
+  // when no stable target key is available.
+  if (normalizedMeta && !hasStableTarget) {
+    parts.push(`meta=${normalizedMeta}`);
+  }
+  return parts.join("|");
+}
+
+function isFileMutatingToolName(rawName: string): boolean {
+  return FILE_MUTATING_TOOL_NAMES.has(normalizeLowercaseStringOrEmpty(rawName));
+}
+
+function readArgFingerprintValue(
+  record: Record<string, unknown> | undefined,
+  keys: readonly string[],
+): string | undefined {
+  if (!record) {
+    return undefined;
+  }
+  for (const key of keys) {
+    const normalized = normalizeFingerprintValue(record[key]);
+    if (normalized) {
+      return normalized;
+    }
+  }
+  return undefined;
+}
+
+function extractFileTarget(toolName: string, args: unknown): FileTarget | undefined {
+  if (!isFileMutatingToolName(toolName)) {
+    return undefined;
+  }
+  const record = asRecord(args);
+  const path = readArgFingerprintValue(record, FILE_TARGET_PATH_ARG_KEYS);
+  const oldpath = readArgFingerprintValue(record, FILE_TARGET_OLDPATH_ARG_KEYS);
+  if (!path && !oldpath) {
+    return undefined;
+  }
+  return {
+    ...(path !== undefined ? { path } : {}),
+    ...(oldpath !== undefined ? { oldpath } : {}),
+  };
+}
+
+function fileTargetsEqual(a: FileTarget, b: FileTarget): boolean {
+  return (a.path ?? "") === (b.path ?? "") && (a.oldpath ?? "") === (b.oldpath ?? "");
 }
 
 export function buildToolMutationState(
   toolName: string,
   args: unknown,
+  meta?: string,
   options?: { ownerKey?: string },
 ): ToolMutationState {
-  return options?.ownerKey !== undefined
-    ? { mutatingAction: true, replaySafe: false }
-    : classifyToolCall(toolName, args);
+  const ownerKey = options?.ownerKey;
+  // Bind recovery to both the concrete plugin owner and exact call arguments.
+  // A different plugin or fact must never clear an unresolved durable-state failure.
+  const actionFingerprint = ownerKey
+    ? `owner=${ownerKey}|args=${sha256Hex(stableStringify(args))}`
+    : buildToolActionFingerprint(toolName, args, meta);
+  const fileTarget = extractFileTarget(toolName, args);
+  return {
+    mutatingAction: actionFingerprint != null,
+    replaySafe: ownerKey ? false : isReplaySafeToolCall(toolName, args),
+    ...(ownerKey ? { ownerKey } : {}),
+    actionFingerprint,
+    ...(fileTarget !== undefined ? { fileTarget } : {}),
+  };
+}
+
+export function isSameToolMutationAction(existing: ToolActionRef, next: ToolActionRef): boolean {
+  if (existing.actionFingerprint != null || next.actionFingerprint != null) {
+    // For mutating flows, fail closed: only clear when both fingerprints exist
+    // and either match exactly or describe the same file-mutation target.
+    if (existing.actionFingerprint == null || next.actionFingerprint == null) {
+      return false;
+    }
+    const includesPatch = [existing.toolName, next.toolName].some(
+      (toolName) => normalizeLowercaseStringOrEmpty(toolName) === "apply_patch",
+    );
+    const sameFileTarget =
+      isFileMutatingToolName(existing.toolName) &&
+      isFileMutatingToolName(next.toolName) &&
+      existing.fileTarget !== undefined &&
+      next.fileTarget !== undefined &&
+      fileTargetsEqual(existing.fileTarget, next.fileTarget);
+    if (includesPatch) {
+      return sameFileTarget;
+    }
+    if (existing.actionFingerprint === next.actionFingerprint) {
+      return true;
+    }
+    // Cross-tool recovery: a successful file-mutation on the same `path`
+    // clears an unresolved file-mutation failure even when the tool name
+    // differs (e.g. edit→write self-heal). Compared structurally on
+    // `fileTarget` so paths containing `|` cannot over-match.
+    return sameFileTarget;
+  }
+  return existing.toolName === next.toolName && (existing.meta ?? "") === (next.meta ?? "");
 }

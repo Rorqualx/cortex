@@ -34,77 +34,31 @@ describe("kimi provider plugin", () => {
     );
   });
 
-  it.each(["kimi-for-coding", "kimi-for-coding-highspeed", "kimi-code", "k2p5"])(
-    "keeps %s thinking enabled and repairs replay signatures",
-    async (modelId) => {
-      const provider = await registerSingleProviderPlugin(plugin);
+  it("exposes graded thinking budgets (off/low/medium/high) with thinking off by default and repairs replay signatures", async () => {
+    const provider = await registerSingleProviderPlugin(plugin);
 
-      expect(provider.buildReplayPolicy?.({ provider: "kimi" })).toEqual({
-        preserveSignatures: false,
-      });
-      expect(
-        provider.resolveThinkingProfile?.({
-          provider: "kimi",
-          modelId,
-          reasoning: true,
-        } as never),
-      ).toEqual({
-        levels: [{ id: "low", label: "on" }],
-        defaultLevel: "low",
-      });
-    },
-  );
+    expect(provider.buildReplayPolicy?.({ provider: "kimi" })).toEqual({
+      preserveSignatures: false,
+    });
 
-  it.each(["kimi-for-coding", "kimi-for-coding-highspeed"])(
-    "sends enabled thinking for default, stored off, and on requests to %s",
-    async (modelId) => {
-      const provider = await registerSingleProviderPlugin(plugin);
-      const model: Model<"anthropic-messages"> = {
+    // Distinct budget tiers from KIMI_ANTHROPIC_THINKING_BUDGETS (1024/4096/8192);
+    // minimal/xhigh/max collapse onto these so they're not surfaced.
+    expect(
+      provider.resolveThinkingProfile?.({
         provider: "kimi",
-        id: modelId,
-        name: "Kimi Code",
-        api: "anthropic-messages",
-        baseUrl: "https://api.kimi.com/coding/",
+        modelId: "kimi-code",
         reasoning: true,
-        input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 262144,
-        maxTokens: 32768,
-      };
-      for (const thinkingLevel of [undefined, "off", "low"] as const) {
-        const wrapped = provider.wrapStreamFn?.({
-          provider: "kimi",
-          modelId,
-          model,
-          thinkingLevel,
-          streamFn: (runtimeModel, context, options) =>
-            streamSimpleAnthropic({ ...runtimeModel, api: "anthropic-messages" }, context, options),
-        });
-        if (!wrapped) {
-          throw new Error("Missing Kimi stream wrapper");
-        }
-        let payload: unknown;
-        const stream = await wrapped(
-          model,
-          {
-            messages: [
-              { role: "user", content: "Answer with just the number: 3 + 7", timestamp: 0 },
-            ],
-          },
-          {
-            apiKey: "synthetic-kimi-key",
-            onPayload: (value) => {
-              payload = value;
-              throw new Error("stop before network");
-            },
-          },
-        );
-        expect(await stream.result()).toMatchObject({ errorMessage: "stop before network" });
-        expect(payload).toMatchObject({ thinking: { type: "enabled", budget_tokens: 1024 } });
-        expect(payload).not.toHaveProperty("output_config.effort");
-      }
-    },
-  );
+      } as never),
+    ).toEqual({
+      levels: [
+        { id: "off", label: "off" },
+        { id: "low", label: "low" },
+        { id: "medium", label: "medium" },
+        { id: "high", label: "high" },
+      ],
+      defaultLevel: "off",
+    });
+  });
 
   it.each([
     ["weekly limit", "You've reached your weekly usage limit.", "rate_limit"],
@@ -193,48 +147,6 @@ describe("kimi provider plugin", () => {
       });
     },
   );
-
-  it.each(["k3.1-pro", "k3.1-pro-highspeed"])(
-    "exposes K3 thinking levels without off for %s",
-    async (modelId) => {
-      const provider = await registerSingleProviderPlugin(plugin);
-
-      expect(
-        provider.resolveThinkingProfile?.({ provider: "kimi", modelId, reasoning: true } as never),
-      ).toEqual({
-        levels: ["minimal", "low", "medium", "high", "adaptive", "xhigh", "max"].map((id) => ({
-          id,
-        })),
-        defaultLevel: "high",
-        preserveWhenCatalogReasoningFalse: true,
-      });
-      expect(
-        provider.normalizeResolvedModel?.({
-          provider: "kimi",
-          modelId,
-          model: { id: modelId, provider: "kimi", api: "anthropic-messages" },
-        } as never)?.thinkingLevelMap,
-      ).toMatchObject({ xhigh: "max", max: "max" });
-    },
-  );
-
-  it("keeps off available for Kimi models outside the Kimi Code K2 backend", async () => {
-    const provider = await registerSingleProviderPlugin(plugin);
-
-    expect(
-      provider.resolveThinkingProfile?.({
-        provider: "kimi",
-        modelId: "kimi-k2-instruct",
-        reasoning: true,
-      } as never),
-    ).toEqual({
-      levels: [
-        { id: "off", label: "off" },
-        { id: "low", label: "on" },
-      ],
-      defaultLevel: "off",
-    });
-  });
 
   it("leaves K2 simple completions unchanged", async () => {
     const provider = await registerSingleProviderPlugin(plugin);

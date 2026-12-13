@@ -4,8 +4,9 @@ import { DatabaseSync } from "node:sqlite";
 import { expectDefined } from "@openclaw/normalization-core";
 import { redactIdentifier } from "@openclaw/normalization-core/node-crypto";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
-import { afterAll, assert, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createDeferred } from "../../../test/helpers/promise.js";
+import { trackSqliteStatementExecutions } from "../../../test/helpers/sqlite-statement-execution-counter.js";
 import * as workerAdmission from "../../infra/sqlite-worker-operation-admission.js";
 import { sqliteWorkerOwnerProbe as probe } from "../../infra/sqlite-worker-owner-probe.test-support.js";
 import {
@@ -15,8 +16,6 @@ import {
 import {
   onInternalSessionTranscriptUpdate,
   onSessionTranscriptUpdate,
-  type InternalSessionTranscriptUpdate,
-  type SessionTranscriptUpdate,
 } from "../../sessions/transcript-events.js";
 import {
   closeOpenClawAgentDatabasesAsync,
@@ -33,55 +32,63 @@ import {
 } from "../../utils/delivery-context.read.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../io.js";
 import type { OpenClawConfig } from "../types.openclaw.js";
-import { contextBudgetStatusFixture } from "./context-budget.test-support.js";
 import {
-  applySessionEntryReplacements as replaceEntries,
+  applySessionEntryReplacements,
   applySessionPatchProjection,
   appendTranscriptEvent,
-  appendTranscriptMessage as appendMessage,
-  appendTranscriptMessageSync as appendMessageSync,
-  applySessionEntryLifecycleMutation as mutateLifecycle,
-  commitReplySessionInitialization as commitInitialization,
-  deleteSessionEntryLifecycle as deleteLifecycle,
+  appendTranscriptMessage,
+  appendTranscriptMessageSync,
+  applySessionEntryLifecycleMutation,
+  commitReplySessionInitialization,
+  createSessionEntryWithTranscript,
+  deleteSessionEntryLifecycle,
+  findTranscriptEvent,
   listSessionTranscriptInstances,
-  loadReplySessionInitializationSnapshot as loadInitialization,
-  loadSessionEntry as readEntry,
+  loadReplySessionInitializationSnapshot,
+  loadSessionEntry,
   loadSessionEntryReadOnly,
-  loadTranscriptEvents as loadEvents,
+  loadTranscriptEvents,
   markSessionAbortTarget,
   onSessionIdentityMutation,
+  openSessionEntryReadView,
+  patchSessionEntryCore,
   patchSessionEntryTarget,
-  persistSessionTranscriptTurn as persistTurn,
+  persistSessionTranscriptTurn,
   readTranscriptStatsSync,
-  recordInboundSessionMeta as recordInbound,
-  replaceSessionEntry as replaceEntry,
-  SessionInitializationAgentScopeMismatchError as ScopeMismatchError,
-  resolveSessionEntryAccessTarget as resolveEntry,
+  recordInboundSessionMeta,
+  replaceSessionEntry,
+  resetSessionEntryLifecycle,
+  SessionInitializationAgentScopeMismatchError,
+  resolveSessionEntryAccessTarget,
+  resolveSessionEntryCandidateTarget,
   resolveSessionTranscriptRuntimeTarget,
   trimSessionTranscriptForManualCompact,
-  updateSessionEntry as updateEntry,
+  updateSessionEntry,
   updateResolvedSessionEntry,
-  updateSessionLastRoute as updateRoute,
-  upsertSessionEntryCore as upsertEntry,
+  updateSessionLastRoute,
+  upsertSessionEntryCore,
 } from "./session-accessor.js";
-import {
-  loadExactSessionEntry,
-  replaceSessionEntrySync as replaceEntrySync,
-} from "./session-accessor.sqlite-entry.js";
+import { trimTranscriptForManualCompact } from "./session-accessor.sqlite-compaction.js";
+import { loadExactSessionEntry, replaceSessionEntrySync } from "./session-accessor.sqlite-entry.js";
 import { importSqliteSessionRows } from "./session-accessor.sqlite-import.test-support.js";
 import { recordSessionParticipant } from "./session-accessor.sqlite-participants.native.js";
-import { applySessionEntryCanonicalReplacements as replaceCanonicalEntries } from "./session-accessor.sqlite-replacement-projection.js";
+import { findTranscriptEventInDatabase } from "./session-accessor.sqlite-read.js";
+import { applySessionEntryCanonicalReplacements } from "./session-accessor.sqlite-replacement-projection.js";
 import {
   appendTranscriptEventSync,
-  replaceTranscriptEvents as replaceEvents,
+  replaceTranscriptEvents,
 } from "./session-accessor.sqlite-transcript-write.test-support.js";
 import { createLegacyUnsequencedTurnFixture } from "./session-accessor.transcript-turn.test-support.js";
 import { markCanonicalSessionValidationPending } from "./session-canonical-key.js";
 import { resolveSqliteTargetFromSessionStorePath } from "./session-sqlite-target.js";
-import { buildSessionTranscriptTurnExpectedState } from "./session-transcript-turn-state.js";
-import { transcriptMessage } from "./transcript-message.test-support.js";
-import type { InternalSessionEntry as SessionEntry } from "./types.js";
+import { buildRestartRecoveryExpectedState } from "./session-transcript-turn-state.js";
+import {
+  createManualCompactRecords,
+  transcriptMessage,
+} from "./transcript-message.test-support.js";
+import type { SessionEntry } from "./types.js";
 
+const cleanupArchivedSessionTranscriptsMock = vi.hoisted(() => vi.fn(async () => {}));
 const tempDirs = useSessionStoreTempDirs(
   (cleanup) =>
     afterAll(async () => {
@@ -91,145 +98,28 @@ const tempDirs = useSessionStoreTempDirs(
   "openclaw-session-accessor-",
 );
 
+vi.mock("../../gateway/session-archive.runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../gateway/session-archive.runtime.js")>();
+  return {
+    ...actual,
+    cleanupArchivedSessionTranscripts: cleanupArchivedSessionTranscriptsMock,
+  };
+});
+
 describe("session accessor seam", () => {
   let tempDir: string;
   let storePath: string;
 
-  const makeMessage = (
-    role: "user" | "assistant",
-    content: string,
-    fields: Record<string, unknown> = {},
-  ) => ({ role, content, ...fields });
-
-  const turnMessage = (...args: Parameters<typeof makeMessage>) => ({
-    message: makeMessage(...args),
-  });
-
-  const makeEntry = (
-    sessionId: string,
-    updatedAt: number,
-    fields: Partial<SessionEntry> = {},
-  ): SessionEntry => ({ sessionId, updatedAt, ...fields });
-
-  const entryScope = (sessionKey: string) => ({ sessionKey, storePath });
-
-  const agentScope = (sessionKey: string) => ({ agentId: "main", sessionKey, storePath });
-
-  const transcriptScope = (sessionId: string, sessionKey = "agent:main:main") => ({
-    agentId: "main",
-    sessionId,
-    sessionKey,
-    storePath,
-  });
-
-  function expectEntry(scope: Parameters<typeof readEntry>[0], fields: Partial<SessionEntry>) {
-    expect(readEntry(scope)).toMatchObject(fields);
+  function transcriptScope(sessionId: string, sessionKey: string) {
+    return { agentId: "main", sessionId, sessionKey, storePath };
   }
 
-  const expectHistory = (fields: Record<string, unknown>) =>
-    expect(listSessionTranscriptInstances({ agentId: "main", storePath })).toEqual(
-      containing(fields),
-    );
-
-  const containing = (...objects: Record<string, unknown>[]) =>
-    expect.arrayContaining(objects.map((object) => expect.objectContaining(object)));
-
-  function expectCleared(entry: SessionEntry | undefined, fields: (keyof SessionEntry)[]) {
-    expect(fields.map((field) => entry?.[field])).toEqual(fields.map(() => undefined));
-  }
-
-  async function captureUpdates<T>(
-    run: () => Promise<T>,
-    onUpdate?: (update: SessionTranscriptUpdate) => void,
-  ) {
-    const updates: SessionTranscriptUpdate[] = [];
-    const internalUpdates: InternalSessionTranscriptUpdate[] = [];
-    const unsubscribe = onSessionTranscriptUpdate((update) => {
-      onUpdate?.(update);
-      updates.push(update);
-    });
-    const unsubscribeInternal = onInternalSessionTranscriptUpdate((update) =>
-      internalUpdates.push(update),
-    );
-    try {
-      return { result: await run(), updates, internalUpdates };
-    } finally {
-      unsubscribe();
-      unsubscribeInternal();
-    }
-  }
-
-  function publicTarget(scope: ReturnType<typeof transcriptScope>) {
-    const { agentId, sessionId, sessionKey } = scope;
-    return { agentId, sessionId, sessionKey };
-  }
-
-  function invalidation(scope: ReturnType<typeof transcriptScope>) {
-    const target = publicTarget(scope);
-    return { target, ...target };
-  }
-
-  const replacementRow = (
-    sessionKey: string,
-    entry: SessionEntry,
-    previousSessionKeys: string[] = [],
-  ) => ({ sessionKey, entry, previousSessionKeys });
-
-  const replacementResult = (...replacements: ReturnType<typeof replacementRow>[]) => ({
-    result: undefined,
-    replacements,
-  });
-
-  function replacementFrom(
-    entries: Parameters<Parameters<typeof replaceCanonicalEntries>[0]["update"]>[0],
-    sourceKey: string,
-    patch: Partial<SessionEntry> = {},
-    targetKey = sourceKey,
-    previousKeys = targetKey === sourceKey ? [] : [sourceKey],
-  ) {
-    const entry = entries.find(({ sessionKey }) => sessionKey === sourceKey)!.entry;
-    return replacementRow(targetKey, { ...entry, ...patch }, previousKeys);
-  }
-
-  const replaceCanonical = <T>(
-    sessionKeys: string[],
-    update: Parameters<typeof replaceCanonicalEntries<T>>[0]["update"],
-    options: Pick<Parameters<typeof replaceCanonicalEntries>[0], "includeLabelOwners"> = {},
-  ) => replaceCanonicalEntries({ storePath, sessionKeys, update, ...options });
-
-  const lifecycleTarget = (sessionKey: string, storeKeys = [sessionKey]) => ({
-    storePath,
-    target: { canonicalKey: sessionKey, storeKeys },
-  });
-
-  function openDatabase(agentId = "main") {
-    const databasePath = expectDefined(
-      resolveSqliteTargetFromSessionStorePath(storePath, { agentId }).path,
-      "session database path",
-    );
-    return openOpenClawAgentDatabase({ agentId, path: databasePath });
-  }
-
-  const sqlRow = (
-    database: ReturnType<typeof openOpenClawAgentDatabase>,
-    sql: string,
-    ...values: (string | number)[]
-  ) => database.db.prepare(sql).get(...values);
-
-  const seed = (
-    scope: Parameters<typeof upsertEntry>[0],
-    sessionId: string,
-    fields: Partial<SessionEntry> = {},
-    updatedAt = 10,
-  ) => upsertEntry(scope, makeEntry(sessionId, updatedAt, fields));
-
-  async function seededTranscript(name: string, fields: Partial<SessionEntry> = {}) {
-    const scope = transcriptScope(`session-${name}`, `agent:main:${name}`);
-    await seed(scope, scope.sessionId, fields);
-    return scope;
+  function loadMainInitializationSnapshot(sessionKey: string) {
+    return loadReplySessionInitializationSnapshot({ agentId: "main", sessionKey, storePath });
   }
 
   beforeEach(() => {
+    cleanupArchivedSessionTranscriptsMock.mockReset();
     tempDir = tempDirs.make();
     storePath = path.join(tempDir, "sessions.json");
     setRuntimeConfigSnapshot({ session: { store: storePath } });
@@ -243,34 +133,52 @@ describe("session accessor seam", () => {
       expectedSessionIdHash: redactIdentifier(scope.sessionId),
       sessionKeyHash: redactIdentifier(scope.sessionKey),
     };
-    const failed = (code: string, actualSessionId?: string) => ({
+
+    expect(appendTranscriptEventSync(scope, event)).toEqual({
       ok: false,
       error: {
         ...identity,
-        code,
-        ...(actualSessionId ? { actualSessionIdHash: redactIdentifier(actualSessionId) } : {}),
+        code: "session-entry-missing",
       },
     });
-    expect(appendTranscriptEventSync(scope, event)).toEqual(failed("session-entry-missing"));
 
-    await seed(scope, "replacement-session", {}, 1);
-    const rebound = failed("session-rebound", "replacement-session");
-    expect(appendTranscriptEventSync(scope, event)).toEqual(rebound);
+    await upsertSessionEntryCore(scope, { sessionId: "replacement-session", updatedAt: 1 });
+    expect(appendTranscriptEventSync(scope, event)).toEqual({
+      ok: false,
+      error: {
+        ...identity,
+        actualSessionIdHash: redactIdentifier("replacement-session"),
+        code: "session-rebound",
+      },
+    });
     expect(
-      appendMessageSync(scope, {
+      appendTranscriptMessageSync(scope, {
         eventId: "typed-message",
         message: { role: "user", content: "late" },
       }),
-    ).toEqual(rebound);
+    ).toEqual({
+      ok: false,
+      error: {
+        ...identity,
+        actualSessionIdHash: redactIdentifier("replacement-session"),
+        code: "session-rebound",
+      },
+    });
 
-    await seed(scope, scope.sessionId, {}, 2);
+    await upsertSessionEntryCore(scope, { sessionId: scope.sessionId, updatedAt: 2 });
     expect(appendTranscriptEventSync(scope, event)).toEqual({ ok: true, value: true });
     expect(appendTranscriptEventSync(scope, event)).toEqual({ ok: true, value: false });
   });
 
   it("lists retained transcript instances across same-key session rotation", async () => {
-    const scope = agentScope("agent:main:main");
-    await seed(scope, "history-old", {
+    const scope = {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      storePath,
+    };
+    await upsertSessionEntryCore(scope, {
+      sessionId: "history-old",
+      updatedAt: 10,
       pluginOwnerId: "history-owner",
       hookExternalContentSource: "webhook",
       acp: {
@@ -282,74 +190,206 @@ describe("session accessor seam", () => {
         lastActivityAt: 10,
       },
     });
-    await appendMessage(
+    await appendTranscriptMessage(
       { ...scope, sessionId: "history-old" },
-      turnMessage("assistant", "old transcript"),
+      { message: { role: "assistant", content: "old transcript" } },
     );
-    await replaceEntry(scope, makeEntry("history-old", 15));
-    await seed(scope, "history-new", {}, 20);
-    await appendMessage(
+    await replaceSessionEntry(scope, { sessionId: "history-old", updatedAt: 15 });
+    await upsertSessionEntryCore(scope, { sessionId: "history-new", updatedAt: 20 });
+    await appendTranscriptMessage(
       { ...scope, sessionId: "history-new" },
-      turnMessage("assistant", "new transcript"),
+      { message: { role: "assistant", content: "new transcript" } },
     );
+
     const instances = listSessionTranscriptInstances({ agentId: "main", storePath });
     expect(instances.map((instance) => instance.sessionId).toSorted()).toEqual([
       "history-new",
       "history-old",
     ]);
     expect(instances).toEqual(
-      containing({
-        acpOwned: true,
-        entry: expect.objectContaining({
-          hookExternalContentSource: "webhook",
-          pluginOwnerId: "history-owner",
+      expect.arrayContaining([
+        expect.objectContaining({
+          acpOwned: true,
+          entry: expect.objectContaining({
+            hookExternalContentSource: "webhook",
+            pluginOwnerId: "history-owner",
+          }),
+          provenanceKnown: true,
+          sessionId: "history-old",
+          sessionKey: "agent:main:main",
+          updatedAtMs: expect.any(Number),
         }),
-        provenanceKnown: true,
-        sessionId: "history-old",
-        sessionKey: "agent:main:main",
-        updatedAtMs: expect.any(Number),
-      }),
+      ]),
     );
 
-    const times = (rows: typeof instances) =>
-      new Map(rows.map((instance) => [instance.sessionId, instance.updatedAtMs]));
-    const transcriptTimes = times(instances);
-    await upsertEntry(scope, { label: "renamed", updatedAt: Date.now() + 60_000 });
-    expect(times(listSessionTranscriptInstances({ agentId: "main", storePath }))).toEqual(
-      transcriptTimes,
+    const transcriptTimes = new Map(
+      instances.map((instance) => [instance.sessionId, instance.updatedAtMs]),
     );
+    await upsertSessionEntryCore(scope, { label: "renamed", updatedAt: Date.now() + 60_000 });
+    expect(
+      new Map(
+        listSessionTranscriptInstances({ agentId: "main", storePath }).map((instance) => [
+          instance.sessionId,
+          instance.updatedAtMs,
+        ]),
+      ),
+    ).toEqual(transcriptTimes);
   });
 
   it("keeps migrated unknown provenance unknown while the session remains current", async () => {
     const sessionKey = "agent:main:migrated-plugin";
-    const sessionId = "migrated-plugin-session";
-    const scope = transcriptScope(sessionId, sessionKey);
-    const fields = { pluginOwnerId: "plugin-owner" };
-    const unknownHistory = {
-      entry: expect.objectContaining(fields),
-      provenanceKnown: false,
-      sessionId,
-    };
-    await seed(scope, sessionId, fields);
-    await appendMessage(scope, turnMessage("assistant", "plugin transcript"));
-    const database = openDatabase();
+    await upsertSessionEntryCore(
+      { agentId: "main", sessionKey, storePath },
+      {
+        sessionId: "migrated-plugin-session",
+        pluginOwnerId: "plugin-owner",
+        updatedAt: 10,
+      },
+    );
+    await appendTranscriptMessage(
+      { agentId: "main", sessionId: "migrated-plugin-session", sessionKey, storePath },
+      { message: { role: "assistant", content: "plugin transcript" } },
+    );
+    const databasePath = resolveSqliteTargetFromSessionStorePath(storePath, {
+      agentId: "main",
+    }).path;
+    expect(databasePath).toBeDefined();
+    const database = openOpenClawAgentDatabase({
+      agentId: "main",
+      path: databasePath,
+    });
     database.db
       .prepare(
         "UPDATE session_windows SET session_entry_provenance = 0, plugin_owner_id = NULL WHERE session_id = ?",
       )
-      .run(sessionId);
-    expectHistory(unknownHistory);
-    await seed(scope, sessionId, { ...fields, label: "updated" }, 15);
-    expectHistory(unknownHistory);
-    await seed(scope, "replacement-session", {}, 20);
-    expectHistory({ provenanceKnown: false, sessionId });
+      .run("migrated-plugin-session");
+
+    expect(listSessionTranscriptInstances({ agentId: "main", storePath })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          entry: expect.objectContaining({ pluginOwnerId: "plugin-owner" }),
+          provenanceKnown: false,
+          sessionId: "migrated-plugin-session",
+        }),
+      ]),
+    );
+
+    await upsertSessionEntryCore(
+      { agentId: "main", sessionKey, storePath },
+      {
+        sessionId: "migrated-plugin-session",
+        label: "updated",
+        pluginOwnerId: "plugin-owner",
+        updatedAt: 15,
+      },
+    );
+    expect(listSessionTranscriptInstances({ agentId: "main", storePath })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          entry: expect.objectContaining({ pluginOwnerId: "plugin-owner" }),
+          provenanceKnown: false,
+          sessionId: "migrated-plugin-session",
+        }),
+      ]),
+    );
+
+    await upsertSessionEntryCore(
+      { agentId: "main", sessionKey, storePath },
+      { sessionId: "replacement-session", updatedAt: 20 },
+    );
+    expect(listSessionTranscriptInstances({ agentId: "main", storePath })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          provenanceKnown: false,
+          sessionId: "migrated-plugin-session",
+        }),
+      ]),
+    );
+  });
+
+  it("finds the newest matching transcript event without loading the whole transcript", async () => {
+    const header = { type: "session", id: "session-find", timestamp: 1 };
+    const older = { type: "message", id: "m1", message: { role: "assistant", tag: "old" } };
+    const newer = { type: "message", id: "m2", message: { role: "assistant", tag: "new" } };
+    await upsertSessionEntryCore(
+      { sessionKey: "agent:main:main", storePath },
+      { sessionId: "session-find", updatedAt: 10 },
+    );
+    await replaceTranscriptEvents(
+      { agentId: "main", sessionId: "session-find", sessionKey: "agent:main:main", storePath },
+      [header, older, newer],
+    );
+
+    const databasePath = expectDefined(
+      resolveSqliteTargetFromSessionStorePath(storePath, { agentId: "main" }).path,
+      "transcript find database path",
+    );
+    const database = openOpenClawAgentDatabase({ agentId: "main", path: databasePath });
+    const originalPrepare = database.db.prepare.bind(database.db);
+    let transcriptRowsRead = 0;
+    // Count SQLite rows rather than matcher calls: eager materialization happens before matching.
+    const prepareSpy = vi.spyOn(database.db, "prepare").mockImplementation((sql) => {
+      const statement = originalPrepare(sql);
+      return new Proxy(statement, {
+        get(target, property) {
+          if (property === "iterate") {
+            return (...params: Parameters<typeof target.iterate>) => {
+              const iterator = target.iterate(...params);
+              return (function* () {
+                for (const row of iterator) {
+                  if ("event_json" in row) {
+                    transcriptRowsRead += 1;
+                  }
+                  yield row;
+                }
+              })() as ReturnType<typeof target.iterate>;
+            };
+          }
+          const value = Reflect.get(target, property, target) as unknown;
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+    const seen: unknown[] = [];
+    const found = await Promise.resolve()
+      .then(() =>
+        findTranscriptEventInDatabase(database, "session-find", (event) => {
+          seen.push(event);
+          return (event as { type?: string }).type === "message";
+        }),
+      )
+      .finally(() => prepareSpy.mockRestore());
+    // Newest-first with early exit: the older message is never visited.
+    expect(found).toEqual({ event: newer });
+    expect(seen).toEqual([newer]);
+    expect(transcriptRowsRead).toBe(1);
+
+    await replaceTranscriptEvents(
+      { agentId: "main", sessionId: "session-falsy", sessionKey: "agent:main:falsy", storePath },
+      [false],
+    );
+    const falsy = await findTranscriptEvent(
+      { sessionId: "session-falsy", sessionKey: "agent:main:falsy", storePath },
+      { kind: "latest" },
+    );
+    expect(falsy).toEqual({ event: false });
+
+    const missing = await findTranscriptEvent(
+      { sessionId: "session-absent", sessionKey: "agent:main:main", storePath },
+      { kind: "latest" },
+    );
+    expect(missing).toBeUndefined();
   });
 
   it("preserves activity timestamps across inbound meta and last-route updates", async () => {
     const sessionKey = "agent:main:webchat:dm:user-2";
     const anchorUpdatedAt = Date.now() - 60_000;
-    await replaceEntry(entryScope(sessionKey), makeEntry("session-2", anchorUpdatedAt));
-    await recordInbound({
+    await replaceSessionEntry(
+      { sessionKey, storePath },
+      { sessionId: "session-2", updatedAt: anchorUpdatedAt },
+    );
+
+    await recordInboundSessionMeta({
       storePath,
       sessionKey,
       ctx: {
@@ -362,16 +402,20 @@ describe("session accessor seam", () => {
         OriginatingTo: "webchat:user-2",
       },
     });
-    const entry = readEntry(entryScope(sessionKey));
-    expect([entry?.delivery, entry?.updatedAt]).toEqual([{ kind: "internal" }, anchorUpdatedAt]);
-    const routed = await updateRoute({
+    const afterMeta = loadSessionEntry({ sessionKey, storePath });
+    expect(afterMeta?.delivery).toEqual({ kind: "internal" });
+    // Inbound metadata must not count as activity; idle reset relies on
+    // updatedAt moving only for real session turns.
+    expect(afterMeta?.updatedAt).toBe(anchorUpdatedAt);
+
+    const routed = await updateSessionLastRoute({
       storePath,
       sessionKey,
       channel: "webchat",
       to: "webchat:user-2",
     });
     expect(routed?.delivery).toEqual({ kind: "internal" });
-    const afterRoute = readEntry(entryScope(sessionKey));
+    const afterRoute = loadSessionEntry({ sessionKey, storePath });
     expect(deliveryContextFromSession(afterRoute)).toBeUndefined();
     expect(sessionDeliveryRoute(afterRoute)).toBeUndefined();
     expect(afterRoute?.updatedAt).toBe(anchorUpdatedAt);
@@ -379,8 +423,7 @@ describe("session accessor seam", () => {
 
   it("preserves the conversation route when public metadata callers supply legacy heartbeat context", async () => {
     const provider = "heartbeat";
-    const scope = entryScope("agent:main:main");
-    const address = { accountId: "work", to: "C123", threadId: "thread-1" };
+    const scope = { sessionKey: "agent:main:main", storePath };
     const delivery: SessionEntry["delivery"] = {
       kind: "external",
       route: {
@@ -389,26 +432,40 @@ describe("session accessor seam", () => {
         target: { to: "C123" },
         thread: { id: "thread-1" },
       },
-      context: { channel: "slack", ...address },
-      origin: { ...address, provider: "slack", surface: "slack", nativeChannelId: "C123" },
+      context: { channel: "slack", accountId: "work", to: "C123", threadId: "thread-1" },
+      origin: {
+        provider: "slack",
+        surface: "slack",
+        to: "C123",
+        accountId: "work",
+        threadId: "thread-1",
+        nativeChannelId: "C123",
+      },
     };
-    await replaceEntry(scope, makeEntry("session-legacy-wake", 10, { delivery }));
-    const meta = {
+    await replaceSessionEntry(scope, {
+      sessionId: "session-legacy-wake",
+      updatedAt: 10,
+      delivery,
+    });
+
+    await recordInboundSessionMeta({
       ...scope,
       ctx: { Provider: provider, Surface: provider, OriginatingChannel: provider },
-    };
-    await recordInbound(meta);
-    expect(readEntry(scope)?.delivery).toEqual(delivery);
+    });
+    expect(loadSessionEntry(scope)?.delivery).toEqual(delivery);
 
-    await updateRoute(meta);
-    expect(readEntry(scope)?.delivery).toEqual(delivery);
+    await updateSessionLastRoute({
+      ...scope,
+      ctx: { Provider: provider, Surface: provider, OriginatingChannel: provider },
+    });
+    expect(loadSessionEntry(scope)?.delivery).toEqual(delivery);
   });
 
   it("runs the last-route ownership guard at the SQLite commit edge", async () => {
     const sessionKey = "agent:main:webchat:dm:revoked-route";
 
     await expect(
-      updateRoute({
+      updateSessionLastRoute({
         storePath,
         sessionKey,
         channel: "webchat",
@@ -419,42 +476,165 @@ describe("session accessor seam", () => {
       }),
     ).rejects.toThrow("route owner changed");
 
-    expect(readEntry(entryScope(sessionKey))).toBeUndefined();
+    expect(loadSessionEntry({ sessionKey, storePath })).toBeUndefined();
   });
 
   it("rejects alias targets and keeps canonical lifecycle mutations explicit", async () => {
-    await replaceEntry(entryScope("agent:main:work"), makeEntry("canonical-session", Date.now()));
-    await replaceEntry(entryScope("agent:main:main"), makeEntry("legacy-session", Date.now()));
-    for (const storeKeys of [["agent:main:work", "agent:main:main"], ["agent:main:main"]]) {
-      await expect(
-        patchSessionEntryTarget(lifecycleTarget("agent:main:work", storeKeys), () => ({
-          label: "patched alias",
-        })),
-      ).rejects.toThrow("openclaw doctor --fix");
-    }
-    await deleteLifecycle({ ...lifecycleTarget("agent:main:main"), archiveTranscript: false });
-    await patchSessionEntryTarget(lifecycleTarget("agent:main:work"), () => ({ label: "patched" }));
-    expect(readEntry(entryScope("agent:main:work"))?.label).toBe("patched");
+    await replaceSessionEntry(
+      { sessionKey: "agent:main:work", storePath },
+      { sessionId: "canonical-session", updatedAt: 10 },
+    );
+    await replaceSessionEntry(
+      { sessionKey: "agent:main:main", storePath },
+      { sessionId: "legacy-session", updatedAt: 20 },
+    );
+    const notify = vi.fn();
+    onTestFinished(onSessionIdentityMutation(notify));
+    await expect(
+      patchSessionEntryTarget(
+        {
+          storePath,
+          target: {
+            canonicalKey: "agent:main:work",
+            storeKeys: ["agent:main:work", "agent:main:main"],
+          },
+        },
+        () => ({ label: "patched" }),
+      ),
+    ).rejects.toThrow("openclaw doctor --fix");
+    await expect(
+      patchSessionEntryTarget(
+        {
+          storePath,
+          target: {
+            canonicalKey: "agent:main:work",
+            storeKeys: ["agent:main:main"],
+          },
+        },
+        () => ({ label: "patched alias" }),
+      ),
+    ).rejects.toThrow("openclaw doctor --fix");
+    await deleteSessionEntryLifecycle({
+      archiveTranscript: false,
+      storePath,
+      target: {
+        canonicalKey: "agent:main:main",
+        storeKeys: ["agent:main:main"],
+      },
+    });
+    await patchSessionEntryTarget(
+      {
+        storePath,
+        target: {
+          canonicalKey: "agent:main:work",
+          storeKeys: ["agent:main:work"],
+        },
+      },
+      () => ({ label: "patched" }),
+    );
+    const sessionKey = "agent:main:other";
+    const scope = { sessionKey, storePath };
+    await replaceSessionEntry(scope, { sessionId: "created", updatedAt: 10 });
+    await patchSessionEntryCore(scope, () => ({ label: "same identity" }));
+    await replaceSessionEntry(scope, { sessionId: "replaced", updatedAt: 20 });
+    const target = { canonicalKey: sessionKey, storeKeys: [sessionKey] };
+    await resetSessionEntryLifecycle({
+      buildNextEntry: () => ({ sessionId: "reset", updatedAt: 30 }),
+      storePath,
+      target,
+    });
+    await deleteSessionEntryLifecycle({ archiveTranscript: false, storePath, target });
+
+    expect(notify.mock.calls.map(([event]) => event.kind)).toEqual([
+      "delete",
+      "create",
+      "replace",
+      "reset",
+      "delete",
+    ]);
   });
 
   it("rejects non-canonical lineage without poisoning the store", async () => {
-    const scope = agentScope("agent:main:child");
+    const sessionKey = "agent:main:child";
     for (const entry of [{ parentSessionKey: "Agent:Main:Parent " }, { spawnedBy: " " }]) {
-      await expect(replaceEntry(scope, makeEntry("child", 10, entry))).rejects.toThrow(
-        "openclaw doctor --fix",
-      );
+      await expect(
+        replaceSessionEntry(
+          { agentId: "main", sessionKey, storePath },
+          { ...entry, sessionId: "child", updatedAt: 10 },
+        ),
+      ).rejects.toThrow("openclaw doctor --fix");
     }
-    expect(readEntry(scope)).toBeUndefined();
+    expect(loadSessionEntry({ agentId: "main", sessionKey, storePath })).toBeUndefined();
 
-    const child = makeEntry("child", 10, { parentSessionKey: "agent:main:parent" });
-    await replaceEntry(scope, child);
-    expectEntry(scope, { parentSessionKey: child.parentSessionKey, sessionId: child.sessionId });
+    await replaceSessionEntry(
+      { agentId: "main", sessionKey, storePath },
+      {
+        parentSessionKey: "agent:main:parent",
+        sessionId: "child",
+        updatedAt: 10,
+      },
+    );
+    expect(loadSessionEntry({ agentId: "main", sessionKey, storePath })).toMatchObject({
+      parentSessionKey: "agent:main:parent",
+      sessionId: "child",
+    });
   });
 
-  it.each(["ops", "retired"])(
-    "preserves fixed global owner %s after canonicalizing the requested key",
-    async (storeOwner) => {
-      const sessionKey = "agent:research:main";
+  it.each([
+    { sessionKey: "global", agentId: "research", global: true },
+    { sessionKey: "main", agentId: "research", global: false },
+  ])(
+    "keeps logical owner reads and updates isolated for $sessionKey with owner $agentId",
+    async ({ sessionKey, agentId: requestedAgentId, global }) => {
+      const cfg: OpenClawConfig = {
+        session: {
+          store: path.join(tempDir, "{agentId}.json"),
+          scope: global ? "global" : undefined,
+        },
+        agents: { entries: { research: {}, ops: {} } },
+      };
+      const canonicalKey = global ? "global" : "agent:research:main";
+      for (const agentId of ["research", "ops"]) {
+        await upsertSessionEntryCore(
+          {
+            agentId,
+            sessionKey: global ? "global" : `agent:${agentId}:main`,
+            storePath: path.join(tempDir, `${agentId}.json`),
+          },
+          { sessionId: `${agentId}-session`, updatedAt: 1, label: agentId },
+        );
+      }
+      const scope = { cfg, sessionKey, agentId: requestedAgentId };
+
+      expect(resolveSessionEntryAccessTarget(scope)).toMatchObject({
+        agentId: "research",
+        canonicalKey,
+        entry: { sessionId: "research-session", label: "research" },
+      });
+      const updated = await updateResolvedSessionEntry(scope, (entry) => {
+        entry.label = "updated research";
+        return entry.sessionId;
+      });
+
+      expect(updated).toMatchObject({ found: true, result: "research-session", canonicalKey });
+      expect(resolveSessionEntryAccessTarget(scope).entry?.label).toBe("updated research");
+      expect(
+        loadSessionEntry({
+          agentId: "ops",
+          sessionKey: global ? "global" : "agent:ops:main",
+          storePath: path.join(tempDir, "ops.json"),
+        })?.label,
+      ).toBe("ops");
+    },
+  );
+
+  it.each(
+    ["ops", "retired"].flatMap((storeOwner) =>
+      ["agent:research:main"].map((sessionKey) => ({ storeOwner, sessionKey })),
+    ),
+  )(
+    "preserves fixed global owner $storeOwner after canonicalizing $sessionKey",
+    async ({ storeOwner, sessionKey }) => {
       const sharedStorePath = path.join(tempDir, "shared.sqlite");
       const storedScope = {
         agentId: storeOwner,
@@ -462,7 +642,11 @@ describe("session accessor seam", () => {
         storePath: sharedStorePath,
         sessionKey: "global",
       };
-      await seed(storedScope, `${storeOwner}-session`, { label: "original owner label" }, 1);
+      await upsertSessionEntryCore(storedScope, {
+        sessionId: `${storeOwner}-session`,
+        updatedAt: 1,
+        label: "original owner label",
+      });
       const cfg: OpenClawConfig = {
         session: { store: sharedStorePath, scope: "global" },
         agents: {
@@ -473,7 +657,7 @@ describe("session accessor seam", () => {
       const scope = { cfg, sessionKey, agentId: "research" };
       const expectedError = storeOwner === "retired" ? "retired" : 'belongs to "ops"';
 
-      expect.soft(() => resolveEntry(scope)).toThrow(expectedError);
+      expect.soft(() => resolveSessionEntryAccessTarget(scope)).toThrow(expectedError);
       await expect
         .soft(
           updateResolvedSessionEntry(scope, (entry) => {
@@ -481,67 +665,63 @@ describe("session accessor seam", () => {
           }),
         )
         .rejects.toThrow(expectedError);
-      expect(readEntry(storedScope)?.label).toBe("original owner label");
+      expect(loadSessionEntry(storedScope)?.label).toBe("original owner label");
     },
   );
 
-  it.each(["default store", "durable sessionStore fallback"])(
-    "rejects a %s transcript turn when the session id rotates mid-append (#119221)",
-    async (source) => {
-      if (source === "default store") {
-        setRuntimeConfigSnapshot({});
-      }
-      const stateDir = path.join(tempDir, "state-rotate-default");
-      const expectedStorePath =
-        source === "default store"
-          ? path.join(stateDir, "agents", "main", "sessions", "sessions.json")
-          : storePath;
-      // Both implicit default lookup and an empty mirror must resolve persisted
-      // ownership and recheck it after the append predicate.
-      const scope = {
-        agentId: "main",
-        ...(source === "default store"
-          ? { env: { ...process.env, OPENCLAW_STATE_DIR: stateDir } }
-          : { storePath, sessionStore: {} }),
-        sessionId: "old-default-rotate",
-        sessionKey: "agent:main:default-rotate",
-      };
-      await replaceEntry(
-        { ...scope, storePath: expectedStorePath },
-        makeEntry(scope.sessionId, Date.now()),
-      );
-      const result = await persistTurn(scope, {
-        ...(source === "default store" ? { config: {} } : {}),
-        messages: [
-          {
-            ...turnMessage("user", "default-rotate-hello", { timestamp: Date.now() }),
-            shouldAppend: () => {
-              replaceEntrySync(
-                { ...scope, storePath: expectedStorePath },
-                makeEntry("new-default-rotate", Date.now()),
-              );
-              return true;
-            },
+  it("rejects a default-store transcript turn when the session id rotates mid-append", async () => {
+    setRuntimeConfigSnapshot({});
+    // Caller omits storePath; resolveTranscriptTurnTarget derives the default
+    // store. The guarded path must still apply so rotation is visible.
+    const stateDir = path.join(tempDir, "state-rotate-default");
+    const expectedStorePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+    const scope = {
+      agentId: "main",
+      env: { ...process.env, OPENCLAW_STATE_DIR: stateDir },
+      sessionId: "old-default-rotate",
+      sessionKey: "agent:main:default-rotate",
+    };
+    await replaceSessionEntry(
+      { ...scope, storePath: expectedStorePath },
+      { sessionId: scope.sessionId, updatedAt: Date.now() },
+    );
+
+    const result = await persistSessionTranscriptTurn(scope, {
+      config: {},
+      messages: [
+        {
+          message: { role: "user", content: "default-rotate-hello", timestamp: Date.now() },
+          shouldAppend: () => {
+            replaceSessionEntrySync(
+              { ...scope, storePath: expectedStorePath },
+              { sessionId: "new-default-rotate", updatedAt: Date.now() },
+            );
+            return true;
           },
-        ],
-        touchSessionEntry: true,
-        updateMode: "none",
-      });
+        },
+      ],
+      touchSessionEntry: true,
+      updateMode: "none",
+    });
 
-      expect(result.rejectedReason).toBe("session-rebound");
-      await expect(
-        loadEvents({ ...scope, storePath: expectedStorePath }),
-      ).resolves.not.toContainEqual(
-        expect.objectContaining({
-          type: "message",
-          message: expect.objectContaining({ content: "default-rotate-hello" }),
-        }),
-      );
-    },
-  );
+    expect(result.rejectedReason).toBe("session-rebound");
+    await expect(
+      loadTranscriptEvents({ ...scope, storePath: expectedStorePath }),
+    ).resolves.not.toContainEqual(
+      expect.objectContaining({
+        type: "message",
+        message: expect.objectContaining({ content: "default-rotate-hello" }),
+      }),
+    );
+  });
 
   it("keeps sessionStore-mirrored transcript turns on the legacy append path (#119221)", async () => {
-    // Deliberately seed only the memory mirror: no persisted row can pass the guarded append.
+    // Mirror-only sessionStore callers (entry from memory, not a persisted
+    // SQLite row) must stay on the legacy append — the guarded transaction
+    // requires a persisted row to validate and would reject as session-rebound.
+    // Populate the mirror with an entry and deliberately create NO SQLite row,
+    // so resolveTranscriptTurnTarget resolves from the mirror (resolved.existing)
+    // and loadSessionEntry finds nothing — entryFromPersistedStore stays false.
     const sessionStore = {} as Record<string, import("./types.js").SessionEntry>;
     const scope = {
       agentId: "main",
@@ -550,15 +730,25 @@ describe("session accessor seam", () => {
       storePath,
       sessionStore,
     };
-    sessionStore[scope.sessionKey] = { sessionId: scope.sessionId, updatedAt: Date.now() };
-    const result = await persistTurn(scope, {
-      messages: [turnMessage("user", "mirror-only-hello", { timestamp: Date.now() })],
+    sessionStore[scope.sessionKey] = {
+      sessionId: scope.sessionId,
+      updatedAt: Date.now(),
+    };
+    // No replaceSessionEntry: the SQLite store has no row for this key.
+
+    const result = await persistSessionTranscriptTurn(scope, {
+      messages: [
+        {
+          message: { role: "user", content: "mirror-only-hello", timestamp: Date.now() },
+        },
+      ],
       touchSessionEntry: true,
       updateMode: "none",
     });
 
+    // No session-rebound — the legacy append accepted the message.
     expect(result.rejectedReason).toBeUndefined();
-    expect(result.messages.filter((m) => m.appended)).toHaveLength(1);
+    expect(result.appendedCount).toBe(1);
   });
 
   it("does not create database state for rejected memory-only transcript turns", async () => {
@@ -580,38 +770,213 @@ describe("session accessor seam", () => {
       ).toBeUndefined();
       expect(fs.existsSync(databasePath)).toBe(false);
 
-      const result = await persistTurn(
+      const result = await persistSessionTranscriptTurn(
         { agentId, env, sessionId, sessionKey, storePath: memoryStorePath, ...memorySource },
         {
-          messages: [{ ...turnMessage("user", "rejected-memory-only"), shouldAppend: () => false }],
+          messages: [
+            {
+              message: { role: "user", content: "rejected-memory-only" },
+              shouldAppend: () => false,
+            },
+          ],
           touchSessionEntry: true,
           updateMode: "none",
         },
       );
 
-      expect(result).toMatchObject({ messages: [] });
+      expect(result).toMatchObject({ appendedCount: 0, messages: [] });
       expect(fs.existsSync(databasePath)).toBe(false);
       expect(isOpenClawAgentDatabaseOpen(databasePath)).toBe(false);
       expect(listOpenClawRegisteredAgentDatabases({ env })).toEqual([]);
     }
   });
 
-  const pendingFinalDelivery: SessionEntry["pendingFinalDelivery"] = {
-    kind: "replayable",
-    text: "durable reply",
-    createdAt: 11,
-    context: { channel: "discord", to: "channel-1" },
-    intentId: "intent-1",
-  };
+  it("guards durable sessionStore transcript turns when the entry falls back to SQLite (#119221)", async () => {
+    // sessionStore mirror is empty (no entry for the key), so resolveTranscriptTurnTarget
+    // falls back to loadSessionEntry (SQLite). The entry is persisted — the guarded
+    // path must apply and reject on rotation.
+    const scope = {
+      agentId: "main",
+      sessionId: "durable-fallback-session",
+      sessionKey: "agent:main:durable-fallback",
+      storePath,
+      sessionStore: {} as Record<string, import("./types.js").SessionEntry>,
+    };
+    await replaceSessionEntry(
+      { sessionKey: scope.sessionKey, storePath },
+      { sessionId: scope.sessionId, updatedAt: Date.now() },
+    );
 
-  it.each<{
-    name: string;
-    initial: Partial<SessionEntry>;
-    concurrent: Partial<SessionEntry>;
-    prepared: Partial<SessionEntry>;
-    expected: Partial<SessionEntry>;
-    keepSnapshot?: boolean;
-  }>([
+    const result = await persistSessionTranscriptTurn(scope, {
+      messages: [
+        {
+          message: { role: "user", content: "durable-fallback-hello", timestamp: Date.now() },
+          shouldAppend: () => {
+            replaceSessionEntrySync(
+              { sessionKey: scope.sessionKey, storePath },
+              { sessionId: "new-durable-fallback", updatedAt: Date.now() },
+            );
+            return true;
+          },
+        },
+      ],
+      touchSessionEntry: true,
+      updateMode: "none",
+    });
+
+    expect(result.rejectedReason).toBe("session-rebound");
+  });
+
+  it("keeps the session entry unchanged when entry preparation is rejected", async () => {
+    const scope = {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      storePath,
+    };
+    await upsertSessionEntryCore(scope, {
+      sessionId: "pending-session",
+      updatedAt: 10,
+      initializationPending: true,
+    });
+    const before = loadSessionEntry(scope);
+
+    const rejected = await createSessionEntryWithTranscript(scope, () => ({
+      ok: false,
+      error: "still initializing",
+    }));
+
+    expect(rejected).toEqual({
+      ok: false,
+      error: "still initializing",
+      phase: "entry",
+    });
+    expect(loadSessionEntry({ ...scope, readConsistency: "latest" })).toEqual(before);
+  });
+
+  it("commits reply session initialization with a guarded snapshot", async () => {
+    const sessionKey = "agent:main:main";
+    const previousTranscript = path.join(tempDir, "previous.jsonl");
+    fs.writeFileSync(
+      previousTranscript,
+      `${JSON.stringify({
+        type: "session",
+        version: 3,
+        id: "previous-session",
+        timestamp: new Date().toISOString(),
+      })}\n`,
+      "utf8",
+    );
+    await upsertSessionEntryCore(
+      { sessionKey, storePath },
+      {
+        sessionFile: previousTranscript,
+        sessionId: "previous-session",
+        updatedAt: 10,
+      },
+    );
+
+    const snapshot = await loadMainInitializationSnapshot(sessionKey);
+    const committed = await commitReplySessionInitialization({
+      activeSessionKey: sessionKey,
+      agentId: "main",
+      expectedRevision: snapshot.revision,
+      previousEntry: snapshot.currentEntry,
+      sessionEntry: {
+        sessionId: "next-session",
+        updatedAt: 20,
+      },
+      sessionKey,
+      storePath,
+    });
+
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) {
+      throw new Error("expected reply session initialization to commit");
+    }
+    expect(committed.sessionEntry.sessionFile).toBe(`sqlite:main:next-session:${storePath}`);
+    expect(committed.sessionStoreView[sessionKey]).toMatchObject({
+      sessionId: "next-session",
+      sessionFile: committed.sessionEntry.sessionFile,
+    });
+    expect(committed.previousSessionTranscript.transcriptArchived).toBe(true);
+    expect(fs.existsSync(previousTranscript)).toBe(false);
+  });
+
+  it("does not reuse the previous transcript file when initialization rotates session ids", async () => {
+    const sessionKey = "agent:main:main";
+    const previousTranscript = path.join(tempDir, "previous-rotation.jsonl");
+    await upsertSessionEntryCore(
+      { sessionKey, storePath },
+      {
+        sessionFile: previousTranscript,
+        sessionId: "previous-rotation",
+        updatedAt: 10,
+      },
+    );
+
+    const snapshot = await loadMainInitializationSnapshot(sessionKey);
+    const committed = await commitReplySessionInitialization({
+      activeSessionKey: sessionKey,
+      agentId: "main",
+      expectedRevision: snapshot.revision,
+      previousEntry: snapshot.currentEntry,
+      sessionEntry: {
+        ...snapshot.currentEntry,
+        sessionFile: snapshot.currentEntry?.sessionFile,
+        sessionId: "next-rotation",
+        updatedAt: 20,
+      },
+      sessionKey,
+      storePath,
+    });
+
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) {
+      throw new Error("expected reply session initialization to commit");
+    }
+    expect(committed.sessionEntry.sessionFile).toBe(`sqlite:main:next-rotation:${storePath}`);
+  });
+
+  it("commits when the writer cache and disk hydrate the skills snapshot in different key order", async () => {
+    const sessionKey = "agent:main:main";
+    // >=512 chars so persistence externalizes the prompt to a blob (promptRef on
+    // disk, hydrated prompt kept in the writer cache).
+    const prompt = "workspace skills prompt line\n".repeat(32);
+    // Builder key order: prompt first (src/skills/loading/workspace.ts); disk
+    // hydration re-attaches prompt last (skill-prompt-blobs.ts). Same data,
+    // different JSON.stringify — the revision guard must treat them as equal.
+    await upsertSessionEntryCore(
+      { sessionKey, storePath },
+      {
+        sessionId: "hydration-session",
+        updatedAt: 10,
+        skillsSnapshot: { prompt, skills: [{ name: "demo" }], version: 3 },
+      },
+    );
+
+    const snapshot = await loadReplySessionInitializationSnapshot({
+      agentId: "main",
+      sessionKey,
+      storePath,
+    });
+    const committed = await commitReplySessionInitialization({
+      activeSessionKey: sessionKey,
+      agentId: "main",
+      expectedRevision: snapshot.revision,
+      previousEntry: snapshot.currentEntry,
+      sessionEntry: {
+        ...snapshot.currentEntry,
+        sessionId: "hydration-session",
+        updatedAt: 20,
+      },
+      sessionKey,
+      storePath,
+    });
+
+    expect(committed.ok).toBe(true);
+  });
+
+  it.each([
     {
       name: "preserves concurrent optional additions when prepared fields are undefined",
       initial: {},
@@ -619,41 +984,27 @@ describe("session accessor seam", () => {
       prepared: { modelOverride: undefined, modelOverrideSource: undefined },
       expected: { modelOverride: "channel-model", modelOverrideSource: "user" },
     },
-    {
-      name: "does not restore pending final delivery metadata cleared after the snapshot",
-      initial: { pendingFinalDelivery },
-      concurrent: { pendingFinalDelivery: undefined },
-      prepared: {},
-      expected: {},
-      keepSnapshot: true,
-    },
-    {
-      name: "does not merge old-session delivery metadata into a rotated session",
-      initial: {},
-      concurrent: { pendingFinalDelivery },
-      prepared: { sessionId: "new-session" },
-      expected: { sessionId: "new-session" },
-    },
-  ])("$name", async ({ initial, concurrent, prepared, expected, keepSnapshot }) => {
+  ] as const)("$name", async ({ initial, concurrent, prepared, expected }) => {
     const sessionKey = "agent:main:main";
-    const scope = entryScope(sessionKey);
-    await upsertEntry(scope, { sessionId: "existing-session", updatedAt: 10, ...initial });
-    const snapshot = await loadInitialization({ agentId: "main", ...scope });
-    expect(snapshot.currentEntry).toBeDefined();
-    const current = expectDefined(readEntry(scope), "existing session entry");
-    const concurrentEntry = { ...current, ...concurrent };
-    if (keepSnapshot) {
-      delete concurrentEntry.pendingFinalDelivery;
-    }
-    await replaceEntry(scope, concurrentEntry);
+    const scope = { sessionKey, storePath };
+    await upsertSessionEntryCore(scope, {
+      sessionId: "existing-session",
+      updatedAt: 10,
+      ...initial,
+    });
+    const snapshot = await loadReplySessionInitializationSnapshot({
+      agentId: "main",
+      ...scope,
+    });
+    const current = expectDefined(loadSessionEntry(scope), "existing session entry");
+    await replaceSessionEntry(scope, { ...current, ...concurrent });
 
     // Initialization guards session identity; it must retain concurrent metadata.
-    const committed = await commitInitialization({
+    const committed = await commitReplySessionInitialization({
       activeSessionKey: sessionKey,
       agentId: "main",
       expectedRevision: snapshot.revision,
       sessionEntry: {
-        ...(keepSnapshot ? snapshot.currentEntry : {}),
         sessionId: "existing-session",
         updatedAt: 30,
         ...prepared,
@@ -662,42 +1013,168 @@ describe("session accessor seam", () => {
       snapshotEntry: snapshot.currentEntry,
       storePath,
     });
-    assert(committed.ok, "expected reply session initialization to commit");
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) {
+      throw new Error("expected reply session initialization to commit");
+    }
     const expectedEntry = { sessionId: "existing-session", updatedAt: 30, ...expected };
     expect(committed.sessionEntry).toMatchObject(expectedEntry);
-    expectEntry(scope, expectedEntry);
+    expect(loadSessionEntry(scope)).toMatchObject(expectedEntry);
+  });
+
+  it("does not restore pending final delivery metadata cleared after the snapshot", async () => {
+    const sessionKey = "agent:main:main";
+    await upsertSessionEntryCore(
+      { sessionKey, storePath },
+      {
+        sessionId: "existing-session",
+        updatedAt: 10,
+        pendingFinalDelivery: {
+          kind: "replayable",
+          text: "durable reply",
+          createdAt: 11,
+          context: { channel: "discord", to: "channel-1" },
+          intentId: "intent-1",
+        },
+      },
+    );
+
+    const snapshot = await loadMainInitializationSnapshot(sessionKey);
+    if (!snapshot.currentEntry) {
+      throw new Error("expected reply session initialization snapshot");
+    }
+
+    const current = loadSessionEntry({ sessionKey, storePath });
+    if (!current) {
+      throw new Error("expected existing session entry");
+    }
+    const currentWithoutPendingDelivery = { ...current };
+    delete currentWithoutPendingDelivery.pendingFinalDelivery;
+    await replaceSessionEntry({ sessionKey, storePath }, currentWithoutPendingDelivery);
+
+    const committed = await commitReplySessionInitialization({
+      activeSessionKey: sessionKey,
+      agentId: "main",
+      expectedRevision: snapshot.revision,
+      sessionEntry: {
+        ...snapshot.currentEntry,
+        updatedAt: 30,
+      },
+      sessionKey,
+      snapshotEntry: snapshot.currentEntry,
+      storePath,
+    });
+
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) {
+      throw new Error("expected reply session initialization to commit");
+    }
     expect(committed.sessionEntry.pendingFinalDelivery).toBeUndefined();
-    expect(readEntry(scope)?.pendingFinalDelivery).toBeUndefined();
+
+    const persisted = loadSessionEntry({ sessionKey, storePath });
+    expect(persisted?.pendingFinalDelivery).toBeUndefined();
+  });
+
+  it("does not merge old-session delivery metadata into a rotated session", async () => {
+    const sessionKey = "agent:main:main";
+    await upsertSessionEntryCore(
+      { sessionKey, storePath },
+      {
+        sessionId: "old-session",
+        updatedAt: 10,
+      },
+    );
+
+    const snapshot = await loadMainInitializationSnapshot(sessionKey);
+
+    const current = loadSessionEntry({ sessionKey, storePath });
+    if (!current) {
+      throw new Error("expected existing session entry");
+    }
+    await replaceSessionEntry(
+      { sessionKey, storePath },
+      {
+        ...current,
+        pendingFinalDelivery: {
+          kind: "replayable",
+          text: "old reply",
+          createdAt: 21,
+          context: { channel: "discord", to: "channel-1" },
+          intentId: "intent-old",
+        },
+      },
+    );
+
+    const committed = await commitReplySessionInitialization({
+      activeSessionKey: sessionKey,
+      agentId: "main",
+      expectedRevision: snapshot.revision,
+      sessionEntry: {
+        sessionId: "new-session",
+        updatedAt: 30,
+      },
+      sessionKey,
+      snapshotEntry: snapshot.currentEntry,
+      storePath,
+    });
+
+    expect(committed.ok).toBe(true);
+    if (!committed.ok) {
+      throw new Error("expected reply session initialization to commit");
+    }
+    expect(committed.sessionEntry.sessionId).toBe("new-session");
+    expect(committed.sessionEntry.pendingFinalDelivery).toBeUndefined();
+
+    const persisted = loadSessionEntry({ sessionKey, storePath });
+    expect(persisted?.sessionId).toBe("new-session");
+    expect(persisted?.pendingFinalDelivery).toBeUndefined();
   });
 
   it("rejects a reply initialization key scoped to another explicit agent", async () => {
-    const pending = loadInitialization(agentScope("agent:ops:main"));
-    await expect(pending).rejects.toBeInstanceOf(ScopeMismatchError);
-    await expect(pending).rejects.toMatchObject({
-      code: "SESSION_INITIALIZATION_AGENT_SCOPE_MISMATCH",
-      agentId: "main",
-      sessionKeyAgentId: "ops",
-    });
+    try {
+      await loadReplySessionInitializationSnapshot({
+        agentId: "main",
+        sessionKey: "agent:ops:main",
+        storePath,
+      });
+      throw new Error("expected agent scope mismatch");
+    } catch (error) {
+      expect(error).toBeInstanceOf(SessionInitializationAgentScopeMismatchError);
+      expect(error).toMatchObject({
+        code: "SESSION_INITIALIZATION_AGENT_SCOPE_MISMATCH",
+        agentId: "main",
+        sessionKeyAgentId: "ops",
+      });
+    }
   });
 
   it("normalizes alias inputs before writes and rejects invalid owners", async () => {
     for (const sessionKey of ["main", "agent:ops:main ", "agent:OPS:upper"]) {
       await expect(
-        seed({ agentId: "ops", sessionKey, storePath }, "legacy-ops-session"),
+        upsertSessionEntryCore(
+          { agentId: "ops", sessionKey, storePath },
+          { sessionId: "legacy-ops-session", updatedAt: 10 },
+        ),
       ).resolves.toMatchObject({ sessionId: "legacy-ops-session" });
     }
     await expect(
-      seed({ agentId: "ops", sessionKey: "", storePath }, "empty-session"),
+      upsertSessionEntryCore(
+        { agentId: "ops", sessionKey: "", storePath },
+        { sessionId: "empty-session", updatedAt: 10 },
+      ),
     ).rejects.toMatchObject({ code: "SESSION_CANONICAL_KEY_MIGRATION_REQUIRED" });
     await expect(
-      seed(
+      upsertSessionEntryCore(
         { agentId: "ops", sessionKey: "agent:main:wrong-owner", storePath },
-        "wrong-owner-session",
+        { sessionId: "wrong-owner-session", updatedAt: 10 },
       ),
     ).rejects.toMatchObject({ code: "SESSION_CANONICAL_KEY_MIGRATION_REQUIRED" });
     const insertRawEntry = async (sessionKey: string, sessionId: string, updatedAt: number) => {
       await closeOpenClawAgentDatabasesAsync();
-      const database = openDatabase("ops");
+      const database = openOpenClawAgentDatabase({
+        agentId: "ops",
+        path: resolveSqliteTargetFromSessionStorePath(storePath, { agentId: "ops" }).path,
+      });
       database.db
         .prepare(
           "INSERT INTO session_nodes (session_key, current_session_id, entry_json, updated_at) VALUES (?, ?, ?, ?)",
@@ -714,57 +1191,104 @@ describe("session accessor seam", () => {
       const sessionId = `${canonicalKey}-session`;
       await insertRawEntry(storedKey, sessionId, 5);
       await expect(
-        seed({ agentId: "ops", sessionKey: canonicalKey, storePath }, "new-session"),
+        upsertSessionEntryCore(
+          { agentId: "ops", sessionKey: canonicalKey, storePath },
+          { sessionId: "new-session", updatedAt: 10 },
+        ),
       ).rejects.toMatchObject({ code: "SESSION_CANONICAL_KEY_MIGRATION_REQUIRED" });
       closeOpenClawAgentDatabasesForTest();
       const canonicalSessionId = `${canonicalKey}-canonical-session`;
       await insertRawEntry(canonicalKey, canonicalSessionId, 6);
-      expect(() => readEntry({ agentId: "ops", sessionKey: canonicalKey, storePath })).toThrow(
-        "openclaw doctor --fix",
-      );
+      expect(() =>
+        loadSessionEntry({ agentId: "ops", sessionKey: canonicalKey, storePath }),
+      ).toThrow("openclaw doctor --fix");
       closeOpenClawAgentDatabasesForTest();
     }
   });
 
   it("rejects reply session initialization when the entry is deleted during prepare", async () => {
     const sessionKey = "agent:main:main";
-    await seed(entryScope(sessionKey), "first-session");
-    const snapshot = await loadInitialization(agentScope(sessionKey));
-    const committed = await commitInitialization({
+    await upsertSessionEntryCore(
+      { sessionKey, storePath },
+      {
+        sessionId: "first-session",
+        updatedAt: 10,
+      },
+    );
+    const snapshot = await loadMainInitializationSnapshot(sessionKey);
+
+    const committed = await commitReplySessionInitialization({
       activeSessionKey: sessionKey,
       agentId: "main",
       expectedRevision: snapshot.revision,
       prepareSessionEntry: async ({ sessionEntry }) => {
-        await mutateLifecycle({ removals: [{ sessionKey }], storePath });
+        await applySessionEntryLifecycleMutation({
+          removals: [{ sessionKey }],
+          storePath,
+        });
         return sessionEntry;
       },
-      sessionEntry: { sessionId: "stale-session", updatedAt: 30 },
+      sessionEntry: {
+        sessionId: "stale-session",
+        updatedAt: 30,
+      },
       sessionKey,
       storePath,
     });
 
-    expect(committed).toMatchObject({ ok: false, reason: "stale-snapshot" });
-    expect(readEntry(entryScope(sessionKey))).toBeUndefined();
+    expect(committed).toMatchObject({
+      ok: false,
+      reason: "stale-snapshot",
+    });
+    expect(loadSessionEntry({ sessionKey, storePath })).toBeUndefined();
   });
 
   it("keeps a pending reset through bookkeeping until an explicit consumer resolves it", async () => {
-    const scope = entryScope("agent:main:pending-reset");
-    await replaceEntry(
-      scope,
-      makeEntry("pending-reset-session", 0, { lifecycleRevision: "pending-reset-revision" }),
-    );
-    await updateEntry(scope, () => ({ model: "gpt-5.5", updatedAt: Date.now() }));
-    expectEntry(scope, { model: "gpt-5.5", updatedAt: 0 });
+    const scope = {
+      sessionKey: "agent:main:pending-reset",
+      storePath,
+    };
+    await replaceSessionEntry(scope, {
+      sessionId: "pending-reset-session",
+      lifecycleRevision: "pending-reset-revision",
+      updatedAt: 0,
+    });
+
+    await updateSessionEntry(scope, () => ({ model: "gpt-5.5", updatedAt: Date.now() }));
+    expect(loadSessionEntry(scope)).toMatchObject({ model: "gpt-5.5", updatedAt: 0 });
+
     await markSessionAbortTarget({ scope });
-    expectEntry(scope, { abortedLastRun: true, updatedAt: 0 });
-    await updateEntry(scope, () => ({ updatedAt: Date.now() }), { consumePendingReset: true });
-    expect(readEntry(scope)?.updatedAt).toBeGreaterThan(0);
+    expect(loadSessionEntry(scope)).toMatchObject({ abortedLastRun: true, updatedAt: 0 });
+
+    await updateSessionEntry(scope, () => ({ updatedAt: Date.now() }), {
+      consumePendingReset: true,
+    });
+    expect(loadSessionEntry(scope)?.updatedAt).toBeGreaterThan(0);
+  });
+
+  it("rejects a patch when its commit-edge ownership guard retires", async () => {
+    const scope = {
+      sessionKey: "agent:main:main",
+      storePath,
+    };
+    await upsertSessionEntryCore(scope, {
+      sessionId: "session-1",
+      updatedAt: 10,
+    });
+
+    await expect(
+      patchSessionEntryCore(scope, () => ({ model: "gpt-5.5" }), {
+        assertCommitAllowed: () => {
+          throw new Error("owner retired");
+        },
+      }),
+    ).rejects.toThrow("owner retired");
+
+    expect(loadSessionEntry(scope)?.model).toBeUndefined();
   });
 
   it("applies explicit replacements without exposing mutable store rows", async () => {
-    const mainKey = "agent:main:main";
-    const otherKey = "agent:main:other";
-    await mutateLifecycle({
+    await applySessionEntryLifecycleMutation({
       storePath,
       upserts: (
         [
@@ -777,54 +1301,117 @@ describe("session accessor seam", () => {
       })),
       skipMaintenance: true,
     });
-    const participant = { identity: { type: "profile" as const, id: "replacement-reader" } };
-    recordSessionParticipant(entryScope(mainKey), {
-      ...participant,
-      promptedAt: 10,
-    });
-    const result = await replaceEntries({
+    recordSessionParticipant(
+      { sessionKey: "agent:main:main", storePath },
+      { identity: { type: "profile", id: "replacement-reader" }, promptedAt: 10 },
+    );
+    const databasePath = expectDefined(
+      resolveSqliteTargetFromSessionStorePath(storePath, { agentId: "main" }).path,
+      "replacement preparation database path",
+    );
+    const database = openOpenClawAgentDatabase({ agentId: "main", path: databasePath });
+    const preparationReads = trackSqliteStatementExecutions(
+      database.db,
+      ["entries", "participants"],
+      (sql) => {
+        if (/from\s+"session_nodes"/i.test(sql)) {
+          return "entries";
+        }
+        return /from\s+"session_participants"/i.test(sql) ? "participants" : null;
+      },
+    );
+
+    const result = await applySessionEntryReplacements({
       storePath,
       update: (entries) => {
-        expect(entries.map(({ sessionKey }) => sessionKey)).toEqual([mainKey, otherKey]);
-        const [main, other] = entries;
-        expect(main!.entry.participants).toEqual([participant]);
-        other!.entry.status = "failed";
-        Object.assign(main!.entry, { abortedLastRun: true, updatedAt: 30 });
+        // The detached snapshot and participant facts now come from the read worker.
+        expect(preparationReads.counts.entries).toBe(0);
+        expect(preparationReads.counts.participants).toBe(0);
+        expect(entries.map(({ sessionKey }) => sessionKey)).toEqual([
+          "agent:main:main",
+          "agent:main:other",
+        ]);
+        const main = entries.find((entry) => entry.sessionKey === "agent:main:main");
+        const other = entries.find((entry) => entry.sessionKey === "agent:main:other");
+        if (other) {
+          other.entry.status = "failed";
+        }
+        if (!main) {
+          return { result: { replaced: false } };
+        }
+        expect(main.entry.participants).toEqual([
+          { identity: { type: "profile", id: "replacement-reader" } },
+        ]);
+        main.entry.abortedLastRun = true;
+        main.entry.updatedAt = 30;
+        const replacement = {
+          sessionKey: main.sessionKey,
+          entry: main.entry,
+          previousSessionKeys: ["agent:main:other"],
+        };
         return {
           result: { replaced: true },
-          replacements: [replacementRow(mainKey, main!.entry, [otherKey])],
+          replacements: [replacement],
         };
       },
-    });
+    }).finally(() => preparationReads.restore());
 
     expect(result).toEqual({ replaced: true });
-    expectEntry(entryScope(mainKey), {
+    expect(loadSessionEntry({ sessionKey: "agent:main:main", storePath })).toMatchObject({
       abortedLastRun: true,
       sessionId: "session-1",
       updatedAt: 30,
     });
-    expectEntry(entryScope(otherKey), {
+    expect(loadSessionEntry({ sessionKey: "agent:main:other", storePath })).toMatchObject({
       sessionId: "session-2",
       status: "interrupted",
       updatedAt: 20,
     });
-    const other = expectDefined(readEntry(entryScope(otherKey)), "other entry");
+
+    const selectedKeys = await applySessionEntryReplacements({
+      sessionKeys: ["agent:main:main"],
+      storePath,
+      update: (entries) => ({ result: entries.map((entry) => entry.sessionKey) }),
+    });
+    expect(selectedKeys).toEqual(["agent:main:main"]);
+
+    const other = loadSessionEntry({ sessionKey: "agent:main:other", storePath });
+    expect(other).toBeDefined();
     await expect(
-      replaceEntries({
-        sessionKeys: [mainKey],
+      applySessionEntryReplacements({
+        sessionKeys: ["agent:main:main"],
         storePath,
-        update: (entries) => {
-          expect(entries.map((entry) => entry.sessionKey)).toEqual([mainKey]);
-          return replacementResult(replacementRow(otherKey, other));
-        },
+        update: () => ({
+          replacements: [{ sessionKey: "agent:main:other", entry: other! }],
+          result: undefined,
+        }),
       }),
     ).rejects.toThrow("outside the selected key set");
+
+    const runtimeAliasMarker = {
+      sessionKey: "agent:main:missing",
+      entry: { sessionId: "missing", status: undefined, updatedAt: 30 },
+      previousSessionKeys: [],
+    };
+    const missingSelectionResult = await applySessionEntryReplacements({
+      sessionKeys: ["agent:main:missing"],
+      storePath,
+      update: () => ({
+        replacements: [runtimeAliasMarker],
+        result: "missing-row-no-op",
+      }),
+    });
+    expect(missingSelectionResult).toBe("missing-row-no-op");
+    expect(loadSessionEntry({ sessionKey: "agent:main:missing", storePath })).toBeUndefined();
   });
 
   it("projects session patches with label ownership and current request authority", async () => {
     const keys = ["a", "b"].map((suffix) => `agent:main:project-${suffix}`);
     for (const [index, sessionKey] of keys.entries()) {
-      await seed(entryScope(sessionKey), `project-${index}`, {}, index + 1);
+      await upsertSessionEntryCore(
+        { sessionKey, storePath },
+        { sessionId: `project-${index}`, updatedAt: index + 1 },
+      );
     }
     const project = (index: number, label: string, assertCurrent?: () => void) =>
       applySessionPatchProjection<{ ok: false; error: string }>({
@@ -849,33 +1436,55 @@ describe("session accessor seam", () => {
         throw new Error("authorization changed");
       }),
     ).rejects.toThrow("authorization changed");
-    expect(readEntry(entryScope(keys[0]!))?.label).toBe("Shared");
-    expect(readEntry(entryScope(keys[1]!))?.label).toBeUndefined();
+    expect(loadSessionEntry({ sessionKey: keys[0]!, storePath })?.label).toBe("Shared");
+    expect(loadSessionEntry({ sessionKey: keys[1]!, storePath })?.label).toBeUndefined();
   });
 
-  it("canonically rekeys through the bulk replacement owner", async () => {
+  it("inserts and canonically rekeys through the bulk replacement owner", async () => {
+    const insertedKey = "agent:main:replacement-insert";
+    await applySessionEntryCanonicalReplacements({
+      sessionKeys: [insertedKey],
+      storePath,
+      update: () => ({
+        replacements: [
+          {
+            entry: { sessionId: "inserted", updatedAt: 1 },
+            previousSessionKeys: [],
+            sessionKey: insertedKey,
+          },
+        ],
+        result: undefined,
+      }),
+    });
+    expect(loadSessionEntry({ sessionKey: insertedKey, storePath })).toMatchObject({
+      sessionId: "inserted",
+    });
+
     const canonicalKey = "agent:main:replacement-canonical";
     const previousKey = "agent:main:replacement-previous";
-    await seed(entryScope(canonicalKey), "canonical-older");
-    await seed(entryScope(previousKey), "rekeyed", {}, 20);
+    await upsertSessionEntryCore(
+      { sessionKey: canonicalKey, storePath },
+      { sessionId: "canonical-older", updatedAt: 10 },
+    );
+    await upsertSessionEntryCore(
+      { sessionKey: previousKey, storePath },
+      { sessionId: "rekeyed", updatedAt: 20 },
+    );
     for (const [sessionKey, count] of [
       [canonicalKey, 2],
       [previousKey, 3],
     ] as const) {
       for (let promptedAt = 0; promptedAt < count; promptedAt += 1) {
-        recordSessionParticipant(entryScope(sessionKey), {
-          identity: { type: "profile", id: "profile-shared" },
-          promptedAt,
-        });
+        recordSessionParticipant(
+          { sessionKey, storePath },
+          { identity: { type: "profile", id: "profile-shared" }, promptedAt },
+        );
       }
     }
-    const database = openDatabase();
-    const contributionCount = () =>
-      sqlRow(
-        database,
-        "SELECT contribution_count FROM session_participants WHERE actor_id = ?",
-        "profile-shared",
-      );
+    const databasePath = resolveSqliteTargetFromSessionStorePath(storePath, {
+      agentId: "main",
+    }).path;
+    const database = openOpenClawAgentDatabase({ agentId: "main", path: databasePath });
     database.db
       .prepare(
         "INSERT INTO session_members (session_key, identity_id, added_by, added_at) VALUES (?, ?, ?, ?)",
@@ -883,51 +1492,110 @@ describe("session accessor seam", () => {
       .run(previousKey, "member-1", "test", 1);
     const identityListener = vi.fn();
     onTestFinished(onSessionIdentityMutation(identityListener));
-    await replaceCanonical([canonicalKey, previousKey], (entries) =>
-      replacementResult(
-        replacementFrom(entries, previousKey, { label: "Moved" }, canonicalKey, [previousKey]),
-      ),
-    );
-    expect(readEntry(entryScope(previousKey))).toBeUndefined();
-    expectEntry(entryScope(canonicalKey), { label: "Moved", sessionId: "rekeyed" });
+    await applySessionEntryCanonicalReplacements({
+      sessionKeys: [canonicalKey, previousKey],
+      storePath,
+      update: (entries) => ({
+        replacements: [
+          {
+            entry: {
+              ...entries.find((entry) => entry.sessionKey === previousKey)!.entry,
+              label: "Moved",
+            },
+            previousSessionKeys: [previousKey],
+            sessionKey: canonicalKey,
+          },
+        ],
+        result: undefined,
+      }),
+    });
+    expect(loadSessionEntry({ sessionKey: previousKey, storePath })).toBeUndefined();
+    expect(loadSessionEntry({ sessionKey: canonicalKey, storePath })).toMatchObject({
+      label: "Moved",
+      sessionId: "rekeyed",
+    });
     expect(
-      sqlRow(database, "SELECT session_key FROM session_windows WHERE session_id = ?", "rekeyed"),
+      database.db
+        .prepare("SELECT session_key FROM session_windows WHERE session_id = ?")
+        .get("rekeyed"),
     ).toEqual({ session_key: canonicalKey });
     expect(
-      sqlRow(
-        database,
-        "SELECT session_key, identity_id FROM session_members WHERE identity_id = ?",
-        "member-1",
-      ),
+      database.db
+        .prepare("SELECT session_key, identity_id FROM session_members WHERE identity_id = ?")
+        .get("member-1"),
     ).toEqual({ session_key: canonicalKey, identity_id: "member-1" });
-    expect(contributionCount()).toEqual({ contribution_count: 5 });
+    expect(
+      database.db
+        .prepare("SELECT contribution_count FROM session_participants WHERE actor_id = ?")
+        .get("profile-shared"),
+    ).toEqual({ contribution_count: 5 });
     expect(identityListener.mock.calls.map(([event]) => event.kind)).toEqual(["move", "replace"]);
     await expect(
-      replaceCanonical([canonicalKey, previousKey], (entries) =>
-        replacementResult(replacementFrom(entries, canonicalKey, {}, canonicalKey, [previousKey])),
-      ),
+      applySessionEntryCanonicalReplacements({
+        sessionKeys: [canonicalKey, previousKey],
+        storePath,
+        update: (entries) => ({
+          replacements: [
+            {
+              entry: entries.find((entry) => entry.sessionKey === canonicalKey)!.entry,
+              previousSessionKeys: [previousKey],
+              sessionKey: canonicalKey,
+            },
+          ],
+          result: undefined,
+        }),
+      }),
     ).rejects.toThrow("cannot replace missing alias");
-    expect(contributionCount()).toEqual({ contribution_count: 5 });
+    expect(
+      database.db
+        .prepare("SELECT contribution_count FROM session_participants WHERE actor_id = ?")
+        .get("profile-shared"),
+    ).toEqual({ contribution_count: 5 });
   });
 
   it("rejects internal canonical targets and alias sources without changing rows or events", async () => {
     const visibleKey = "agent:main:replacement-visible";
     const internalKey = "agent:main:internal-session-effects:replacement-guard";
-    await seed(entryScope(visibleKey), "replacement-visible", { label: "Visible" });
-    await seed(entryScope(internalKey), "replacement-internal", { label: "Internal" }, 20);
+    await upsertSessionEntryCore(
+      { sessionKey: visibleKey, storePath },
+      { label: "Visible", sessionId: "replacement-visible", updatedAt: 10 },
+    );
+    await upsertSessionEntryCore(
+      { sessionKey: internalKey, storePath },
+      { label: "Internal", sessionId: "replacement-internal", updatedAt: 20 },
+    );
     const snapshot = () =>
-      [visibleKey, internalKey].map((sessionKey) => loadExactSessionEntry(entryScope(sessionKey)));
+      [visibleKey, internalKey].map((sessionKey) =>
+        loadExactSessionEntry({ sessionKey, storePath }),
+      );
     const before = snapshot();
     const identityListener = vi.fn();
-    onTestFinished(onSessionIdentityMutation(identityListener));
-    for (const replacement of [
-      replacementRow(internalKey, makeEntry("fabricated-target", 30)),
-      replacementRow(visibleKey, makeEntry("fabricated-alias", 30), [internalKey]),
-    ]) {
-      await expect(
-        replaceCanonical([visibleKey, internalKey], () => replacementResult(replacement)),
-      ).rejects.toThrow("cannot target internal effects rows");
-      expect(snapshot()).toEqual(before);
+    const unsubscribe = onSessionIdentityMutation(identityListener);
+
+    try {
+      for (const replacement of [
+        {
+          entry: { sessionId: "fabricated-target", updatedAt: 30 },
+          previousSessionKeys: [],
+          sessionKey: internalKey,
+        },
+        {
+          entry: { sessionId: "fabricated-alias", updatedAt: 30 },
+          previousSessionKeys: [internalKey],
+          sessionKey: visibleKey,
+        },
+      ]) {
+        await expect(
+          applySessionEntryCanonicalReplacements({
+            sessionKeys: [visibleKey, internalKey],
+            storePath,
+            update: () => ({ replacements: [replacement], result: undefined }),
+          }),
+        ).rejects.toThrow("cannot target internal effects rows");
+        expect(snapshot()).toEqual(before);
+      }
+    } finally {
+      unsubscribe();
     }
     expect(identityListener).not.toHaveBeenCalled();
   });
@@ -936,17 +1604,28 @@ describe("session accessor seam", () => {
     const exactKey = "agent:main:replacement-rollback-exact";
     const canonicalKey = "agent:main:replacement-rollback-canonical";
     const previousKey = "agent:main:replacement-rollback-previous";
-    await seed(entryScope(exactKey), "rollback-exact", { label: "Exact original" });
-    await seed(entryScope(canonicalKey), "rollback-canonical", { label: "Canonical original" }, 20);
-    await seed(entryScope(previousKey), "rollback-previous", { label: "Previous original" }, 30);
+    await upsertSessionEntryCore(
+      { sessionKey: exactKey, storePath },
+      { label: "Exact original", sessionId: "rollback-exact", updatedAt: 10 },
+    );
+    await upsertSessionEntryCore(
+      { sessionKey: canonicalKey, storePath },
+      { label: "Canonical original", sessionId: "rollback-canonical", updatedAt: 20 },
+    );
+    await upsertSessionEntryCore(
+      { sessionKey: previousKey, storePath },
+      { label: "Previous original", sessionId: "rollback-previous", updatedAt: 30 },
+    );
     const before = new Map(
       [exactKey, canonicalKey, previousKey].map((sessionKey) => [
         sessionKey,
-        structuredClone(readEntry(entryScope(sessionKey))),
+        structuredClone(loadSessionEntry({ sessionKey, storePath })),
       ]),
     );
     const identityListener = vi.fn();
     const unsubscribe = onSessionIdentityMutation(identityListener);
+
+    let refusedCommits = 0;
     const admissionSpy = probe.admission(workerAdmission, (request, grant, callback) => {
       const publication = isRecord(request.facts) ? request.facts.publication : undefined;
       if (
@@ -954,6 +1633,11 @@ describe("session accessor seam", () => {
         isRecord(publication) &&
         publication.kind === "session-entry-replacements"
       ) {
+        expect(publication.changedKeys).toHaveLength(3);
+        expect(publication.changedKeys).toEqual(
+          expect.arrayContaining([exactKey, canonicalKey, previousKey]),
+        );
+        refusedCommits++;
         throw new Error("injected mixed replacement failure");
       }
       callback(request, grant);
@@ -961,14 +1645,31 @@ describe("session accessor seam", () => {
 
     try {
       await expect(
-        replaceCanonical([exactKey, canonicalKey, previousKey], (entries) =>
-          replacementResult(
-            replacementFrom(entries, exactKey, { label: "Exact updated" }),
-            replacementFrom(entries, previousKey, { label: "Canonical updated" }, canonicalKey, [
-              previousKey,
-            ]),
-          ),
-        ),
+        applySessionEntryCanonicalReplacements({
+          sessionKeys: [exactKey, canonicalKey, previousKey],
+          storePath,
+          update: (entries) => ({
+            replacements: [
+              {
+                entry: {
+                  ...entries.find((entry) => entry.sessionKey === exactKey)!.entry,
+                  label: "Exact updated",
+                },
+                previousSessionKeys: [],
+                sessionKey: exactKey,
+              },
+              {
+                entry: {
+                  ...entries.find((entry) => entry.sessionKey === previousKey)!.entry,
+                  label: "Canonical updated",
+                },
+                previousSessionKeys: [previousKey],
+                sessionKey: canonicalKey,
+              },
+            ],
+            result: undefined,
+          }),
+        }),
       ).rejects.toThrow("injected mixed replacement failure");
     } finally {
       admissionSpy.mockRestore();
@@ -976,144 +1677,166 @@ describe("session accessor seam", () => {
     }
 
     for (const sessionKey of [exactKey, canonicalKey, previousKey]) {
-      expect(readEntry(entryScope(sessionKey))).toEqual(before.get(sessionKey));
+      expect(loadSessionEntry({ sessionKey, storePath })).toEqual(before.get(sessionKey));
     }
+    expect(refusedCommits).toBe(1);
     expect(identityListener).not.toHaveBeenCalled();
   });
 
-  it.each(["new claim", "released and reclaimed"] as const)(
-    "rejects a label %s during detached planning",
-    async (change) => {
-      const reclaimed = change === "released and reclaimed";
-      const target = entryScope("agent:main:label-target");
-      const competing = entryScope("agent:main:label-competitor");
-      await seed(target, "label-target", {}, 1);
-      await seed(competing, "label-competitor", reclaimed ? { label: "Claimed" } : {}, 1);
-      if (reclaimed) {
-        expect(readEntry(competing)?.label).toBe("Claimed");
-      }
-      const externalWriter = reclaimed
-        ? new DatabaseSync(
-            expectDefined(
-              resolveSqliteTargetFromSessionStorePath(storePath, { agentId: "main" }).path,
-              "label race database path",
-            ),
-          )
-        : undefined;
-      const changeLabel = (label: string, updatedAt: number) => {
-        if (externalWriter) {
-          externalWriter
-            .prepare(
-              "UPDATE session_nodes SET label = ?, updated_at = ?, entry_json = json_set(entry_json, '$.label', ?, '$.updatedAt', ?) WHERE session_key = ?",
-            )
-            .run(label, updatedAt, label, updatedAt, competing.sessionKey);
-        } else {
-          replaceEntrySync(competing, makeEntry("label-competitor", updatedAt, { label }));
-        }
-      };
-      try {
-        await expect(
-          replaceCanonical(
-            [target.sessionKey],
-            async (entries) => {
-              if (reclaimed) {
-                expect(
-                  entries.find(({ sessionKey }) => sessionKey === competing.sessionKey)?.entry,
-                ).toMatchObject({ label: "Claimed" });
-                changeLabel("Released", 2);
-              } else {
-                expect(entries.map(({ sessionKey }) => sessionKey)).toEqual([target.sessionKey]);
-              }
-              await Promise.resolve();
-              changeLabel("Claimed", reclaimed ? 3 : 2);
-              return replacementResult(
-                replacementFrom(entries, target.sessionKey, { label: "Claimed" }),
-              );
-            },
-            { includeLabelOwners: "Claimed" },
-          ),
-        ).rejects.toThrow(
-          reclaimed ? "changed before replacement" : "label owners changed before replacement",
-        );
-        expect(readEntry(target)?.label).toBeUndefined();
-        expect(readEntry(competing)?.label).toBe("Claimed");
-      } finally {
-        externalWriter?.close();
-      }
-    },
-  );
+  it("rejects a label claimed while a replacement is being prepared", async () => {
+    const target = { sessionKey: "agent:main:label-target", storePath };
+    const competing = { sessionKey: "agent:main:label-competitor", storePath };
+    await upsertSessionEntryCore(target, { sessionId: "label-target", updatedAt: 1 });
+    await upsertSessionEntryCore(competing, { sessionId: "label-competitor", updatedAt: 1 });
 
-  it.each(["replacement", "lifecycle"] as const)(
-    "rejects a stale %s projection without holding a write transaction during preparation",
-    async (kind) => {
-      const sessionId = kind === "replacement" ? "replacement-prepare" : "lifecycle-stale";
-      const scope = entryScope(`agent:main:${sessionId}`);
-      await seed(scope, sessionId, { model: "base" });
-      const started = createDeferred();
-      const gate = createDeferred();
-      const prepare = async () => {
-        started.resolve();
-        await gate.promise;
-      };
-      const pending =
-        kind === "replacement"
-          ? replaceEntries({
-              sessionKeys: [scope.sessionKey],
-              storePath,
-              update: async (entries) => {
-                await prepare();
-                return {
-                  result: undefined,
-                  replacements: entries.map(({ entry, sessionKey }) => ({
-                    sessionKey,
-                    entry: { ...entry, model: "planned" },
-                  })),
-                };
+    await expect(
+      applySessionEntryCanonicalReplacements({
+        sessionKeys: [target.sessionKey],
+        includeLabelOwners: "Claimed",
+        storePath,
+        update: async (entries) => {
+          expect(entries.map(({ sessionKey }) => sessionKey)).toEqual([target.sessionKey]);
+          await Promise.resolve();
+          replaceSessionEntrySync(competing, {
+            sessionId: "label-competitor",
+            label: "Claimed",
+            updatedAt: 2,
+          });
+          return {
+            result: undefined,
+            replacements: [
+              {
+                sessionKey: target.sessionKey,
+                previousSessionKeys: [],
+                entry: { ...entries[0]!.entry, label: "Claimed" },
               },
-            })
-          : mutateLifecycle({
-              storePath,
-              skipMaintenance: true,
-              upserts: [
+            ],
+          };
+        },
+      }),
+    ).rejects.toThrow("label owners changed before replacement");
+    expect(loadSessionEntry(target)?.label).toBeUndefined();
+    expect(loadSessionEntry(competing)?.label).toBe("Claimed");
+  });
+
+  it("rejects a label owner released and reclaimed during detached planning", async () => {
+    const target = { sessionKey: "agent:main:label-target", storePath };
+    const competing = { sessionKey: "agent:main:label-competitor", storePath };
+    const competingEntry = { sessionId: "label-competitor", label: "Claimed", updatedAt: 1 };
+    await upsertSessionEntryCore(target, { sessionId: "label-target", updatedAt: 1 });
+    await upsertSessionEntryCore(competing, competingEntry);
+    expect(loadSessionEntry(competing)?.label).toBe("Claimed");
+    const databasePath = expectDefined(
+      resolveSqliteTargetFromSessionStorePath(storePath, { agentId: "main" }).path,
+      "label race database path",
+    );
+    const externalWriter = new DatabaseSync(databasePath);
+    const changeCompetingLabel = (label: string, updatedAt: number) => {
+      externalWriter
+        .prepare(
+          "UPDATE session_nodes SET label = ?, updated_at = ?, entry_json = json_set(entry_json, '$.label', ?, '$.updatedAt', ?) WHERE session_key = ?",
+        )
+        .run(label, updatedAt, label, updatedAt, competing.sessionKey);
+    };
+    try {
+      await expect(
+        applySessionEntryCanonicalReplacements({
+          sessionKeys: [target.sessionKey],
+          includeLabelOwners: "Claimed",
+          storePath,
+          update: async (entries) => {
+            expect(
+              entries.find(({ sessionKey }) => sessionKey === competing.sessionKey)?.entry,
+            ).toMatchObject({ label: "Claimed" });
+            changeCompetingLabel("Released", 2);
+            await Promise.resolve();
+            changeCompetingLabel("Claimed", 3);
+            return {
+              result: undefined,
+              replacements: [
                 {
-                  sessionKey: scope.sessionKey,
-                  buildEntry: async ({ currentEntry }) => {
-                    await prepare();
-                    return { ...currentEntry, model: "stale-projection" } as SessionEntry;
+                  sessionKey: target.sessionKey,
+                  previousSessionKeys: [],
+                  entry: {
+                    ...entries.find(({ sessionKey }) => sessionKey === target.sessionKey)!.entry,
+                    label: "Claimed",
                   },
                 },
               ],
-            });
-      await started.promise;
-      let replacementError: unknown;
-      try {
-        replaceEntrySync(scope, makeEntry(sessionId, 20, { model: "newer" }));
-      } catch (error) {
-        replacementError = error;
-      } finally {
-        gate.resolve();
-      }
-      const planningError = await pending.then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-      expect(replacementError).toBeUndefined();
-      expect(planningError).toMatchObject({
-        message: expect.stringContaining(
-          kind === "replacement" ? "changed before replacement" : "changed before lifecycle upsert",
-        ),
+            };
+          },
+        }),
+      ).rejects.toThrow("changed before replacement");
+      expect(loadSessionEntry(target)?.label).toBeUndefined();
+      expect(loadSessionEntry(competing)?.label).toBe("Claimed");
+    } finally {
+      externalWriter.close();
+    }
+  });
+
+  it("prepares entry replacements without holding a write transaction", async () => {
+    const scope = {
+      sessionKey: "agent:main:replacement-prepare",
+      storePath,
+    };
+    await upsertSessionEntryCore(scope, {
+      model: "base",
+      sessionId: "replacement-prepare",
+      updatedAt: 10,
+    });
+    const plannerStarted = createDeferred();
+    const plannerGate = createDeferred();
+    const pendingReplacement = applySessionEntryReplacements({
+      sessionKeys: [scope.sessionKey],
+      storePath,
+      update: async (entries) => {
+        plannerStarted.resolve();
+        await plannerGate.promise;
+        return {
+          replacements: entries.map(({ entry, sessionKey }) => ({
+            entry: { ...entry, model: "planned" },
+            sessionKey,
+          })),
+          result: undefined,
+        };
+      },
+    });
+
+    await plannerStarted.promise;
+    let replacementError: unknown;
+    try {
+      replaceSessionEntrySync(scope, {
+        model: "newer",
+        sessionId: "replacement-prepare",
+        updatedAt: 20,
       });
-      expectEntry(scope, { model: "newer", updatedAt: 20 });
-    },
-  );
+    } catch (error) {
+      replacementError = error;
+    } finally {
+      plannerGate.resolve();
+    }
+    const planningError = await pendingReplacement.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(replacementError).toBeUndefined();
+    expect(planningError).toMatchObject({
+      message: expect.stringContaining("changed before replacement"),
+    });
+    expect(loadSessionEntry(scope)).toMatchObject({ model: "newer", updatedAt: 20 });
+  });
 
   it("preserves participant changes made while key-selected replacements are planned", async () => {
-    const scope = entryScope("agent:main:participant-replacement");
-    await seed(scope, "participant-replacement", { status: undefined });
-    await seed(
-      entryScope("agent:main:participant-replacement-peer"),
-      "participant-replacement-peer",
-      { status: undefined },
+    const scope = { sessionKey: "agent:main:participant-replacement", storePath };
+    await upsertSessionEntryCore(scope, {
+      sessionId: "participant-replacement",
+      status: undefined,
+      updatedAt: 10,
+    });
+    await upsertSessionEntryCore(
+      { sessionKey: "agent:main:participant-replacement-peer", storePath },
+      { sessionId: "participant-replacement-peer", status: undefined, updatedAt: 10 },
     );
     recordSessionParticipant(scope, {
       identity: {
@@ -1126,7 +1849,7 @@ describe("session accessor seam", () => {
       promptedAt: 10,
     });
 
-    await replaceEntries({
+    await applySessionEntryReplacements({
       sessionKeys: [scope.sessionKey, "agent:main:participant-replacement-peer"],
       storePath,
       update: async (entries) => {
@@ -1135,11 +1858,10 @@ describe("session accessor seam", () => {
           entries.find(({ sessionKey }) => sessionKey === scope.sessionKey),
           "selected replacement snapshot",
         );
-        const expectedParticipants = {
-          participantCount: 1,
-          participants: [{ identity: { id: "8167215807" } }],
-        };
-        expect(snapshot.entry).toMatchObject(expectedParticipants);
+        expect(snapshot.entry.participantCount).toBe(1);
+        expect(snapshot.entry.participants?.map(({ identity }) => identity.id)).toEqual([
+          "8167215807",
+        ]);
         await Promise.resolve();
         expect(
           recordSessionParticipant(scope, {
@@ -1148,7 +1870,10 @@ describe("session accessor seam", () => {
           }),
         ).toBe("inserted");
         // The detached snapshot stays old; participant history has its own writer.
-        expect(snapshot.entry).toMatchObject(expectedParticipants);
+        expect(snapshot.entry.participantCount).toBe(1);
+        expect(snapshot.entry.participants?.map(({ identity }) => identity.id)).toEqual([
+          "8167215807",
+        ]);
         return {
           replacements: entries.map(({ entry, sessionKey }) => ({
             entry: { ...entry, abortedLastRun: true },
@@ -1159,163 +1884,452 @@ describe("session accessor seam", () => {
       },
     });
 
-    const fresh = expectDefined(readEntry(scope), "replaced session entry");
+    const fresh = expectDefined(loadSessionEntry(scope), "replaced session entry");
     expect(fresh).toMatchObject({ abortedLastRun: true, participantCount: 2 });
     expect(fresh.participants?.map(({ identity }) => identity.id)).toEqual([
       "8167215807",
       "late-participant",
     ]);
-    const database = openDatabase();
+    const databasePath = expectDefined(
+      resolveSqliteTargetFromSessionStorePath(storePath, { agentId: "main" }).path,
+      "participant replacement database path",
+    );
+    const database = openOpenClawAgentDatabase({ agentId: "main", path: databasePath });
     const stored = expectDefined(
-      sqlRow(
-        database,
-        "SELECT entry_json FROM session_nodes WHERE session_key = ?",
-        scope.sessionKey,
-      ),
+      database.db
+        .prepare("SELECT entry_json FROM session_nodes WHERE session_key = ?")
+        .get(scope.sessionKey),
       "persisted replacement row",
     );
-    assert(typeof stored.entry_json === "string", "Expected persisted session JSON");
+    if (typeof stored.entry_json !== "string") {
+      throw new Error("Expected persisted session JSON");
+    }
     const persisted: unknown = JSON.parse(stored.entry_json);
     expect(persisted).not.toHaveProperty("participants");
     expect(persisted).not.toHaveProperty("participantCount");
   });
 
-  it.each([
-    {
-      expectedEntry: {
-        lifecycleRevision: "original-revision",
-        sessionId: "session-1",
-        updatedAt: 999,
-      },
-    },
-    { expectedSessionId: "session-2" },
-    { expectedLifecycleRevision: "replacement-revision" },
-    { expectedUpdatedAt: 20 },
-  ])("does not delete lifecycle entries when guard %j mismatches", async (params) => {
-    const scope = { sessionId: "session-1", sessionKey: "agent:main:guarded-delete", storePath };
-    await seed(scope, scope.sessionId, { lifecycleRevision: "original-revision" });
-    const result = await deleteLifecycle({
-      ...lifecycleTarget(scope.sessionKey),
-      archiveTranscript: false,
-      ...params,
+  it("rejects a lifecycle projection when its source row changes", async () => {
+    const scope = { sessionKey: "agent:main:lifecycle-stale", storePath };
+    await upsertSessionEntryCore(scope, {
+      model: "base",
+      sessionId: "lifecycle-stale",
+      updatedAt: 10,
+    });
+    const builderStarted = createDeferred();
+    const builderGate = createDeferred();
+    const pendingMutation = applySessionEntryLifecycleMutation({
+      storePath,
+      upserts: [
+        {
+          sessionKey: scope.sessionKey,
+          buildEntry: async ({ currentEntry }) => {
+            builderStarted.resolve();
+            await builderGate.promise;
+            return { ...currentEntry, model: "stale-projection" } as SessionEntry;
+          },
+        },
+      ],
+      skipMaintenance: true,
     });
 
-    expect(result.deleted).toBe(false);
-    expectEntry(scope, {
-      lifecycleRevision: "original-revision",
-      sessionId: scope.sessionId,
-      updatedAt: expect.any(Number),
+    await builderStarted.promise;
+    let replacementError: unknown;
+    try {
+      replaceSessionEntrySync(scope, {
+        model: "newer",
+        sessionId: "lifecycle-stale",
+        updatedAt: 20,
+      });
+    } catch (error) {
+      replacementError = error;
+    } finally {
+      builderGate.resolve();
+    }
+    const mutationError = await pendingMutation.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(replacementError).toBeUndefined();
+    expect(mutationError).toMatchObject({
+      message: expect.stringContaining("changed before lifecycle upsert"),
     });
+    expect(loadSessionEntry(scope)).toMatchObject({ model: "newer", updatedAt: 20 });
   });
+
+  it("captures SQLite archived transcript cleanup failures when requested", async () => {
+    const cleanupError = new Error("cleanup failed");
+    cleanupArchivedSessionTranscriptsMock.mockRejectedValueOnce(cleanupError);
+    const scope = {
+      sessionId: "session-1",
+      sessionKey: "agent:main:cleanup",
+      storePath,
+    };
+    await upsertSessionEntryCore(scope, {
+      sessionId: scope.sessionId,
+      updatedAt: 10,
+    });
+    await appendTranscriptMessage(scope, {
+      cwd: tempDir,
+      message: { role: "user", content: "cleanup me" },
+    });
+
+    const result = await applySessionEntryLifecycleMutation({
+      storePath,
+      removals: [
+        {
+          archiveRemovedTranscript: true,
+          expectedSessionId: scope.sessionId,
+          sessionKey: scope.sessionKey,
+        },
+      ],
+      cleanupArchivedTranscripts: {
+        rules: [{ reason: "deleted", olderThanMs: 0 }],
+        nowMs: Date.now(),
+      },
+      captureArtifactCleanupError: true,
+      skipMaintenance: true,
+    });
+
+    expect(result.removedEntries).toBe(1);
+    expect(result.archivedTranscriptDirectories).toHaveLength(1);
+    expect(result.artifactCleanupError).toBe(cleanupError);
+    expect(cleanupArchivedSessionTranscriptsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        directories: result.archivedTranscriptDirectories,
+      }),
+    );
+  });
+
+  it.each([
+    {
+      name: "exact entry",
+      params: {
+        expectedEntry: {
+          lifecycleRevision: "original-revision",
+          sessionId: "session-1",
+          updatedAt: 999,
+        },
+      },
+    },
+    {
+      name: "session id",
+      params: { expectedSessionId: "session-2" },
+    },
+    {
+      name: "lifecycle revision",
+      params: { expectedLifecycleRevision: "replacement-revision" },
+    },
+    {
+      name: "updatedAt",
+      params: { expectedUpdatedAt: 20 },
+    },
+  ])(
+    "does not delete SQLite lifecycle entries when the $name guard mismatches",
+    async ({ params }) => {
+      const scope = {
+        sessionId: "session-1",
+        sessionKey: "agent:main:guarded-delete",
+        storePath,
+      };
+      await upsertSessionEntryCore(scope, {
+        lifecycleRevision: "original-revision",
+        sessionId: scope.sessionId,
+        updatedAt: 10,
+      });
+
+      const result = await deleteSessionEntryLifecycle({
+        archiveTranscript: false,
+        storePath,
+        target: {
+          canonicalKey: scope.sessionKey,
+          storeKeys: [scope.sessionKey],
+        },
+        ...params,
+      });
+
+      expect(result.deleted).toBe(false);
+      expect(loadSessionEntry(scope)).toMatchObject({
+        lifecycleRevision: "original-revision",
+        sessionId: scope.sessionId,
+        updatedAt: expect.any(Number),
+      });
+    },
+  );
 
   it("clears progress cards when lifecycle deletion retains transcript windows", async () => {
     const sessionKey = "agent:main:progress-delete";
-    const scope = transcriptScope("progress-delete", sessionKey);
-    await replaceEntry(scope, makeEntry(scope.sessionId, 10));
-    const database = openDatabase(scope.agentId);
+    const scope = { agentId: "main", sessionId: "progress-delete", sessionKey, storePath };
+    await replaceSessionEntry(scope, { sessionId: scope.sessionId, updatedAt: 10 });
+    const databasePath = expectDefined(
+      resolveSqliteTargetFromSessionStorePath(storePath, { agentId: scope.agentId }).path,
+      "progress delete database path",
+    );
+    const database = openOpenClawAgentDatabase({ agentId: scope.agentId, path: databasePath });
     writeSessionProgressCard(database.db, sessionKey, { markdown: "Working" });
-    const result = await deleteLifecycle({
-      ...lifecycleTarget(sessionKey),
+
+    const result = await deleteSessionEntryLifecycle({
       archiveTranscript: false,
+      storePath,
+      target: { canonicalKey: sessionKey, storeKeys: [sessionKey] },
     });
 
     expect(result.deleted).toBe(true);
-    expect(readEntry(scope)).toBeUndefined();
+    expect(loadSessionEntry(scope)).toBeUndefined();
     expect(
-      sqlRow(database, "SELECT entry_valid FROM session_nodes WHERE session_key = ?", sessionKey),
+      database.db
+        .prepare("SELECT entry_valid FROM session_nodes WHERE session_key = ?")
+        .get(sessionKey),
     ).toEqual({ entry_valid: -1 });
     expect(readSessionProgressCard(database.db, sessionKey)).toBeNull();
   });
 
-  it("repairs a retained compaction boundary when its first kept entry was trimmed", async () => {
-    const sessionId = "33333333-3333-4333-8333-333333333333";
-    const sessionFile = path.join(tempDir, `${sessionId}.jsonl`);
-    const scope = transcriptScope(sessionId);
-    const messageRecord = (id: string, parentId: string | null, content: string) => ({
-      ...turnMessage("user", content),
-      type: "message",
-      id,
-      parentId,
-    });
-    const records = [
-      { type: "session", id: sessionId },
-      messageRecord("old-boundary", null, "old"),
-      messageRecord("kept-before-compaction", "old-boundary", "kept before"),
-      {
-        type: "compaction",
-        id: "compaction-1",
-        parentId: "kept-before-compaction",
-        summary: "summary",
-        firstKeptEntryId: "old-boundary",
-      },
-      {
-        type: "compaction",
-        id: "compaction-2",
-        parentId: "compaction-1",
-        summary: "hardened summary",
-        firstKeptEntryId: "compaction-2",
-      },
-      messageRecord("kept-after-compaction", "compaction-2", "kept after"),
-    ];
-    const accounting = {
-      contextBudgetStatus: contextBudgetStatusFixture(),
+  it("trims a manual compact transcript and clears stale token metadata", async () => {
+    const sessionId = "11111111-1111-4111-8111-111111111111";
+    const scope = {
+      agentId: "main",
+      sessionId,
+      sessionKey: "agent:main:main",
+      storePath,
+    };
+    const contextBudgetStatus: NonNullable<SessionEntry["contextBudgetStatus"]> = {
+      schemaVersion: 1,
+      source: "pre-prompt-estimate",
+      updatedAt: 90,
+      provider: "openai",
+      model: "gpt-5.5",
+      route: "fits",
+      shouldCompact: false,
+      estimatedPromptTokens: 10,
+      contextTokenBudget: 100,
+      promptBudgetBeforeReserve: 80,
+      reserveTokens: 20,
+      effectiveReserveTokens: 20,
+      remainingPromptBudgetTokens: 70,
+      overflowTokens: 0,
+      toolResultReducibleChars: 0,
+      messageCount: 1,
+      unwindowedMessageCount: 1,
+    };
+    await upsertSessionEntryCore(scope, {
+      contextBudgetStatus,
       inputTokens: 10,
       outputTokens: 20,
       cacheRead: 40,
       cacheWrite: 10,
       estimatedCostUsd: 0.02,
+      sessionId,
       totalTokens: 30,
       totalTokensFresh: true,
-    };
-    await seed(scope, sessionId, { sessionFile, ...accounting }, 1);
-    await replaceEvents(scope, records as Parameters<typeof replaceEvents>[1]);
-
-    const { result, updates } = await captureUpdates(() =>
-      trimSessionTranscriptForManualCompact(scope, { maxLines: 5, nowMs: 500 }),
+      updatedAt: 100,
+    });
+    const transcriptRecords = createManualCompactRecords(sessionId, tempDir);
+    await replaceTranscriptEvents(
+      scope,
+      transcriptRecords as Parameters<typeof replaceTranscriptEvents>[1],
     );
-    expect(result).toMatchObject({ compacted: true, kept: 5 });
-    expect(updates).toEqual([]);
-    expectEntry(scope, { sessionId, updatedAt: 500 });
+    const updates: unknown[] = [];
+    const unsubscribe = onSessionTranscriptUpdate((update) => updates.push(update));
+    onTestFinished(unsubscribe);
 
-    const reopened = (await loadEvents(scope)) as Array<Record<string, unknown>>;
+    const result = await trimSessionTranscriptForManualCompact(scope, {
+      maxLines: 3,
+      nowMs: 500,
+    });
+
+    unsubscribe();
+    expect(result).toMatchObject({ compacted: true, kept: 3 });
+    const trimmedRecords = (await loadTranscriptEvents(scope)) as Array<Record<string, unknown>>;
+    expect(trimmedRecords).toMatchObject([
+      { type: "session", id: sessionId },
+      { type: "message", id: "entry-3", parentId: null },
+      { type: "message", id: "entry-4", parentId: "entry-3" },
+    ]);
+    const updatedEntry = loadSessionEntry(scope);
+    expect(updatedEntry).toMatchObject({
+      sessionId,
+      updatedAt: 500,
+    });
+    expect(updatedEntry?.contextBudgetStatus).toBeUndefined();
+    expect(updatedEntry?.inputTokens).toBeUndefined();
+    expect(updatedEntry?.outputTokens).toBeUndefined();
+    expect(updatedEntry?.cacheRead).toBeUndefined();
+    expect(updatedEntry?.cacheWrite).toBeUndefined();
+    expect(updatedEntry?.estimatedCostUsd).toBeUndefined();
+    expect(updatedEntry?.totalTokens).toBeUndefined();
+    expect(updatedEntry?.totalTokensFresh).toBeUndefined();
+    expect(updates).toEqual([]);
+  });
+
+  it.each([
+    {
+      name: "rejects a manual compact when session metadata changes after its snapshot",
+      sessionId: "88888888-8888-4888-8888-888888888888",
+      conflict: "metadata",
+    },
+    {
+      name: "preserves rows written after the manual compact snapshot",
+      sessionId: "55555555-5555-4555-8555-555555555555",
+      conflict: "transcript",
+    },
+  ] as const)("$name", async ({ sessionId, conflict }) => {
+    const scope = { agentId: "main", sessionId, sessionKey: "agent:main:main", storePath };
+    const records = createManualCompactRecords(sessionId);
+    await upsertSessionEntryCore(
+      scope,
+      conflict === "metadata"
+        ? { sessionId, totalTokens: 30, totalTokensFresh: true, updatedAt: 100 }
+        : { sessionId, updatedAt: 1 },
+    );
+    await replaceTranscriptEvents(scope, records as Parameters<typeof replaceTranscriptEvents>[1]);
+
+    const expectedError =
+      conflict === "metadata"
+        ? "SQLite session state changed while preparing session.transcript.manual-compact"
+        : `SQLite transcript changed while preparing rewrite for ${sessionId}`;
+    await expect(
+      trimTranscriptForManualCompact(
+        scope,
+        (lines) => {
+          if (conflict === "metadata") {
+            replaceSessionEntrySync(scope, {
+              label: "concurrent metadata",
+              sessionId,
+              totalTokens: 40,
+              totalTokensFresh: true,
+              updatedAt: 200,
+            });
+          } else {
+            appendTranscriptEventSync(scope, {
+              type: "custom",
+              id: "late-append",
+              timestamp: "2026-06-19T12:00:09.000Z",
+            });
+          }
+          return lines.slice(0, 1);
+        },
+        conflict === "metadata" ? { nowMs: 500 } : undefined,
+      ),
+    ).rejects.toThrow(expectedError);
+
+    const remaining = (await loadTranscriptEvents(scope)) as Array<Record<string, unknown>>;
+    if (conflict === "metadata") {
+      expect(remaining).toEqual(records);
+      expect(loadSessionEntry(scope)).toMatchObject({
+        label: "concurrent metadata",
+        totalTokens: 40,
+        totalTokensFresh: true,
+        updatedAt: 200,
+      });
+    } else {
+      expect(remaining).toHaveLength(6);
+      expect(remaining.slice(0, 5)).toEqual(records);
+      expect(remaining[5]).toMatchObject({ id: "late-append" });
+    }
+  });
+
+  it("repairs a retained compaction boundary when its first kept entry was trimmed", async () => {
+    const sessionId = "33333333-3333-4333-8333-333333333333";
+    const sessionFile = path.join(tempDir, `${sessionId}.jsonl`);
+    const scope = {
+      agentId: "main",
+      sessionId,
+      sessionKey: "agent:main:main",
+      storePath,
+    };
+    const records = [
+      {
+        type: "session",
+        version: 3,
+        id: sessionId,
+        timestamp: "2026-06-19T12:00:00.000Z",
+        cwd: tempDir,
+      },
+      {
+        type: "message",
+        id: "old-boundary",
+        parentId: null,
+        timestamp: "2026-06-19T12:00:01.000Z",
+        message: { role: "user", content: "old", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "kept-before-compaction",
+        parentId: "old-boundary",
+        timestamp: "2026-06-19T12:00:02.000Z",
+        message: { role: "user", content: "kept before", timestamp: 2 },
+      },
+      {
+        type: "compaction",
+        id: "compaction-1",
+        parentId: "kept-before-compaction",
+        timestamp: "2026-06-19T12:00:03.000Z",
+        summary: "summary",
+        firstKeptEntryId: "old-boundary",
+        tokensBefore: 100,
+      },
+      {
+        type: "compaction",
+        id: "compaction-2",
+        parentId: "compaction-1",
+        timestamp: "2026-06-19T12:00:04.000Z",
+        summary: "hardened summary",
+        firstKeptEntryId: "compaction-2",
+        tokensBefore: 50,
+      },
+      {
+        type: "message",
+        id: "kept-after-compaction",
+        parentId: "compaction-2",
+        timestamp: "2026-06-19T12:00:05.000Z",
+        message: { role: "user", content: "kept after", timestamp: 5 },
+      },
+    ];
+    await upsertSessionEntryCore(scope, { sessionFile, sessionId, updatedAt: 1 });
+    await replaceTranscriptEvents(scope, records as Parameters<typeof replaceTranscriptEvents>[1]);
+
+    await expect(
+      trimSessionTranscriptForManualCompact(scope, { maxLines: 5 }),
+    ).resolves.toMatchObject({ compacted: true, kept: 5 });
+
+    const reopened = (await loadTranscriptEvents(scope)) as Array<Record<string, unknown>>;
     expect(
       reopened.find((entry) => entry.type === "compaction" && entry.id === "compaction-1"),
-    ).toMatchObject({ firstKeptEntryId: "kept-before-compaction" });
+    ).toMatchObject({
+      firstKeptEntryId: "kept-before-compaction",
+    });
     expect(
       reopened.find((entry) => entry.type === "compaction" && entry.id === "compaction-2"),
     ).toMatchObject({ firstKeptEntryId: "compaction-2" });
     const serializedContext = JSON.stringify(reopened);
     expect(serializedContext).toContain("kept before");
     expect(serializedContext).toContain("kept after");
-    expectCleared(readEntry(scope), [
-      "contextBudgetStatus",
-      "inputTokens",
-      "outputTokens",
-      "cacheRead",
-      "cacheWrite",
-      "estimatedCostUsd",
-      "totalTokens",
-      "totalTokensFresh",
-    ]);
   });
 
   it("publishes each committed expected-session turn message with its active sequence", async () => {
-    const scope = await seededTranscript("ordered-turn-guarded", {
+    const scope = transcriptScope(
+      "session-ordered-turn-guarded",
+      "agent:main:ordered-turn-guarded",
+    );
+    await upsertSessionEntryCore(scope, {
       lifecycleRevision: "ordered-turn-revision",
+      sessionId: scope.sessionId,
+      updatedAt: 10,
     });
-    await replaceEvents(scope, [
+    await replaceTranscriptEvents(scope, [
       { type: "session", version: 3, id: scope.sessionId },
       {
-        ...turnMessage("user", "existing message", { timestamp: 1 }),
         type: "message",
         id: "existing-message",
         parentId: null,
+        message: { role: "user", content: "existing message", timestamp: 1 },
       },
       {
-        ...turnMessage("assistant", "abandoned reply", { timestamp: 2 }),
         type: "message",
         id: "abandoned-message",
         parentId: "existing-message",
+        message: { role: "assistant", content: "abandoned reply", timestamp: 2 },
       },
       {
         type: "leaf",
@@ -1325,57 +2339,109 @@ describe("session accessor seam", () => {
         appendParentId: "existing-message",
       },
     ]);
-    const messages = [
-      turnMessage("user", "first committed message", {
-        idempotencyKey: "ordered-turn-first:user",
-        timestamp: 2,
-      }),
-      turnMessage("assistant", "second committed message", {
-        idempotencyKey: "ordered-turn-second",
-        timestamp: 3,
-      }),
-      ...Array.from({ length: 64 }, (_, index) =>
-        turnMessage("user", `batch continuation ${index}`, { timestamp: index + 4 }),
-      ),
-    ];
-    const expectedMessages = structuredClone(messages);
-    const { result, updates, internalUpdates } = await captureUpdates(
-      () =>
-        persistTurn(scope, {
-          expectedSessionId: scope.sessionId,
-          runId: "run-ordered-turn",
-          touchSessionEntry: true,
-          messages,
-          updateMode: "inline",
-        }),
-      () => expect(readEntry(scope)?.updatedAt).toBeGreaterThan(10),
-    );
-    const target = publicTarget(scope);
-    expect(result.messages.filter((m) => m.appended)).toHaveLength(66);
-    expect(updates).toEqual(
-      expectedMessages.map(({ message }, index) =>
-        Object.assign(
-          invalidation(scope),
+
+    const trailingMessages = Array.from({ length: 64 }, (_, index) => ({
+      message: {
+        role: "user",
+        content: `batch continuation ${index}`,
+        timestamp: index + 4,
+      },
+    }));
+    const updates: Array<{
+      target: unknown;
+      message?: unknown;
+      messageId?: string;
+      messageSeq?: number;
+    }> = [];
+    const unsubscribe = onSessionTranscriptUpdate((update) => {
+      expect(loadSessionEntry(scope)?.updatedAt).toBeGreaterThan(10);
+      updates.push(update);
+    });
+    const internalUpdates: Array<{ lifecycleRevision?: string; target?: unknown }> = [];
+    const unsubscribeInternal = onInternalSessionTranscriptUpdate((update) => {
+      if (update.message !== undefined) {
+        internalUpdates.push({
+          lifecycleRevision: update.lifecycleRevision,
+          target: update.target,
+        });
+      }
+    });
+    let result: Awaited<ReturnType<typeof persistSessionTranscriptTurn>>;
+    try {
+      result = await persistSessionTranscriptTurn(scope, {
+        expectedSessionId: scope.sessionId,
+        runId: "run-ordered-turn",
+        touchSessionEntry: true,
+        messages: [
           {
-            message:
-              index === 1
-                ? Object.assign({}, message, { __openclaw: { runId: "run-ordered-turn" } })
-                : message,
-            messageId: result.messages[index]?.messageId,
-            messageSeq: index + 2,
+            message: {
+              role: "user",
+              content: "first committed message",
+              idempotencyKey: "ordered-turn-first:user",
+              timestamp: 2,
+            },
           },
-          index === 1 ? { runId: "run-ordered-turn" } : {},
-        ),
-      ),
-    );
-    expect(
-      internalUpdates
-        .filter((update) => update.message !== undefined)
-        .map(({ lifecycleRevision, target: updateTarget }) => ({
-          lifecycleRevision,
-          target: updateTarget,
-        })),
-    ).toEqual(
+          {
+            message: {
+              role: "assistant",
+              content: "second committed message",
+              idempotencyKey: "ordered-turn-second",
+              timestamp: 3,
+            },
+          },
+          ...trailingMessages,
+        ],
+        updateMode: "inline",
+      });
+    } finally {
+      unsubscribe();
+      unsubscribeInternal();
+    }
+
+    const target = {
+      agentId: scope.agentId,
+      sessionId: scope.sessionId,
+      sessionKey: scope.sessionKey,
+    };
+    expect(result.appendedCount).toBe(66);
+    expect(updates).toEqual([
+      {
+        target,
+        ...target,
+        message: {
+          role: "user",
+          content: "first committed message",
+          idempotencyKey: "ordered-turn-first:user",
+          timestamp: 2,
+        },
+        messageId: result.messages[0]?.messageId,
+        messageSeq: 2,
+      },
+      {
+        target,
+        ...target,
+        message: {
+          role: "assistant",
+          content: "second committed message",
+          idempotencyKey: "ordered-turn-second",
+          timestamp: 3,
+          __openclaw: { runId: "run-ordered-turn" },
+        },
+        messageId: result.messages[1]?.messageId,
+        messageSeq: 3,
+        runId: "run-ordered-turn",
+      },
+      ...trailingMessages.map(({ message }, index) => ({
+        target,
+        agentId: scope.agentId,
+        sessionId: scope.sessionId,
+        sessionKey: scope.sessionKey,
+        message,
+        messageId: result.messages[index + 2]?.messageId,
+        messageSeq: index + 4,
+      })),
+    ]);
+    expect(internalUpdates).toEqual(
       Array.from({ length: 66 }, () => ({
         lifecycleRevision: "ordered-turn-revision",
         target: { ...target, storePath },
@@ -1385,109 +2451,199 @@ describe("session accessor seam", () => {
 
   it("invalidates a legacy multi-message turn when active cursors cannot be proven", async () => {
     const scope = await createLegacyUnsequencedTurnFixture(storePath);
-    const {
-      result,
-      updates: publicUpdates,
-      internalUpdates,
-    } = await captureUpdates(() =>
-      persistTurn(scope, {
+
+    const publicUpdates: Array<{ target: unknown; message?: unknown; messageSeq?: number }> = [];
+    const internalUpdates: Array<{
+      target?: unknown;
+      lifecycleRevision?: string;
+      message?: unknown;
+      messageSeq?: number;
+    }> = [];
+    const unsubscribe = onSessionTranscriptUpdate((update) => publicUpdates.push(update));
+    const unsubscribeInternal = onInternalSessionTranscriptUpdate((update) =>
+      internalUpdates.push(update),
+    );
+    let result: Awaited<ReturnType<typeof persistSessionTranscriptTurn>>;
+    try {
+      result = await persistSessionTranscriptTurn(scope, {
         messages: [
           {
-            ...turnMessage("user", "first unsequenced message", {
-              idempotencyKey: "legacy-unsequenced-first:user",
-            }),
             eventId: "legacy-unsequenced-first",
+            message: {
+              role: "user",
+              content: "first unsequenced message",
+              idempotencyKey: "legacy-unsequenced-first:user",
+            },
           },
           {
-            ...turnMessage("assistant", "second unsequenced message", {
-              idempotencyKey: "legacy-unsequenced-second",
-            }),
             eventId: "legacy-unsequenced-second",
+            message: {
+              role: "assistant",
+              content: "second unsequenced message",
+              idempotencyKey: "legacy-unsequenced-second",
+            },
           },
         ],
         updateMode: "inline",
-      }),
-    );
-    expect(result.messages.filter((m) => m.appended)).toHaveLength(2);
-    expect(publicUpdates).toEqual([invalidation(scope)]);
-    expect(internalUpdates).toEqual([
+      });
+    } finally {
+      unsubscribe();
+      unsubscribeInternal();
+    }
+
+    expect(result.appendedCount).toBe(2);
+    expect(publicUpdates).toEqual([
       {
-        ...publicTarget(scope),
-        target: { ...publicTarget(scope), storePath },
-        lifecycleRevision: "legacy-unsequenced-revision",
+        target: {
+          agentId: scope.agentId,
+          sessionId: scope.sessionId,
+          sessionKey: scope.sessionKey,
+        },
+        agentId: scope.agentId,
+        sessionId: scope.sessionId,
+        sessionKey: scope.sessionKey,
       },
     ]);
-    await expect(loadEvents(scope)).resolves.toEqual(
-      containing({ id: "legacy-unsequenced-first" }, { id: "legacy-unsequenced-second" }),
+    expect(internalUpdates).toEqual([
+      {
+        target: {
+          agentId: scope.agentId,
+          sessionId: scope.sessionId,
+          sessionKey: scope.sessionKey,
+          storePath,
+        },
+        agentId: scope.agentId,
+        lifecycleRevision: "legacy-unsequenced-revision",
+        sessionId: scope.sessionId,
+        sessionKey: scope.sessionKey,
+      },
+    ]);
+    await expect(loadTranscriptEvents(scope)).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "legacy-unsequenced-first" }),
+        expect.objectContaining({ id: "legacy-unsequenced-second" }),
+      ]),
     );
   });
 
   it("never publishes rows abandoned inside one expected-session turn", async () => {
-    const scope = await seededTranscript("diverging-turn-guarded", {
+    const scope = transcriptScope(
+      "session-diverging-turn-guarded",
+      "agent:main:diverging-turn-guarded",
+    );
+    await upsertSessionEntryCore(scope, {
       lifecycleRevision: "diverging-turn-revision",
+      sessionId: scope.sessionId,
+      updatedAt: 10,
     });
     const expectedSession = { expectedSessionId: scope.sessionId };
-    await persistTurn(scope, {
+    await persistSessionTranscriptTurn(scope, {
       ...expectedSession,
       messages: [
-        transcriptMessage("diverging-turn-root", null, makeMessage("user", "common branch root")),
+        transcriptMessage("diverging-turn-root", null, {
+          role: "user",
+          content: "common branch root",
+        }),
       ],
       updateMode: "none",
     });
-    const { result, updates } = await captureUpdates(() =>
-      persistTurn(scope, {
+
+    const updates: Array<{
+      target: unknown;
+      message?: unknown;
+      messageId?: string;
+      messageSeq?: number;
+    }> = [];
+    const unsubscribe = onSessionTranscriptUpdate((update) => updates.push(update));
+    let result: Awaited<ReturnType<typeof persistSessionTranscriptTurn>>;
+    try {
+      result = await persistSessionTranscriptTurn(scope, {
         ...expectedSession,
         messages: [
-          transcriptMessage(
-            "diverging-turn-abandoned",
-            "diverging-turn-root",
-            makeMessage("assistant", "abandoned branch", {
-              idempotencyKey: "diverging-turn-abandoned",
-            }),
-          ),
-          transcriptMessage(
-            "diverging-turn-active",
-            "diverging-turn-root",
-            makeMessage("assistant", "final active branch", {
-              idempotencyKey: "diverging-turn-active",
-            }),
-          ),
+          transcriptMessage("diverging-turn-abandoned", "diverging-turn-root", {
+            role: "assistant",
+            content: "abandoned branch",
+            idempotencyKey: "diverging-turn-abandoned",
+          }),
+          transcriptMessage("diverging-turn-active", "diverging-turn-root", {
+            role: "assistant",
+            content: "final active branch",
+            idempotencyKey: "diverging-turn-active",
+          }),
         ],
         updateMode: "inline",
-      }),
-    );
+      });
+    } finally {
+      unsubscribe();
+    }
 
-    expect(result.messages.filter((m) => m.appended)).toHaveLength(2);
-    expect(updates).toEqual([invalidation(scope)]);
-    await expect(loadEvents(scope)).resolves.toEqual(
-      containing({ id: "diverging-turn-abandoned" }, { id: "diverging-turn-active" }),
+    expect(result.appendedCount).toBe(2);
+    expect(updates).toEqual([
+      {
+        target: {
+          agentId: scope.agentId,
+          sessionId: scope.sessionId,
+          sessionKey: scope.sessionKey,
+        },
+        agentId: scope.agentId,
+        sessionId: scope.sessionId,
+        sessionKey: scope.sessionKey,
+      },
+    ]);
+    await expect(loadTranscriptEvents(scope)).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "diverging-turn-abandoned" }),
+        expect.objectContaining({ id: "diverging-turn-active" }),
+      ]),
     );
   });
 
   it("does not republish replayed expected-session turn messages", async () => {
-    const scope = await seededTranscript("replayed-turn-guarded");
-    const existing = makeMessage("user", "same secret sk-abcdef1234567890xyz", {
+    const scope = transcriptScope(
+      "session-replayed-turn-guarded",
+      "agent:main:replayed-turn-guarded",
+    );
+    await upsertSessionEntryCore(scope, {
+      sessionId: scope.sessionId,
+      updatedAt: 10,
+    });
+    const existing = {
+      role: "user",
+      content: "persisted once",
       idempotencyKey: "replayed-turn-existing:user",
       timestamp: 1,
-    });
+    };
     const expectedSession = { expectedSessionId: scope.sessionId };
-    const first = await appendMessage(scope, { idempotencyLookup: "scan", message: existing });
-    expect(first?.appended).toBe(true);
-    expect(first?.message).toEqual(existing);
-    const { result, updates } = await captureUpdates(() =>
-      persistTurn(scope, {
+    await persistSessionTranscriptTurn(scope, {
+      ...expectedSession,
+      messages: [{ idempotencyLookup: "scan", message: existing }],
+      updateMode: "none",
+    });
+
+    const updates: Array<{ message?: unknown; messageId?: string; messageSeq?: number }> = [];
+    const unsubscribe = onSessionTranscriptUpdate((update) => updates.push(update));
+    let result: Awaited<ReturnType<typeof persistSessionTranscriptTurn>>;
+    try {
+      result = await persistSessionTranscriptTurn(scope, {
         ...expectedSession,
         messages: [
           { idempotencyLookup: "scan", message: existing },
-          turnMessage("assistant", "new committed reply", {
-            idempotencyKey: "replayed-turn-new",
-            timestamp: 2,
-          }),
+          {
+            message: {
+              role: "assistant",
+              content: "new committed reply",
+              idempotencyKey: "replayed-turn-new",
+              timestamp: 2,
+            },
+          },
         ],
         updateMode: "inline",
-      }),
-    );
+      });
+    } finally {
+      unsubscribe();
+    }
 
+    expect(result.appendedCount).toBe(1);
     expect(result.messages.map((message) => message.appended)).toEqual([false, true]);
     expect(updates).toEqual([
       expect.objectContaining({
@@ -1503,15 +2659,53 @@ describe("session accessor seam", () => {
     ]);
   });
 
+  it("accepts idempotent transcript replays with exact secret-shaped text", async () => {
+    const scope = transcriptScope("session-redacted-replay", "agent:main:redacted-replay");
+    await upsertSessionEntryCore(scope, {
+      sessionId: scope.sessionId,
+      updatedAt: 10,
+    });
+    const message = {
+      role: "user",
+      content: "same secret sk-abcdef1234567890xyz",
+      idempotencyKey: "redacted-replay:user",
+      timestamp: 1,
+    };
+    const first = await appendTranscriptMessage(scope, {
+      idempotencyLookup: "scan",
+      message,
+    });
+    const replay = await appendTranscriptMessage(scope, {
+      idempotencyLookup: "scan",
+      message,
+    });
+
+    expect(first?.appended).toBe(true);
+    expect(first?.message).toEqual(message);
+    expect(replay).toMatchObject({
+      appended: false,
+      messageId: first?.messageId,
+    });
+  });
+
   it("rechecks a turn predicate after a direct transcript commit", async () => {
-    const scope = await seededTranscript("commit-predicate");
+    const scope = transcriptScope("session-commit-predicate", "agent:main:commit-predicate");
+    await upsertSessionEntryCore(scope, {
+      sessionId: scope.sessionId,
+      updatedAt: 10,
+    });
     const admissionEntered = createDeferred();
     const admissionReleased = createDeferred<boolean>();
-    const turnPromise = persistTurn(scope, {
+
+    const turnPromise = persistSessionTranscriptTurn(scope, {
       cwd: tempDir,
       messages: [
         {
-          ...turnMessage("assistant", "committed reply", { timestamp: 200 }),
+          message: {
+            role: "assistant",
+            content: "committed reply",
+            timestamp: 200,
+          },
           shouldAppend: async () => {
             admissionEntered.resolve();
             return await admissionReleased.promise;
@@ -1526,134 +2720,195 @@ describe("session accessor seam", () => {
       touchSessionEntry: true,
       updateMode: "file-only",
     });
+
     await admissionEntered.promise;
-    appendMessageSync(scope, {
-      ...turnMessage("assistant", "committed reply", { stopReason: "stop", timestamp: 100 }),
+    appendTranscriptMessageSync(scope, {
       idempotencyLookup: "caller-checked",
+      message: {
+        role: "assistant",
+        content: "committed reply",
+        stopReason: "stop",
+        timestamp: 100,
+      },
     });
     admissionReleased.resolve(true);
     await turnPromise;
-    const assistantMessages = (await loadEvents(scope)).flatMap((event) => {
+
+    const assistantMessages = (await loadTranscriptEvents(scope)).flatMap((event) => {
       const message = (event as { message?: { role?: unknown } }).message;
       return message?.role === "assistant" ? [message] : [];
     });
     expect(assistantMessages).toHaveLength(1);
   });
 
-  it("commits admission metadata only for an inserted turn or an expected-state retry", async () => {
-    const scope = await seededTranscript("admission", { status: "done" });
-    const message = makeMessage("user", "accepted once", {
+  it("commits admission metadata only for an inserted turn or exact retryable claim", async () => {
+    const scope = transcriptScope("session-admission", "agent:main:admission");
+    await upsertSessionEntryCore(scope, {
+      sessionId: scope.sessionId,
+      status: "done",
+      updatedAt: 10,
+    });
+    const message = {
+      role: "user" as const,
+      content: "accepted once",
       idempotencyKey: "run-1:user",
       timestamp: 100,
-    });
-    const admittedRun = { lifecycleRunId: "run-1" };
+    };
     const admission = {
-      ...admittedRun,
       abortedLastRun: false,
       endedAt: undefined,
+      restartRecoveryDeliveryContext: undefined,
+      restartRecoveryDeliveryRequestFingerprint: "fingerprint-1",
+      restartRecoveryDeliveryRunId: "run-1",
+      restartRecoveryDeliverySourceRunId: "run-1",
       startedAt: 100,
       status: undefined,
       updatedAt: 100,
     };
-    const attempt = (
-      timestamp: number,
-      expectedSessionState?: ReturnType<typeof buildSessionTranscriptTurnExpectedState>,
-    ) =>
-      persistTurn(scope, {
-        expectedSessionId: scope.sessionId,
-        expectedSessionState,
-        messages: [{ idempotencyLookup: "scan", message: { ...message, timestamp } }],
-        sessionLifecyclePatch: { ...admission, startedAt: timestamp, updatedAt: timestamp },
-        updateMode: "none",
-      });
-    const inserted = await attempt(100);
-    expect(inserted.messages.filter((m) => m.appended)).toHaveLength(1);
-    expectEntry(scope, {
+
+    const inserted = await persistSessionTranscriptTurn(scope, {
+      expectedSessionId: scope.sessionId,
+      messages: [{ idempotencyLookup: "scan", message }],
+      sessionLifecyclePatch: admission,
+      updateMode: "none",
+    });
+    expect(inserted.appendedCount).toBe(1);
+    expect(loadSessionEntry(scope)).toMatchObject({
       abortedLastRun: false,
-      lifecycleRunId: "run-1",
+      restartRecoveryDeliveryRunId: "run-1",
+      restartRecoveryDeliverySourceRunId: "run-1",
       startedAt: 100,
       updatedAt: expect.any(Number),
     });
-    expectCleared(readEntry(scope), ["status", "endedAt"]);
-    const retryable = await updateEntry(scope, () => ({
-      ...admittedRun,
+    expect(loadSessionEntry(scope)?.restartRecoveryDeliveryContext).toBeUndefined();
+    expect(loadSessionEntry(scope)?.status).toBeUndefined();
+    expect(loadSessionEntry(scope)?.endedAt).toBeUndefined();
+
+    const retryable = await updateSessionEntry(scope, () => ({
       abortedLastRun: false,
       endedAt: 200,
+      restartRecoveryDeliveryContext: undefined,
+      restartRecoveryDeliveryRequestFingerprint: "fingerprint-1",
+      restartRecoveryDeliveryRunId: "run-1",
+      restartRecoveryDeliverySourceRunId: "run-1",
       status: "failed",
       updatedAt: 200,
     }));
-    assert(retryable, "expected retryable admission");
-    const deduplicated = await attempt(300, buildSessionTranscriptTurnExpectedState(retryable));
-    expect(deduplicated.messages.filter((m) => m.appended)).toHaveLength(0);
+    if (!retryable) {
+      throw new Error("expected retryable admission");
+    }
+
+    const deduplicated = await persistSessionTranscriptTurn(scope, {
+      expectedSessionId: scope.sessionId,
+      expectedSessionState: buildRestartRecoveryExpectedState(retryable),
+      messages: [
+        {
+          idempotencyLookup: "scan",
+          message: { ...message, timestamp: 300 },
+        },
+      ],
+      sessionLifecyclePatch: { ...admission, startedAt: 300, updatedAt: 300 },
+      updateMode: "none",
+    });
+    expect(deduplicated.appendedCount).toBe(0);
     expect(deduplicated.messages).toHaveLength(1);
-    expectEntry(scope, {
-      ...admittedRun,
+    expect(loadSessionEntry(scope)).toMatchObject({
       abortedLastRun: false,
+      restartRecoveryDeliveryRequestFingerprint: "fingerprint-1",
+      restartRecoveryDeliveryRunId: "run-1",
+      restartRecoveryDeliverySourceRunId: "run-1",
       startedAt: 300,
       updatedAt: expect.any(Number),
     });
-    expectCleared(readEntry(scope), ["status", "endedAt"]);
-    await updateEntry(scope, () => ({
+    expect(loadSessionEntry(scope)?.status).toBeUndefined();
+    expect(loadSessionEntry(scope)?.endedAt).toBeUndefined();
+
+    await updateSessionEntry(scope, () => ({
       endedAt: 350,
-      lifecycleRunId: undefined,
+      restartRecoveryDeliveryContext: undefined,
+      restartRecoveryDeliveryRequestFingerprint: undefined,
+      restartRecoveryDeliveryRunId: undefined,
+      restartRecoveryDeliverySourceRunId: undefined,
       status: "done",
       updatedAt: 350,
     }));
-    const historicalMatch = await attempt(400);
-    expect(historicalMatch.messages.filter((m) => m.appended)).toHaveLength(0);
+    const historicalMatch = await persistSessionTranscriptTurn(scope, {
+      expectedSessionId: scope.sessionId,
+      messages: [
+        {
+          idempotencyLookup: "scan",
+          message: { ...message, timestamp: 400 },
+        },
+      ],
+      sessionLifecyclePatch: { ...admission, startedAt: 400, updatedAt: 400 },
+      updateMode: "none",
+    });
+    expect(historicalMatch.appendedCount).toBe(0);
     expect(historicalMatch.messages).toHaveLength(1);
-    expectEntry(scope, { endedAt: 350, status: "done", updatedAt: expect.any(Number) });
-    expectCleared(readEntry(scope), ["lifecycleRunId"]);
-    await expect(loadEvents(scope)).resolves.toHaveLength(2);
+    expect(loadSessionEntry(scope)).toMatchObject({
+      endedAt: 350,
+      status: "done",
+      updatedAt: expect.any(Number),
+    });
+    expect(loadSessionEntry(scope)?.restartRecoveryDeliveryRequestFingerprint).toBeUndefined();
+    expect(loadSessionEntry(scope)?.restartRecoveryDeliveryRunId).toBeUndefined();
+    await expect(loadTranscriptEvents(scope)).resolves.toHaveLength(2);
   });
 
-  it.each([
-    {
-      name: "session rebind",
-      initial: {},
-      replacement: {
+  it("rejects expected-session transcript turns after a session rebind", async () => {
+    const scope = transcriptScope("session-original", "agent:main:main");
+    await upsertSessionEntryCore(scope, {
+      sessionId: scope.sessionId,
+      updatedAt: 10,
+    });
+    await updateSessionEntry(
+      {
+        sessionKey: scope.sessionKey,
+        storePath,
+      },
+      () => ({
         sessionFile: "sqlite:main:session-replacement",
         sessionId: "session-replacement",
-      },
-      expected: {},
-    },
-    {
-      name: "lifecycle ownership change",
-      initial: { lifecycleRevision: "original-revision" },
-      replacement: { lifecycleRevision: "replacement-revision" },
-      expected: { expectedLifecycleRevision: "original-revision" },
-    },
-  ])(
-    "rejects expected-session transcript turns after a $name",
-    async ({ initial, replacement, expected }) => {
-      const scope = transcriptScope("session-original", "agent:main:main");
-      await upsertEntry(scope, { sessionId: scope.sessionId, updatedAt: 10, ...initial });
-      await updateEntry(entryScope(scope.sessionKey), () => replacement, {
-        skipMaintenance: true,
-      });
-      const result = await persistTurn(scope, {
-        expectedSessionId: scope.sessionId,
-        ...expected,
-        messages: [turnMessage("assistant", "late reply", { timestamp: 100 })],
-        publishWhen: "always",
-        touchSessionEntry: true,
-        updateMode: "file-only",
-      });
+      }),
+      { skipMaintenance: true },
+    );
 
-      expect(result).toMatchObject({ messages: [], rejectedReason: "session-rebound" });
-      await expect(loadEvents(scope)).resolves.toEqual([]);
-    },
-  );
+    const result = await persistSessionTranscriptTurn(scope, {
+      expectedSessionId: scope.sessionId,
+      messages: [
+        {
+          message: {
+            role: "assistant",
+            content: "late reply",
+            timestamp: 100,
+          },
+        },
+      ],
+      publishWhen: "always",
+      touchSessionEntry: true,
+      updateMode: "file-only",
+    });
+
+    expect(result).toMatchObject({
+      appendedCount: 0,
+      rejectedReason: "session-rebound",
+    });
+    await expect(loadTranscriptEvents(scope)).resolves.toEqual([]);
+  });
 
   it("exposes only transcript identity to append predicates", async () => {
-    const scope = await seededTranscript("predicate-context", {
+    const scope = transcriptScope("session-predicate-context", "agent:main:predicate-context");
+    await upsertSessionEntryCore(scope, {
+      sessionId: scope.sessionId,
+      updatedAt: 10,
       lastRunError: "private entry state",
     });
     let predicateContext: unknown;
-    await persistTurn(scope, {
+
+    await persistSessionTranscriptTurn(scope, {
       messages: [
         {
-          ...turnMessage("assistant", "not appended", { timestamp: 100 }),
+          message: { role: "assistant", content: "not appended", timestamp: 100 },
           shouldAppend: (context) => {
             predicateContext = context;
             return false;
@@ -1667,68 +2922,108 @@ describe("session accessor seam", () => {
     expect(predicateContext).not.toHaveProperty("sessionEntry");
   });
 
-  it.each(["lifecycle ownership", "pending final delivery"])(
-    "rejects a guarded transcript turn when same-session %s changes",
-    async (change) => {
-      const scope = await seededTranscript("same-owner", {
-        abortedLastRun: true,
-        lifecycleRunId: "previous-run",
-        pendingFinalDelivery,
-        status: "interrupted",
-      });
-      const stored = readEntry(scope);
-      assert(stored, "expected guarded session");
-      const expectedSessionState = {
-        ...buildSessionTranscriptTurnExpectedState(stored),
-        pendingFinalDelivery: stored.pendingFinalDelivery ?? null,
-      };
-      const predicateStarted = createDeferred();
-      const predicateGate = createDeferred();
-      const pendingTurn = persistTurn(scope, {
-        expectedSessionId: scope.sessionId,
-        expectedSessionState,
-        sessionLifecyclePatch: { pendingFinalDelivery: undefined },
-        messages: [
-          {
-            ...turnMessage("assistant", "stale result", { timestamp: 100 }),
-            shouldAppend: async () => {
-              predicateStarted.resolve();
-              await predicateGate.promise;
-              return true;
-            },
+  it("rejects a guarded transcript turn when same-session lifecycle ownership changes", async () => {
+    const scope = transcriptScope("session-same-owner", "agent:main:same-owner");
+    await upsertSessionEntryCore(scope, {
+      sessionId: scope.sessionId,
+      abortedLastRun: true,
+      restartRecoveryDeliveryRunId: "recovery-run",
+      restartRecoveryDeliverySourceRunId: "control-ui-run",
+      status: "interrupted",
+      updatedAt: 10,
+    });
+    const stored = loadSessionEntry(scope);
+    if (!stored) {
+      throw new Error("expected guarded session");
+    }
+    const expectedSessionState = buildRestartRecoveryExpectedState(stored);
+    const predicateStarted = createDeferred();
+    const predicateGate = createDeferred();
+    const pendingTurn = persistSessionTranscriptTurn(scope, {
+      expectedSessionId: scope.sessionId,
+      expectedSessionState,
+      messages: [
+        {
+          message: { role: "assistant", content: "stale recovery notice", timestamp: 100 },
+          shouldAppend: async () => {
+            predicateStarted.resolve();
+            await predicateGate.promise;
+            return true;
           },
-        ],
-        touchSessionEntry: true,
-        updateMode: "file-only",
-      });
-      await predicateStarted.promise;
-      const replacement: SessionEntry =
-        change === "pending final delivery"
-          ? {
-              ...stored,
-              pendingFinalDelivery: { ...pendingFinalDelivery, intentId: "replacement-intent" },
-            }
-          : {
-              abortedLastRun: false,
-              lifecycleRunId: "new-run",
-              sessionId: scope.sessionId,
-              status: undefined,
-              updatedAt: 20,
-            };
-      replaceEntrySync(scope, replacement);
-      predicateGate.resolve();
-      const result = await pendingTurn;
+        },
+      ],
+      touchSessionEntry: true,
+      updateMode: "file-only",
+    });
 
-      expect(result).toMatchObject({ messages: [], rejectedReason: "session-rebound" });
-      await expect(loadEvents(scope)).resolves.toEqual([]);
-      expect(readEntry(scope)?.pendingFinalDelivery).toEqual(replacement.pendingFinalDelivery);
-    },
-  );
+    await predicateStarted.promise;
+    replaceSessionEntrySync(scope, {
+      abortedLastRun: false,
+      restartRecoveryDeliveryRunId: "new-run",
+      restartRecoveryDeliverySourceRunId: "new-run",
+      sessionId: scope.sessionId,
+      status: undefined,
+      updatedAt: 20,
+    });
+    predicateGate.resolve();
+    const result = await pendingTurn;
+
+    expect(result).toMatchObject({ appendedCount: 0, rejectedReason: "session-rebound" });
+    await expect(loadTranscriptEvents(scope)).resolves.toEqual([]);
+  });
+
+  it("rejects expected-session transcript turns after lifecycle ownership changes", async () => {
+    const scope = transcriptScope("session-original", "agent:main:main");
+    await upsertSessionEntryCore(scope, {
+      lifecycleRevision: "original-revision",
+      sessionId: scope.sessionId,
+      updatedAt: 10,
+    });
+    await updateSessionEntry(
+      {
+        sessionKey: scope.sessionKey,
+        storePath,
+      },
+      () => ({
+        lifecycleRevision: "replacement-revision",
+      }),
+      { skipMaintenance: true },
+    );
+
+    const result = await persistSessionTranscriptTurn(scope, {
+      expectedLifecycleRevision: "original-revision",
+      expectedSessionId: scope.sessionId,
+      messages: [
+        {
+          message: {
+            role: "assistant",
+            content: "late reply",
+            timestamp: 100,
+          },
+        },
+      ],
+      publishWhen: "always",
+      touchSessionEntry: true,
+      updateMode: "file-only",
+    });
+
+    expect(result).toMatchObject({
+      appendedCount: 0,
+      rejectedReason: "session-rebound",
+    });
+    await expect(loadTranscriptEvents(scope)).resolves.toEqual([]);
+  });
 
   it("keeps the persisted transcript owner when a caller supplies a stale session key", async () => {
     const sessionId = "session-canonical-owner";
-    const canonicalScope = transcriptScope(sessionId);
-    await seed(canonicalScope, sessionId);
+    const canonicalScope = {
+      agentId: "main",
+      sessionId,
+      sessionKey: "agent:main:main",
+      storePath,
+    };
+    await upsertSessionEntryCore(canonicalScope, { sessionId, updatedAt: 10 });
+
     const target = await resolveSessionTranscriptRuntimeTarget({
       ...canonicalScope,
       sessionKey: "agent:main:telegram:default:direct:fixture-peer",
@@ -1738,14 +3033,23 @@ describe("session accessor seam", () => {
       timestamp: new Date(20).toISOString(),
       type: "metadata",
     });
-    const database = openDatabase();
+
+    const database = openOpenClawAgentDatabase({
+      agentId: "main",
+      path: expectDefined(
+        resolveSqliteTargetFromSessionStorePath(storePath, { agentId: "main" }).path,
+        "session database path",
+      ),
+    });
     expect(
       database.db
         .prepare("SELECT session_key, entry_valid FROM session_nodes ORDER BY session_key")
         .all(),
     ).toEqual([{ session_key: canonicalScope.sessionKey, entry_valid: 1 }]);
     expect(
-      sqlRow(database, "SELECT session_key FROM session_windows WHERE session_id = ?", sessionId),
+      database.db
+        .prepare("SELECT session_key FROM session_windows WHERE session_id = ?")
+        .get(sessionId),
     ).toEqual({ session_key: canonicalScope.sessionKey });
     expect(target.sessionKey).toBe(canonicalScope.sessionKey);
   });
@@ -1763,7 +3067,12 @@ describe("session accessor seam", () => {
       sessionKey,
       storePath,
     });
-    const entry = loadExactSessionEntry(agentScope(sessionKey))?.entry;
+
+    const entry = loadExactSessionEntry({
+      agentId: "main",
+      sessionKey,
+      storePath,
+    })?.entry;
     expect(entry).not.toHaveProperty("sessionFile");
     expect(entry).not.toHaveProperty("owner");
   });
@@ -1771,12 +3080,16 @@ describe("session accessor seam", () => {
   it("tracks replacement and deletion transcript mutations", async () => {
     const dateNow = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
     const scope = transcriptScope("session-1", "agent:main:main");
-    await seed(scope, scope.sessionId);
+    await upsertSessionEntryCore(scope, {
+      sessionId: scope.sessionId,
+      updatedAt: 10,
+    });
     const events = [
       { sessionId: scope.sessionId, type: "session" },
       { timestamp: "1970-01-01T00:00:00.001Z", type: "custom", text: "🦞 café\u0000尾" },
     ];
-    await replaceEvents(scope, events);
+    await replaceTranscriptEvents(scope, events);
+
     const replaced = readTranscriptStatsSync(scope);
     expect(replaced).toMatchObject({
       eventCount: 2,
@@ -1787,19 +3100,21 @@ describe("session accessor seam", () => {
 
     await importSqliteSessionRows({
       agentId: scope.agentId,
-      entry: { sessionId: scope.sessionId, updatedAt: 10 },
+      entry: {
+        sessionId: scope.sessionId,
+        updatedAt: 10,
+      },
       sessionKey: scope.sessionKey,
       storePath: scope.storePath,
       transcriptMtimeMs: 1_600_000_000_000,
     });
     const imported = readTranscriptStatsSync(scope);
-    expect(imported).toMatchObject({
-      lastMutationAtMs: replaced.lastMutationAtMs,
-      lastObservedMutationAtMs: replaced.lastMutationAtMs,
-      sizeBytes: replaced.sizeBytes,
-    });
+    expect(imported.lastMutationAtMs).toBe(replaced.lastMutationAtMs);
+    expect(imported.lastObservedMutationAtMs).toBe(replaced.lastMutationAtMs);
+    expect(imported.sizeBytes).toBe(replaced.sizeBytes);
 
-    await replaceEvents(scope, []);
+    await replaceTranscriptEvents(scope, []);
+
     const cleared = readTranscriptStatsSync(scope);
     dateNow.mockRestore();
     expect(cleared).toMatchObject({
@@ -1809,4 +3124,123 @@ describe("session accessor seam", () => {
     });
     expect(cleared.lastMutationAtMs).toBeGreaterThan(imported.lastMutationAtMs ?? 0);
   });
+
+  it("creates entries with initialized SQLite transcripts and scoped session metadata", async () => {
+    const scope = {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      storePath,
+    };
+
+    const created = await createSessionEntryWithTranscript(
+      scope,
+      ({ existingEntry, targetEntry, labelInUse }) => {
+        expect(existingEntry).toBeUndefined();
+        expect(targetEntry).toBeUndefined();
+        expect(labelInUse).toBe(false);
+        return {
+          ok: true,
+          entry: {
+            sessionId: "session-1",
+            updatedAt: 10,
+          },
+        };
+      },
+    );
+
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      throw new Error("expected session creation to succeed");
+    }
+    expect(created.sessionFile).toBe(scope.sessionKey);
+    expect(created.entry).not.toHaveProperty("sessionFile");
+    await expect(
+      loadTranscriptEvents({
+        agentId: "main",
+        sessionId: "session-1",
+        sessionKey: "agent:main:main",
+        storePath,
+      }),
+    ).resolves.toEqual([expect.objectContaining({ id: "session-1", type: "session" })]);
+  });
+
+  it("opens a borrowed read view with raw exact-key probes and deferred enumeration", async () => {
+    const mixedKey = "agent:main:matrix:channel:!RoomAbC:example.org";
+    const skillsSnapshot = { prompt: "saved skill prompt", skills: [] };
+    await upsertSessionEntryCore(
+      { sessionKey: mixedKey, storePath },
+      { sessionId: "mixed-session", updatedAt: 10, skillsSnapshot },
+    );
+
+    const view = openSessionEntryReadView({ storePath });
+
+    expect(view.get(mixedKey)?.sessionId).toBe("mixed-session");
+    expect(view.get(mixedKey)?.skillsSnapshot).toEqual(skillsSnapshot);
+    // Raw probe contract: unlike loadSessionEntry, no folded-alias or
+    // canonical-key resolution happens on get.
+    expect(view.get(mixedKey.toLowerCase())).toBeUndefined();
+    expect(view.entries()).toEqual([
+      {
+        sessionKey: mixedKey,
+        entry: expect.objectContaining({ sessionId: "mixed-session" }),
+      },
+    ]);
+    const metadata = openSessionEntryReadView({ storePath, projection: "list" });
+    expect(metadata.get(mixedKey)?.skillsSnapshot).toBeUndefined();
+    expect(metadata.entries()).toEqual([{ sessionKey: mixedKey, entry: metadata.get(mixedKey) }]);
+  });
+
+  it("returns an implicit candidate fallback without persisting it", () => {
+    const resolved = resolveSessionEntryCandidateTarget({
+      agentId: "main",
+      candidateKeys: ["agent:main:missing"],
+      cfg: { session: { store: storePath } },
+      fallback: {
+        sessionKey: "agent:main:current",
+        entry: {
+          sessionId: "",
+          updatedAt: 40,
+        },
+      },
+    });
+
+    expect(resolved).toEqual({
+      agentId: "main",
+      candidateKey: "agent:main:current",
+      entry: {
+        sessionId: "",
+        updatedAt: 40,
+      },
+      persisted: false,
+      sessionKey: "agent:main:current",
+    });
+    expect(fs.existsSync(storePath)).toBe(false);
+  });
+
+  it("reads imported transcripts before opening the SQLite transaction", async () => {
+    const agentId = "main";
+    const sessionId = "session-1";
+    const database = openOpenClawAgentDatabase({
+      agentId,
+      path: expectDefined(
+        resolveSqliteTargetFromSessionStorePath(storePath, { agentId }).path,
+        "session database path",
+      ),
+    });
+    let readInsideTransaction: boolean | undefined;
+
+    await importSqliteSessionRows({
+      agentId,
+      entry: { sessionId, updatedAt: 10 },
+      readTranscriptEvents: (append) => {
+        readInsideTransaction = database.db.isTransaction;
+        append({ sessionId, type: "session" });
+      },
+      sessionKey: "agent:main:main",
+      storePath,
+    });
+
+    expect(readInsideTransaction).toBe(false);
+  });
 });
+/* oxlint-disable max-lines -- TODO: split this grandfathered oversized file. */

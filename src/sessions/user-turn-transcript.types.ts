@@ -44,7 +44,7 @@ type UserTurnBeforeMessageWrite = (params: {
   sessionKey?: string;
 }) => AgentMessage | null;
 
-export type UserTurnTranscriptTarget = {
+export type UserTurnTranscriptPersistenceTarget = {
   sessionId: string;
   expectedSessionId?: string;
   initialSessionEntry?: SessionEntry;
@@ -58,6 +58,27 @@ export type UserTurnTranscriptTarget = {
   config?: OpenClawConfig;
   beforeMessageWrite?: UserTurnBeforeMessageWrite;
 };
+
+// Fork feature: persist a user-turn transcript to an explicit JSONL file path,
+// bypassing the session store. Reached when a run has no resolvable session
+// key/store (ad-hoc CLI/embedded runs). The session accessor honors an explicit
+// `sessionFile` via its shouldUseExplicitTranscriptFile branch; without this
+// variant those turns silently fall through to the SQLite store instead of the
+// caller's transcript file.
+export type UserTurnTranscriptFileTarget = {
+  transcriptPath: string;
+  /** Store-directory locator asserted by shared fixtures; optional for ad-hoc file targets. */
+  storePath?: string;
+  sessionId?: string;
+  agentId?: string;
+  sessionKey?: string;
+  cwd?: string;
+  config?: unknown;
+};
+
+export type UserTurnTranscriptTarget =
+  | UserTurnTranscriptPersistenceTarget
+  | UserTurnTranscriptFileTarget;
 
 export type UserTurnTranscriptAdmissionReceipt = TranscriptTurnAdmission;
 
@@ -96,8 +117,20 @@ export type PersistUserTurnTranscriptParams = UserTurnTranscriptTarget & {
   beforeFreshMessageCommit?: SessionSourceAssertion;
   input?: UserTurnInput;
   message?: PersistedUserTurnMessage;
+  sessionId: string;
+  expectedSessionId?: string;
+  initialSessionEntry?: SessionEntry;
+  sessionKey: string;
+  sessionEntry: SessionEntry | undefined;
+  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
+  agentId: string;
   logicalTurnId?: string;
+  threadId?: string | number;
+  cwd?: string;
+  config?: unknown;
   updateMode?: UserTurnTranscriptUpdateMode;
+  beforeMessageWrite?: UserTurnBeforeMessageWrite;
   expectedSessionState?: SessionTranscriptTurnExpectedState;
   sessionLifecyclePatch?: SessionTranscriptTurnLifecyclePatch;
   onOriginalInputCommitted?: (commit: UserTurnOriginalInputCommit) => void;

@@ -8,6 +8,9 @@ export type AgentContextInjection = NonNullable<SchemaAgentDefaultsConfig["conte
 export type OptionalBootstrapFileName = NonNullable<
   SchemaAgentDefaultsConfig["skipOptionalBootstrapFiles"]
 >[number];
+export type EmbeddedAgentExecutionContract = NonNullable<
+  NonNullable<SchemaAgentDefaultsConfig["embeddedAgent"]>["executionContract"]
+>;
 export type SubagentDelegationMode = NonNullable<
   NonNullable<SchemaAgentDefaultsConfig["subagents"]>["delegationMode"]
 >;
@@ -23,29 +26,25 @@ export type AgentContextPruningConfig = NonNullable<SchemaAgentDefaultsConfig["c
 export type AgentContextLimitsConfig = NonNullable<SchemaAgentDefaultsConfig["contextLimits"]>;
 
 export type AgentDefaultsConfig = Omit<SchemaAgentDefaultsConfig, "sandbox"> & {
-  /** @deprecated Doctor input only; proactive checks are ordinary automation jobs. */
-  heartbeat?: LegacyHeartbeatConfig;
+  /**
+   * Fork: outer run loop retry iteration boundaries. Type-only (not in the strict
+   * schema); read by the embedded runner's retry budget.
+   */
+  runRetries?: AgentRunRetriesConfig;
   sandbox?: AgentSandboxConfig;
 };
-export type AgentCompactionConfig = NonNullable<SchemaAgentDefaultsConfig["compaction"]>;
-
-/** July 2026+ input for the one-way Heartbeat to Automations Doctor migration. */
-export type LegacyHeartbeatConfig = {
-  agentId?: string;
-  every?: string;
-  activeHours?: {
-    start?: string;
-    end?: string;
-    timezone?: string;
-  };
-  model?: string;
-  session?: string;
-  target?: string;
-  directPolicy?: "allow" | "block";
-  to?: string;
-  accountId?: string;
-  prompt?: string;
-  timeoutSeconds?: number;
-  lightContext?: boolean;
-  isolatedSession?: boolean;
+export type AgentCompactionMode = NonNullable<AgentCompactionConfig["mode"]>;
+export type AgentCompactionIdentifierPolicy = NonNullable<
+  AgentCompactionConfig["identifierPolicy"]
+>;
+export type AgentRunRetriesConfig = {
+  /** Base number of run retry iterations (default: 24). */
+  base?: number;
+  /** Additional run retry iterations per fallback profile (default: 8). */
+  perProfile?: number;
+  /** Minimum limit for run retry iterations (default: 32). */
+  min?: number;
+  /** Maximum limit for run retry iterations (default: 160). */
+  max?: number;
 };
+export type AgentCompactionConfig = NonNullable<SchemaAgentDefaultsConfig["compaction"]>;

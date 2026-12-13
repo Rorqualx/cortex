@@ -1,5 +1,7 @@
 import { normalizeStructuredPromptSection } from "@openclaw/ai/internal/shared";
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
+import { formatSqliteSessionFileMarker } from "../config/sessions/legacy-sqlite-marker.js";
+import { resolveSessionStorePathForScope } from "../config/sessions/session-store-path.js";
 import {
   buildMemoryPromptSection,
   getActivePreparedMemoryPromptSection,
@@ -7,6 +9,7 @@ import {
   type MemoryPromptSectionParams,
   type PreparedMemoryPromptSection,
 } from "../plugins/memory-state.js";
+import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { compactionWatchdogs } from "./compaction-watchdog.js";
@@ -96,8 +99,24 @@ export async function delegateCompactionToRuntime(
       ? Math.floor(runtimeContext.currentTokenCount)
       : undefined);
 
+  // Fork transcript contract: compaction runs address transcripts by an
+  // explicit SQLite marker. Prefer the host-resolved sessionFile; otherwise
+  // synthesize the marker from the session identity this delegate is keyed by.
+  const markerAgentId =
+    agentId ?? sessionTarget?.agentId ?? resolveAgentIdFromSessionKey(sessionKey);
+  const sessionFile =
+    typeof runtimeContext.sessionFile === "string" && runtimeContext.sessionFile.trim()
+      ? runtimeContext.sessionFile
+      : formatSqliteSessionFileMarker({
+          agentId: markerAgentId,
+          sessionId: params.sessionId,
+          storePath:
+            sessionTarget?.storePath ??
+            resolveSessionStorePathForScope({ agentId: markerAgentId, sessionKey }),
+        });
   const result = await compactEmbeddedAgentSessionOnDemand({
     ...runtimeContextParams,
+    sessionFile,
     // Preserve identity for the private recovery-accounting bridge.
     contextEngineRuntimeContext: runtimeContext,
     agentId,

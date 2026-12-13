@@ -1,3 +1,8 @@
+/**
+ * Orchestrates one agent attempt across embedded and CLI runtimes.
+ */
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
+import type { FastMode } from "@openclaw/normalization-core/string-coerce";
 import { sanitizeForLog } from "../../../packages/terminal-core/src/ansi.js";
 import {
   readChannelSourceTurnId,
@@ -6,32 +11,57 @@ import {
   setChannelSourceTurnSameThreadRequired,
 } from "../../auto-reply/reply/source-turn-id.js";
 import { messageToolOwnsVisibleReply } from "../../auto-reply/source-reply-delivery-mode.js";
+import type { ThinkLevel, VerboseLevel } from "../../auto-reply/thinking.js";
+import {
+  persistSessionTranscriptTurn,
+  type SessionTranscriptRuntimeTarget,
+  type TranscriptMessageAppendResult,
+} from "../../config/sessions/session-accessor.js";
 import { readSessionEntryInWorker } from "../../config/sessions/session-entry-read-runtime.js";
+import type { PrepareAssistantTranscriptMessage } from "../../config/sessions/transcript-assistant-delivery.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import {
   injectTimestamp,
   timestampOptsFromConfig,
 } from "../../gateway/server-methods/agent-timestamp.js";
+import type { StopReason } from "../../llm/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { PluginMetadataSnapshot } from "../../plugins/plugin-metadata-snapshot.types.js";
 import { isSubagentSessionKey } from "../../routing/session-key.js";
 import { resolveSessionPinnedHarnessId } from "../../sessions/agent-harness-session-key.js";
 import { annotateInterSessionPromptText } from "../../sessions/input-provenance.js";
-import { captureReplyMessageJoinObservation } from "../../sessions/session-controller.message-join-observation.js";
+import {
+  buildPersistedUserTurnMessage,
+  preparePersistedUserTurnMessageForTranscriptWrite,
+  type PersistedUserTurnMessage,
+  type UserTurnInput,
+  type UserTurnTranscriptRecorder,
+} from "../../sessions/user-turn-transcript.js";
+import type { SkillSnapshot } from "../../skills/types.js";
 import { resolveUserPath } from "../../utils.js";
-import { readRunOperatorAuthority } from "../admitted-run-context.js";
+import { resolveMessageChannel } from "../../utils/message-channel.js";
+import type { PreparedAgentRunAdmission } from "../admitted-run-context.js";
+import {
+  classifyAgentRunTerminalOutcome,
+  type AgentRunTerminalOutcome,
+} from "../agent-run-terminal-outcome.js";
+import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store-runtime.js";
 import { resizeExecApprovalContinuationPrompt } from "../bash-tools.exec-approval-output.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../bootstrap-budget.js";
 import {
   cliBackendAcceptsAuthProfileForwarding,
   resolveCliExecutionAuthProfileId,
 } from "../cli-execution-auth.js";
-import { isClaudeCliProvider } from "../cli-output-records.js";
+import { runCliAgent } from "../cli-runner.js";
 import { hasCliLiveSession } from "../cli-runner/cli-live-session-registry.js";
 import { buildCliMcpDelegationCapabilityBinding } from "../cli-runner/mcp-grant-context.js";
 import { resolveCliRuntimeToolsAllow } from "../cli-runner/tool-policy.js";
 import {
   clearCliSessionInStore,
   buildCliSessionForkRunParams,
-  armCliSessionForkInStore,
+  restoreCliSessionForkInStore,
 } from "../cli-session-store.js";
 import {
   getCliSessionBinding,
@@ -40,21 +70,33 @@ import {
 } from "../cli-session.js";
 import { prepareConversationCapabilityProfile } from "../conversation-capability-profile.js";
 import { resolveConversationToolPolicies } from "../conversation-tool-policy-pipeline.js";
-import { isFallbackAttempt, resolveDelegationCapability } from "../delegation-capability.js";
+import { resolveDelegationCapability } from "../delegation-capability.js";
 import { withAdmittedCliCandidate } from "../embedded-agent-runner/run-entry-cli.js";
+import { resolveRunEntryCliRuntime } from "../embedded-agent-runner/run-entry-runtime.js";
 import { mergeForcedEmbeddedAttemptToolsAllow } from "../embedded-agent-runner/run/attempt-tool-construction-plan.js";
+import type { DeferredEmbeddedRunLifecycleManager } from "../embedded-agent-runner/run/deferred-lifecycle-owner.js";
 import type { RunEmbeddedAgentInternalParams } from "../embedded-agent-runner/run/internal-params.js";
+import { resolveWebchatPromptCacheKey } from "../embedded-agent-runner/run/session-boundary-prompt-cache-key.js";
 import { runEmbeddedAgent, type EmbeddedAgentRunResult } from "../embedded-agent.js";
+import type { ContextEngineLogicalTurnLease } from "../harness/context-engine-logical-turn.js";
+import type { ContextEngineTurnAttemptFacts } from "../harness/context-engine-turn-attempt.js";
+import { runAgentHarnessBeforeMessageWriteHook } from "../harness/hook-helpers.js";
 import { resolveAvailableAgentHarnessPolicy } from "../harness/selection.js";
 import { buildAgentInternalEventContext as buildEventContext } from "../internal-events.js";
 import {
   getGeneratedMediaTaskIdsForSessionKey,
   hasNewGeneratedMediaTaskForSessionKey,
 } from "../media-generation-activity.js";
+import type { ModelFallbackResultClassification } from "../model-fallback-attempt.js";
+import type { ModelFallbackAttemptProvenance } from "../model-fallback.types.js";
 import { isCliProvider } from "../model-selection.js";
+import { resolveOpenAIRuntimeProvider } from "../openai-routing.js";
+import type { PreparedModelRuntimePluginGeneration } from "../prepared-model-runtime.types.js";
 import { hasVerifiedRequesterCompletionHandoff } from "../requester-tool-policy.js";
 import { buildAgentRuntimeAuthPlan } from "../runtime-plan/auth.js";
+import type { AgentMessage } from "../runtime/index.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
+import { buildUsageWithNoCost } from "../stream-message-shared.js";
 import {
   isSubagentAnnounceCompletionHandoff,
   isTrustedSubagentCompletionHandoffForRun,
@@ -62,26 +104,416 @@ import {
 import { withPreparedSessionCapabilityRead } from "../subagents/spawn/subagent-session-store.js";
 import { isRuntimeToolAllowed, isToolAllowedByPolicies } from "../tool-policy-match.js";
 import { DEFAULT_MAX_LIVE_TOOL_RESULT_CHARS } from "../tool-result-limits.js";
-import {
-  createCommandSuccessfulAuthProfileCallback,
-  resolveCommandAuthProfileSelection,
-  resolveHarnessAuthProfileSelection,
-} from "./attempt-auth-selection.js";
+import type { ContextUsage } from "../usage.js";
+import { resolveCommandAuthProfileSelection } from "./attempt-auth-selection.js";
+import { emitAgentAttemptRuntimeStart } from "./attempt-callbacks.js";
 import {
   buildClaudeCliFallbackContextPrelude,
   resolveCompletionToolPolicy,
+  isClaudeCliProvider,
   claudeCliSessionTranscriptHasContent,
+  resolveCommandReplyExpectation,
   resolveFallbackRetryPrompt,
   rebaseExecApprovalContinuationPromptRange,
 } from "./attempt-execution.helpers.js";
-import type { AgentAttemptParams } from "./attempt-execution.types.js";
-import { buildCommonCommandRunParams, publishCliStartOnExecution } from "./attempt-run-params.js";
-import { assertSandboxedDelegatedChildNotCli } from "./attempt-sandbox-cli-admission.js";
-import { buildCommandAttemptToolContext } from "./attempt-tool-context.js";
+import type { AgentCommandOpts, AgentRunContext } from "./types.js";
 
 const log = createSubsystemLogger("agents/agent-command");
 
-export async function runAgentAttempt(params: AgentAttemptParams) {
+const ACP_TRANSCRIPT_USAGE = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    total: 0,
+  },
+} as const;
+type TranscriptUsage = {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  total?: number;
+  contextUsage?: ContextUsage;
+};
+
+type PersistTextTurnTranscriptParams = {
+  prepareAssistantTranscriptMessage?: PrepareAssistantTranscriptMessage;
+  body: string;
+  transcriptBody?: string;
+  userMessage?: PersistedUserTurnMessage;
+  userTurnTranscriptRecorder?: UserTurnTranscriptRecorder;
+  assistantIdempotencyKey?: string;
+  expectedSessionId?: string;
+  finalText: string;
+  sessionId: string;
+  sessionKey: string;
+  sessionFile?: string;
+  sessionEntry: SessionEntry | undefined;
+  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
+  sessionAgentId: string;
+  threadId?: string | number;
+  sessionCwd: string;
+  config: OpenClawConfig;
+  skipAssistantTurn?: boolean;
+  assistant: {
+    api: string;
+    provider: string;
+    model: string;
+    stopReason: StopReason;
+    usage?: TranscriptUsage;
+  };
+};
+
+type PersistTextTurnTranscriptResult =
+  | {
+      kind: "persisted";
+      sessionEntry: SessionEntry | undefined;
+      assistantTranscript?: TranscriptMessageAppendResult<unknown>;
+    }
+  | { kind: "session-rebound"; sessionEntry: undefined };
+
+type HarnessAuthProfileSelection = {
+  authProfileId?: string;
+  authProfileIdSource?: "auto" | "user";
+  authProfileProvider: string;
+  authProfileMode?: string;
+};
+
+function resolveProfileAuthFromStore(params: { agentDir: string; profileId: string | undefined }): {
+  provider?: string;
+  mode?: string;
+} {
+  const profileId = params.profileId?.trim();
+  if (!profileId) {
+    return {};
+  }
+  const credential = ensureAuthProfileStore(params.agentDir, {
+    allowKeychainPrompt: false,
+    externalCliProfileIds: [profileId],
+  }).profiles[profileId];
+  return { provider: credential?.provider, mode: credential?.type };
+}
+
+function resolveHarnessAuthProfileSelection(params: {
+  config: OpenClawConfig;
+  agentDir: string;
+  workspaceDir: string;
+  provider: string;
+  authProfileProvider: string;
+  sessionAuthProfileId?: string;
+  sessionAuthProfileSource?: "auto" | "user";
+  harnessId?: string;
+  harnessRuntime?: string;
+  metadataSnapshot?: PluginMetadataSnapshot;
+  providerAuthAliasesEnabled?: boolean;
+  allowHarnessAuthProfileForwarding: boolean;
+}): HarnessAuthProfileSelection {
+  const sessionAuthProfileId = params.sessionAuthProfileId?.trim();
+  if (sessionAuthProfileId) {
+    const profileAuth = resolveProfileAuthFromStore({
+      agentDir: params.agentDir,
+      profileId: sessionAuthProfileId,
+    });
+    return {
+      authProfileId: sessionAuthProfileId,
+      authProfileIdSource: params.sessionAuthProfileSource,
+      authProfileProvider: profileAuth.provider ?? params.authProfileProvider,
+      authProfileMode: profileAuth.mode,
+    };
+  }
+
+  if (!params.allowHarnessAuthProfileForwarding) {
+    return { authProfileProvider: params.authProfileProvider };
+  }
+
+  const runtimeAuthPlan = buildAgentRuntimeAuthPlan({
+    provider: params.provider,
+    authProfileProvider: params.authProfileProvider,
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    ...(params.metadataSnapshot ? { metadataSnapshot: params.metadataSnapshot } : {}),
+    providerAuthAliasesEnabled: params.providerAuthAliasesEnabled,
+    harnessId: params.harnessId,
+    harnessRuntime: params.harnessRuntime,
+    allowHarnessAuthProfileForwarding: params.allowHarnessAuthProfileForwarding,
+  });
+  const harnessAuthProvider = runtimeAuthPlan.harnessAuthProvider;
+  if (!harnessAuthProvider) {
+    return { authProfileProvider: params.authProfileProvider };
+  }
+
+  const store = ensureAuthProfileStore(params.agentDir, {
+    allowKeychainPrompt: false,
+    externalCliProviderIds: [harnessAuthProvider],
+  });
+  const authProfileId = resolveAuthProfileOrder({
+    cfg: params.config,
+    store,
+    provider: harnessAuthProvider,
+  })[0];
+
+  return authProfileId
+    ? {
+        authProfileId,
+        authProfileIdSource: "auto",
+        authProfileProvider: harnessAuthProvider,
+      }
+    : { authProfileProvider: params.authProfileProvider };
+}
+
+function resolveTranscriptUsage(usage: PersistTextTurnTranscriptParams["assistant"]["usage"]) {
+  if (!usage) {
+    return ACP_TRANSCRIPT_USAGE;
+  }
+  const resolved = buildUsageWithNoCost({
+    input: usage.input,
+    output: usage.output,
+    cacheRead: usage.cacheRead,
+    cacheWrite: usage.cacheWrite,
+    totalTokens: usage.total,
+  });
+  return usage.contextUsage ? { ...resolved, contextUsage: usage.contextUsage } : resolved;
+}
+
+async function persistTextTurnTranscript(
+  params: PersistTextTurnTranscriptParams,
+): Promise<PersistTextTurnTranscriptResult> {
+  const promptText = params.transcriptBody ?? params.body;
+  const replyText = params.skipAssistantTurn === true ? "" : params.finalText;
+  const userMessage =
+    params.userMessage ??
+    (await params.userTurnTranscriptRecorder?.resolveMessage()) ??
+    (promptText
+      ? ({
+          role: "user",
+          content: promptText,
+          timestamp: Date.now(),
+        } as PersistedUserTurnMessage)
+      : undefined);
+  if (!userMessage && !replyText) {
+    return { kind: "persisted", sessionEntry: params.sessionEntry };
+  }
+
+  const messages = [];
+  if (userMessage) {
+    messages.push({
+      message: userMessage,
+      // Early persistence already owns this row, even when the input has no message key.
+      eventId: params.userTurnTranscriptRecorder?.getAdmissionReceipt()?.entryId,
+      idempotencyLookup: "scan" as const,
+      prepareMessageAfterIdempotencyCheck: (message: unknown) =>
+        preparePersistedUserTurnMessageForTranscriptWrite(message as PersistedUserTurnMessage, {
+          agentId: params.sessionAgentId,
+          sessionKey: params.sessionKey,
+          beforeMessageWrite: runAgentHarnessBeforeMessageWriteHook,
+        }),
+    });
+  }
+
+  if (replyText) {
+    const prepareAssistantTranscriptMessage = params.prepareAssistantTranscriptMessage;
+    messages.push({
+      idempotencyLookup: "scan-assistant" as const,
+      message: {
+        role: "assistant",
+        ...(params.assistantIdempotencyKey
+          ? { idempotencyKey: params.assistantIdempotencyKey }
+          : {}),
+        content: [{ type: "text", text: replyText }],
+        api: params.assistant.api,
+        provider: params.assistant.provider,
+        model: params.assistant.model,
+        usage: resolveTranscriptUsage(params.assistant.usage),
+        stopReason: params.assistant.stopReason,
+        timestamp: Date.now(),
+      },
+      ...(prepareAssistantTranscriptMessage
+        ? {
+            prepareMessageAfterIdempotencyCheck: (message: unknown) =>
+              prepareAssistantTranscriptMessage(
+                // SAFETY: This append creates the assistant row above; the preparer cannot receive another row.
+                message as Parameters<PrepareAssistantTranscriptMessage>[0],
+                replyText,
+              ),
+          }
+        : {}),
+    });
+  }
+
+  const turn = await persistSessionTranscriptTurn(
+    {
+      sessionId: params.sessionId,
+      sessionKey: params.sessionKey,
+      sessionFile: params.sessionFile,
+      sessionEntry: params.sessionEntry,
+      sessionStore: params.sessionStore,
+      storePath: params.storePath,
+      agentId: params.sessionAgentId,
+      threadId: params.threadId,
+    },
+    {
+      config: params.config,
+      cwd: params.sessionCwd,
+      messages,
+      publishWhen: "always",
+      touchSessionEntry: true,
+      updateMode: "file-only",
+      expectedSessionId:
+        params.expectedSessionId ??
+        (params.sessionStore && params.storePath ? params.sessionId : undefined),
+    },
+  );
+  if (turn.rejectedReason === "session-rebound") {
+    return { kind: "session-rebound", sessionEntry: undefined };
+  }
+  const persistedUser = turn.messages.find(
+    (entry) => asOptionalRecord(entry.message)?.role === "user",
+  );
+  if (persistedUser) {
+    params.userTurnTranscriptRecorder?.markRuntimePersisted(
+      // SAFETY: The typed user-write hook above is the only producer of this batch's user row.
+      persistedUser.message as PersistedUserTurnMessage,
+      persistedUser.anchor,
+      { appended: persistedUser.appended },
+    );
+  }
+  const assistantTranscript = turn.messages.find(
+    (entry) => asOptionalRecord(entry.message)?.role === "assistant",
+  );
+  return {
+    kind: "persisted",
+    sessionEntry: turn.sessionEntry,
+    ...(assistantTranscript ? { assistantTranscript } : {}),
+  };
+}
+
+export function resolveCliTranscriptReplyText(result: EmbeddedAgentRunResult): string {
+  const visibleText = result.meta.finalAssistantVisibleText?.trim();
+  if (visibleText) {
+    return visibleText;
+  }
+
+  return (result.payloads ?? [])
+    .filter((payload) => !payload.isError && !payload.isReasoning)
+    .map((payload) => payload.text?.trim() ?? "")
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export async function persistAcpTurnTranscript(params: {
+  prepareAssistantTranscriptMessage?: PrepareAssistantTranscriptMessage;
+  body: string;
+  transcriptBody?: string;
+  userInput?: UserTurnInput;
+  userTurnTranscriptRecorder?: UserTurnTranscriptRecorder;
+  assistantIdempotencyKey?: string;
+  expectedSessionId?: string;
+  finalText: string;
+  terminalOutcome: AgentRunTerminalOutcome;
+  sessionId: string;
+  sessionKey: string;
+  sessionFile?: string;
+  sessionEntry: SessionEntry | undefined;
+  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
+  sessionAgentId: string;
+  threadId?: string | number;
+  sessionCwd: string;
+  config: OpenClawConfig;
+}): Promise<PersistTextTurnTranscriptResult> {
+  const outcome = classifyAgentRunTerminalOutcome(params.terminalOutcome);
+  return await persistTextTurnTranscript({
+    ...params,
+    ...(params.userInput ? { userMessage: buildPersistedUserTurnMessage(params.userInput) } : {}),
+    assistant: {
+      api: "openai-responses",
+      provider: "openclaw",
+      model: "acp-runtime",
+      stopReason: outcome === "success" ? "stop" : outcome === "failure" ? "error" : "aborted",
+    },
+  });
+}
+
+export async function runAgentAttempt(params: {
+  preparedRunAdmission: PreparedAgentRunAdmission;
+  providerOverride: string;
+  modelOverride: string;
+  modelHasVision?: boolean;
+  modelThinkingCapability?: RunEmbeddedAgentInternalParams["modelThinkingCapability"];
+  configuredAuthProfileId?: string;
+  originalProvider: string;
+  cfg: OpenClawConfig;
+  sessionEntry: SessionEntry | undefined;
+  agentHarnessRuntimeOverride?: string;
+  sessionId: string;
+  sessionKey: string | undefined;
+  sessionTarget?: SessionTranscriptRuntimeTarget;
+  sessionAgentId: string;
+  sessionFile: string;
+  workspaceDir: string;
+  cwd?: string;
+  body: string;
+  transcriptBody?: string;
+  isFallbackRetry: boolean;
+  preserveCliSessionBinding?: boolean;
+  classifyResult?: (result: EmbeddedAgentRunResult) => ModelFallbackResultClassification;
+  modelRoutingProvenance: ModelFallbackAttemptProvenance;
+  resolvedThinkLevel: ThinkLevel;
+  fastMode?: FastMode;
+  fastModeStartedAtMs?: number;
+  fastModeAutoOnSeconds?: number;
+  isFinalFallbackAttempt?: boolean;
+  timeoutMs: number;
+  runTimeoutOverrideMs?: number;
+  runId: string;
+  lifecycleGeneration: string;
+  opts: AgentCommandOpts;
+  runContext: AgentRunContext;
+  spawnedBy: string | undefined;
+  messageChannel: ReturnType<typeof resolveMessageChannel>;
+  skillsSnapshot: SkillSnapshot | undefined;
+  resolvedVerboseLevel: VerboseLevel | undefined;
+  agentDir: string;
+  onAgentEvent: (evt: {
+    stream: string;
+    data?: Record<string, unknown>;
+    sessionKey?: string;
+  }) => void | Promise<void>;
+  deferTerminalLifecycle?: boolean;
+  deferredLifecycle?: DeferredEmbeddedRunLifecycleManager;
+  authProfileProvider: string;
+  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
+  pluginsEnabled?: boolean;
+  metadataSnapshot?: PluginMetadataSnapshot;
+  pluginGeneration: PreparedModelRuntimePluginGeneration | undefined;
+  allowTransientCooldownProbe?: boolean;
+  modelFallbacksOverride?: string[];
+  sessionHasHistory?: boolean;
+  fallbackRuntimeState?: { originRuntime?: "cli" | "embedded" };
+  suppressPromptPersistenceOnRetry?: boolean;
+  userTurnTranscriptRecorder?: UserTurnTranscriptRecorder;
+  assistantErrorTranscript?: RunEmbeddedAgentInternalParams["assistantErrorTranscript"];
+  authProfileFailurePolicy?: RunEmbeddedAgentInternalParams["authProfileFailurePolicy"];
+  contextEngineLogicalTurnLease?: ContextEngineLogicalTurnLease;
+  onUserMessagePersisted?: (message: Extract<AgentMessage, { role: "user" }>) => void;
+  onContextEngineTurnCandidate?: (facts: ContextEngineTurnAttemptFacts) => void;
+  onLifecycleGenerationChanged?: (lifecycleGeneration: string) => void;
+  onCompactionAccounting?: RunEmbeddedAgentInternalParams["onCompactionAccounting"];
+  onCompactionRequestBudget?: RunEmbeddedAgentInternalParams["onCompactionRequestBudget"];
+  onSuccessfulAuthProfile?: (selection: {
+    authProfileId?: string;
+    authProfileIdSource?: "auto" | "user";
+  }) => void;
+}) {
   const selectedAuthProfile = resolveCommandAuthProfileSelection(params);
   const isRawModelRun = params.opts.modelRun === true || params.opts.promptMode === "none";
   // A completion handoff relays frozen child output, so only a verified private
@@ -123,7 +555,6 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
     ? resolveSandboxRuntimeStatus({
         cfg: params.cfg,
         sessionKey: params.sessionKey,
-        classificationSessionKey: params.opts.runtimePolicySessionKey ?? params.sessionKey,
         agentId: params.sessionAgentId,
         preparedSessionEntry: params.sessionEntry ?? null,
       })
@@ -135,9 +566,6 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
         sessionId: params.sessionId,
         agentId: params.sessionAgentId,
         senderId: params.runContext.senderId,
-        senderName: params.runContext.senderName,
-        senderUsername: params.runContext.senderUsername,
-        senderE164: params.runContext.senderE164,
         modelProvider: params.providerOverride,
         modelId: params.modelOverride,
         sandboxToolPolicy: completionSandboxStatus?.sandboxed
@@ -169,7 +597,9 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
     params.isFallbackRetry &&
     isClaudeCliProvider(params.originalProvider) &&
     !isClaudeCliProvider(params.providerOverride)
-      ? await buildClaudeCliFallbackContextPrelude(params.sessionEntry)
+      ? buildClaudeCliFallbackContextPrelude({
+          cliSessionId: getCliSessionBinding(params.sessionEntry, "claude-cli")?.sessionId,
+        })
       : "";
   const resolvedPrompt = resolveFallbackRetryPrompt({
     body: params.body,
@@ -196,26 +626,21 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
   );
   const requestedAgentHarnessId = isRawModelRun ? "openclaw" : undefined;
   const sessionRuntimeOverride = isRawModelRun ? undefined : params.agentHarnessRuntimeOverride;
-  const route = isRawModelRun
-    ? isCliProvider(params.providerOverride, params.cfg)
-      ? { kind: "cli" as const, backend: params.providerOverride }
-      : { kind: "embedded" as const }
-    : (params.route ?? { kind: "embedded" as const });
-  const isCliExecutionProvider = route.kind === "cli";
-  const cliExecutionProvider = route.kind === "cli" ? route.backend : params.providerOverride;
-  // Sandboxed delegated children never dispatch to host-executed CLI backends;
-  // spawn admission checks once the child model is resolved, and this run-seam
-  // guard owns the invariant for fallback candidates and post-spawn runtime
-  // overrides (the CLI runs on the host while the session is reported sandboxed).
-  assertSandboxedDelegatedChildNotCli({
-    useCliExecution: isCliExecutionProvider,
-    cliExecutionProvider,
-    cfg: params.cfg,
-    sessionKey: params.sessionKey,
-    sessionAgentId: params.sessionAgentId,
-    sessionEntry: params.sessionEntry,
-  });
-  const { completionRetainsRequesterTools, runtimeToolsAllow, disableTools, cliMcpReplay } =
+  const { cliExecutionProvider, useCliExecution: isCliExecutionProvider } = isRawModelRun
+    ? {
+        cliExecutionProvider: params.providerOverride,
+        useCliExecution: isCliProvider(params.providerOverride, params.cfg),
+      }
+    : resolveRunEntryCliRuntime({
+        config: params.cfg,
+        provider: params.providerOverride,
+        model: params.modelOverride,
+        agentId: params.sessionAgentId,
+        authProfileId: selectedAuthProfile?.id,
+        sessionRuntimeOverride,
+        pinnedHarnessId: resolveSessionPinnedHarnessId(params.sessionEntry),
+      });
+  const { completionRetainsRequesterTools, runtimeToolsAllow, disableTools } =
     resolveCompletionToolPolicy({
       run: params,
       trustedSubagentAnnounceHandoff,
@@ -235,6 +660,25 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
         ? ["structured_output"]
         : undefined,
   });
+  const toolContext = {
+    messageChannel: params.messageChannel,
+    messageProvider: params.opts.messageProvider ?? params.messageChannel,
+    agentAccountId: params.runContext.accountId,
+    groupId: params.runContext.groupId,
+    groupChannel: params.runContext.groupChannel,
+    groupSpace: params.runContext.groupSpace,
+    spawnedBy: params.spawnedBy,
+    currentChannelId: params.runContext.currentChannelId,
+    chatId: params.runContext.chatId,
+    channelContext: params.runContext.channelContext,
+    currentThreadTs: params.runContext.currentThreadTs,
+    currentInboundAudio: params.runContext.currentInboundAudio,
+    replyToMode: params.runContext.replyToMode,
+    senderId: params.runContext.senderId,
+    senderIsOwner: params.opts.senderIsOwner,
+    scheduledToolPolicy: params.opts.scheduledToolPolicy,
+    pinnedWidgetAuthoring: params.opts.pinnedWidgetAuthoring,
+  };
   if (params.fallbackRuntimeState && params.fallbackRuntimeState.originRuntime === undefined) {
     params.fallbackRuntimeState.originRuntime =
       !isRawModelRun && isCliExecutionProvider ? "cli" : "embedded";
@@ -269,7 +713,7 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
     providerAuthAliasesEnabled: params.pluginsEnabled,
     allowHarnessAuthProfileForwarding: !isCliExecutionProvider,
   };
-  const harnessAuthSelection = await resolveHarnessAuthProfileSelection({
+  const harnessAuthSelection = resolveHarnessAuthProfileSelection({
     ...harnessAuthContext,
     agentDir: params.agentDir,
     authProfileProvider: params.authProfileProvider,
@@ -282,7 +726,7 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
     authProfileMode: harnessAuthSelection.authProfileMode,
     sessionAuthProfileId: harnessAuthSelection.authProfileId,
   });
-  // Automatic selection needs the admitted session binding; explicit pins do not.
+  // Explicit pins keep synchronous validation; automatic selection needs the admitted binding.
   const cliAuthNeedsSessionBinding =
     allowCliAuthProfileForwarding &&
     !isRawModelRun &&
@@ -296,16 +740,93 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
   });
   const authProfileId =
     allowCliAuthProfileForwarding && !cliAuthNeedsSessionBinding
-      ? await resolveCliExecutionAuthProfileId(buildCliAuthContext())
+      ? resolveCliExecutionAuthProfileId(buildCliAuthContext())
       : runtimeAuthPlan.forwardedAuthProfileId;
+  const embeddedAgentProvider = resolveOpenAIRuntimeProvider({
+    provider: params.providerOverride,
+    harnessRuntime: agentHarnessPolicy.runtime,
+    agentHarnessId: requestedAgentHarnessId,
+    authProfileProvider: runtimeAuthPlan.authProfileProviderForAuth,
+    authProfileId,
+    config: params.cfg,
+    workspaceDir: params.workspaceDir,
+  });
   const embeddedAgentHarnessOverride =
     requestedAgentHarnessId ??
     sessionRuntimeOverride ??
     (agentHarnessPolicy.runtime === "openclaw" && agentHarnessPolicy.runtimeSource !== "implicit"
       ? "openclaw"
       : undefined);
+  const replyExpectation = resolveCommandReplyExpectation(params);
+  // Read session fields at invocation time, after admitted CLI binding recovery.
+  const buildCommonRunParams = () =>
+    ({
+      preparedRunAdmission: params.preparedRunAdmission,
+      sessionId: params.sessionId,
+      sessionKey: params.sessionKey,
+      sessionTarget: params.sessionTarget,
+      // Internal continuations keep the affinity of the persisted webchat conversation.
+      promptCacheKey:
+        params.sessionEntry?.delivery?.kind === "internal" && params.sessionKey
+          ? resolveWebchatPromptCacheKey({
+              agentId: params.sessionAgentId,
+              provider: params.providerOverride,
+              model: params.modelOverride,
+              sessionKey: params.sessionKey,
+            })
+          : undefined,
+      chatType: params.sessionEntry?.chatType,
+      contextWindow: params.sessionEntry?.contextWindow,
+      agentId: params.sessionAgentId,
+      trigger: "user",
+      sessionFile: params.sessionFile,
+      workspaceDir: params.workspaceDir,
+      cwd: params.cwd,
+      config: params.cfg,
+      toolOverrides: params.sessionEntry?.toolOverrides,
+      modelHasVision: params.modelHasVision,
+      model: params.modelOverride,
+      modelRoutingProvenance: params.modelRoutingProvenance,
+      thinkLevel: params.resolvedThinkLevel,
+      fastMode: params.fastMode,
+      fastModeStartedAtMs: params.fastModeStartedAtMs,
+      fastModeAutoOnSeconds: params.fastModeAutoOnSeconds,
+      timeoutMs: params.timeoutMs,
+      runTimeoutOverrideMs: params.runTimeoutOverrideMs,
+      runId: params.runId,
+      lifecycleGeneration: params.lifecycleGeneration,
+      onExecutionPhase: (info) => emitAgentAttemptRuntimeStart(info, params.onAgentEvent),
+      lane: params.opts.lane,
+      swarmExecutionLane: params.opts.swarmExecutionLane,
+      extraSystemPrompt: params.opts.extraSystemPrompt,
+      inputProvenance: params.opts.inputProvenance,
+      skillLibraryAuthoring: params.opts.skillLibraryAuthoring,
+      sourceReplyDeliveryMode: params.opts.sourceReplyDeliveryMode,
+      taskSuggestionDeliveryMode: params.opts.taskSuggestionDeliveryMode,
+      clientCaps: params.opts.clientCaps,
+      gatewayUiCommandTarget: params.opts.gatewayUiCommandTarget,
+      media: params.opts.media,
+      skillsSnapshot: params.skillsSnapshot,
+      streamParams: params.opts.streamParams,
+      approvalReviewerDeviceId: params.opts.approvalReviewerDeviceId,
+      bashElevated: params.opts.bashElevated,
+      cleanupBundleMcpOnRunEnd: params.opts.cleanupBundleMcpOnRunEnd,
+      oneShotCliRun: params.opts.oneShotCliRun,
+      userTurnTranscriptRecorder: params.userTurnTranscriptRecorder,
+      prepareAssistantTranscriptMessage: params.opts.prepareAssistantTranscriptMessage,
+      contextEngineLogicalTurnLease: params.contextEngineLogicalTurnLease,
+      onContextEngineTurnCandidate: params.onContextEngineTurnCandidate,
+      suppressNextUserMessagePersistence: params.suppressPromptPersistenceOnRetry === true,
+      disableTools,
+      terminalReplyExpectation: replyExpectation,
+      silentReplyPromptMode:
+        params.opts.silentReplyPromptMode ?? (replyExpectation === "required" ? "none" : undefined),
+      bootstrapContextMode: params.opts.bootstrapContextMode,
+      bootstrapContextRunKind: params.opts.bootstrapContextRunKind,
+      bootstrapPromptWarningSignaturesSeen,
+      bootstrapPromptWarningSignature: bootstrapPromptWarningSignaturesSeen.at(-1),
+    }) satisfies Partial<RunEmbeddedAgentInternalParams>;
   if (!isRawModelRun && isCliExecutionProvider) {
-    const { runCliAgent } = await import("../cli-runner.js");
     const expectedLifecycleRevision = params.sessionEntry?.lifecycleRevision;
     return withAdmittedCliCandidate(
       {
@@ -337,13 +858,11 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
         readMode: "writable",
         getSessionEntry: () => params.sessionEntry,
         classifyResult: params.classifyResult,
-        onCompactionAccounting: params.onCompactionAccounting,
       },
-      async (turn) => {
-        const { sessionEntry, cliSessionBinding, assertSettlementCurrent, settleResult } = turn;
+      async ({ sessionEntry, cliSessionBinding, assertSettlementCurrent, settleResult }) => {
         params.sessionEntry = sessionEntry;
         const cliAuthProfileId = cliAuthNeedsSessionBinding
-          ? await resolveCliExecutionAuthProfileId({
+          ? resolveCliExecutionAuthProfileId({
               ...buildCliAuthContext(),
               sessionBinding: cliSessionBinding,
             })
@@ -382,10 +901,7 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
         const cliPrompt =
           params.opts.inputProvenance?.kind === "inter_session"
             ? cliEffectivePrompt
-            : injectTimestamp(
-                cliEffectivePrompt,
-                timestampOptsFromConfig(params.cfg, params.userTurnTranscriptRecorder?.message),
-              );
+            : injectTimestamp(cliEffectivePrompt, timestampOptsFromConfig(params.cfg));
         const mutableCliSessionStore =
           params.sessionKey && params.sessionStore && params.storePath
             ? {
@@ -397,10 +913,6 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
                 assertCommitAllowed: assertSettlementCurrent,
               }
             : undefined;
-        const applyBindingUpdate = (entry: AgentAttemptParams["sessionEntry"]) => {
-          params.sessionEntry = entry ?? params.sessionEntry;
-          return Boolean(entry);
-        };
         const clearCliBinding = async (expectedCliSessionId?: string) => {
           if (!mutableCliSessionStore) {
             return false;
@@ -410,7 +922,8 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
             ...(expectedCliSessionId !== undefined ? { expectedCliSessionId } : {}),
             ...mutableCliSessionStore,
           });
-          return applyBindingUpdate(cleared);
+          params.sessionEntry = cleared ?? params.sessionEntry;
+          return Boolean(cleared);
         };
         const prepareCliSessionBinding = async () => {
           if (!isClaudeCliProvider(cliExecutionProvider) || !cliSessionBinding?.sessionId) {
@@ -466,12 +979,8 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
                 }
               : undefined;
           result = await runCliAgent({
-            ...buildCommonCommandRunParams(params, {
-              disableTools,
-              bootstrapPromptWarningSignaturesSeen,
-            }),
+            ...buildCommonRunParams(),
             diagnosticOwner,
-            publishContext: turn.publishContext,
             sessionEntry: params.sessionEntry,
             storePath: params.storePath,
             persistAssistantTranscript:
@@ -486,24 +995,14 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
               ? params.opts.trustedInternalHandoff
               : undefined,
             abortSignal: params.deferredLifecycle?.signal ?? params.opts.abortSignal,
-            onExecutionStarted: publishCliStartOnExecution(params, assertSettlementCurrent),
+            onExecutionStarted: params.opts.onExecutionStarted,
             cronCreatorCallerOrigin: params.opts.cronCreatorAuthorityCapability?.callerOrigin,
             requireExplicitMessageTarget:
               params.opts.requireExplicitMessageTarget ?? isSubagentSessionKey(params.sessionKey),
-            ...cliMcpReplay,
             cliSessionBindingFacts: params.opts.cliSessionBindingFacts,
             cliSessionId: cliSessionBinding?.sessionId,
             cliSessionBinding,
             forkCliSessionOnResume: cliSessionBinding?.forkNextResume === true,
-            // A preserved binding stays as-is; otherwise a lost first turn keeps its native session.
-            persistStoppedFirstCliSession: params.preserveCliSessionBinding
-              ? undefined
-              : (binding) =>
-                  turn.persistStoppedFirstSession({
-                    binding,
-                    expectedSession: sessionEntry,
-                    sessionStore: params.sessionStore,
-                  }),
             ...(forkStoreParams
               ? buildCliSessionForkRunParams(
                   {
@@ -511,7 +1010,9 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
                     assertCommitAllowed: assertSettlementCurrent,
                     abortSignal: params.deferredLifecycle?.signal ?? params.opts.abortSignal,
                   },
-                  applyBindingUpdate,
+                  (entry) => {
+                    params.sessionEntry = entry;
+                  },
                 )
               : {}),
             authProfileId: cliAuthProfileId,
@@ -521,10 +1022,7 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
             // accompany every CLI process. Native dedupe requires a runtime receipt.
             images: params.opts.images,
             imageOrder: params.opts.imageOrder,
-            // Read after admission, so owners follow the reloaded session row.
-            ...buildCommandAttemptToolContext(params),
-            // Host-bound tool scopes reach the loopback grant, as they reach embedded tools.
-            toolBindings: params.opts.toolBindings,
+            ...toolContext,
             // Completion relays can carry the trusted source only in their
             // delivery target; the restricted CLI grant must retain that owner.
             currentChannelId:
@@ -538,7 +1036,7 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
             // inputs match the tool state this invocation actually runs with.
             ...buildCliMcpDelegationCapabilityBinding(
               resolveDelegationCapability({
-                fallbackActive: isFallbackAttempt(params),
+                fallbackActive: params.isFallbackRetry,
                 inputProvenance: params.opts.inputProvenance,
                 disableTools,
                 toolsAllow: runtimeToolsAllow,
@@ -553,10 +1051,12 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
                     }
 
                     log.warn(
-                      `CLI session failed (${retry.reason}), arming forked recovery: provider=${sanitizeForLog(cliExecutionProvider)} sessionKey=${forkStoreParams.sessionKey}`,
+                      `CLI session stalled, arming forked recovery: provider=${sanitizeForLog(cliExecutionProvider)} sessionKey=${forkStoreParams.sessionKey}`,
                     );
 
-                    return applyBindingUpdate(await armCliSessionForkInStore(forkStoreParams));
+                    const armed = await restoreCliSessionForkInStore(forkStoreParams);
+                    params.sessionEntry = armed ?? params.sessionEntry;
+                    return Boolean(armed);
                   },
                 }
               : {}),
@@ -628,21 +1128,15 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
     );
   }
 
-  const commonRunParams = buildCommonCommandRunParams(params, {
-    disableTools,
-    bootstrapPromptWarningSignaturesSeen,
-  });
   const embeddedRunParams: RunEmbeddedAgentInternalParams = {
-    ...commonRunParams,
-    ...buildCommandAttemptToolContext(params),
+    ...buildCommonRunParams(),
+    sandboxSessionKey: params.sessionKey,
+    ...toolContext,
     messageTo: params.opts.replyTo ?? params.opts.to,
+    messageThreadId: params.opts.threadId,
     hasRepliedRef: params.runContext.hasRepliedRef,
-    /** Session-scoped settings every embedded turn of the session runs with. */
     permissionMode: params.sessionEntry?.permissionMode,
-    sessionRoot:
-      readRunOperatorAuthority(params)?.participationCeiling?.source?.root ??
-      params.sessionEntry?.sessionRoot,
-    blindPrompt: params.sessionEntry?.blindPrompt,
+    sessionRoot: params.sessionEntry?.sessionRoot,
     ...(params.pluginGeneration ? { pluginGeneration: params.pluginGeneration } : {}),
     agentHarnessId: isRawModelRun ? undefined : resolveSessionPinnedHarnessId(params.sessionEntry),
     modelSelectionLocked: !isRawModelRun && params.sessionEntry?.modelSelectionLocked === true,
@@ -651,23 +1145,22 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
       agentHarnessPolicy.runtimeSource !== "implicit" ? agentHarnessPolicy.runtime : undefined,
     prompt: effectivePrompt,
     transcriptPrompt: continuationTranscriptBody,
-    // CLI retries cannot replay a persisted turn after orphan-user repair removes it.
+    // CLI-origin retries cannot rely on transcript replay: orphan-user repair
+    // removes the persisted CLI turn before the embedded prompt is submitted.
     images: shouldForwardImagesToEmbedded ? params.opts.images : undefined,
     imageOrder: shouldForwardImagesToEmbedded ? params.opts.imageOrder : undefined,
     clientTools: params.opts.clientTools,
     toolBindings: params.opts.toolBindings,
-    provider: params.providerOverride,
+    provider: embeddedAgentProvider,
     requestedRouteResolution: "resolved",
-    resolvedModelSelection: params.resolvedModelSelection,
-    preparedModelProfile: params.preparedModelProfile,
     modelThinkingCapability: params.modelThinkingCapability,
     modelFallbacksOverride: params.modelFallbacksOverride,
     authProfileId,
     authProfileIdSource: authProfileId ? harnessAuthSelection.authProfileIdSource : undefined,
     isFinalFallbackAttempt: params.isFinalFallbackAttempt,
     verboseLevel: params.resolvedVerboseLevel,
+    bashElevated: params.opts.bashElevated,
     execSession: params.sessionEntry,
-    sessionPromptDelivery: params.sessionEntry?.delivery,
     execApprovalContinuationPromptRange: embeddedExecApprovalContinuationPromptRange,
     execApprovalContinuationTranscriptPromptRange: continuationTranscriptPromptRange,
     // Hidden internal runs lack an event consumer; visible lanes still feed UI and parent relays.
@@ -686,6 +1179,8 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
     disableMessageTool: params.opts.disableMessageTool,
     swarmCollector: params.opts.swarmCollector,
     swarmOutputSchema: params.opts.swarmOutputSchema,
+    forceRestartSafeTools: params.opts.forceRestartSafeTools,
+    forceCodeModeTools: params.opts.forceCodeModeTools,
     codeModeOverride: params.opts.codeModeOverride,
     agentDir: params.agentDir,
     allowGatewaySubagentBinding: params.opts.allowGatewaySubagentBinding,
@@ -693,20 +1188,26 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
     modelRun: params.opts.modelRun,
     promptMode: params.opts.promptMode,
     onAgentEvent: params.onAgentEvent,
-    onAttemptStart: params.onAttemptStart,
-    onAttemptTerminalReplaced: params.onAttemptTerminalReplaced,
     deferTerminalLifecycle: params.deferTerminalLifecycle,
     onDeferredLifecycleOwner: params.deferredLifecycle?.adopt,
     onDeferredLifecycleAbort: params.deferredLifecycle?.abort,
     onRetryWait: params.deferredLifecycle?.beginRetryWait,
     assistantErrorTranscript: params.assistantErrorTranscript,
     authProfileFailurePolicy: params.authProfileFailurePolicy,
+    onUserMessagePersisted: params.onUserMessagePersisted,
     onCompactionAccounting: params.onCompactionAccounting,
-    onSuccessfulAuthProfile: createCommandSuccessfulAuthProfileCallback(params, {
-      authProfileId,
-      authProfileIdSource: harnessAuthSelection.authProfileIdSource,
-      sessionUserProfileId: commonRunParams.sessionUserProfileId,
-    }),
+    onCompactionRequestBudget: params.onCompactionRequestBudget,
+    onSuccessfulAuthProfile: params.onSuccessfulAuthProfile
+      ? (successfulProfileId) =>
+          params.onSuccessfulAuthProfile?.({
+            authProfileId: successfulProfileId,
+            authProfileIdSource: successfulProfileId
+              ? successfulProfileId === authProfileId
+                ? harnessAuthSelection.authProfileIdSource
+                : "auto"
+              : undefined,
+          })
+      : undefined,
     onExecutionStarted: async (info) => {
       await params.opts.onExecutionStarted?.();
       if (info?.lifecycleGeneration) {
@@ -715,10 +1216,6 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
     },
     onSessionIdChanged: params.opts.onSessionIdChanged,
   };
-  embeddedRunParams.joinObservation = captureReplyMessageJoinObservation({
-    run: { ...embeddedRunParams, sessionFile: params.sessionFile },
-    sessionEntry: params.sessionEntry,
-  });
   setChannelSourceTurnId(embeddedRunParams, readChannelSourceTurnId(params.runContext));
   setChannelSourceTurnSameThreadRequired(
     embeddedRunParams,
@@ -726,3 +1223,4 @@ export async function runAgentAttempt(params: AgentAttemptParams) {
   );
   return runEmbeddedAgent(embeddedRunParams);
 }
+/* oxlint-disable max-lines -- TODO: split this grandfathered oversized file. */

@@ -448,6 +448,26 @@ describe("agent tool definition adapter", () => {
     expect(prepareBeforeToolCallParams).toHaveBeenCalledOnce();
     expect(execute).toHaveBeenCalledOnce();
   });
+
+  it("serializes agent tool definitions in deterministic name order regardless of input order", () => {
+    // Prompt-prefix cache determinism (analysis 2026-08-24, finding 5):
+    // identical tool subsets assembled from different sources must serialize
+    // identically, so the tool list order must be a pure function of the set.
+    const make = (name: string): AgentTool => ({
+      name,
+      label: name,
+      description: `${name} tool`,
+      parameters: Type.Object({}),
+      execute: async () => ({
+        content: [{ type: "text", text: "ok" }],
+        details: {},
+      }),
+    });
+    const forward = ["alpha", "beta", "gamma"].map(make);
+    const shuffled = [make("gamma"), make("alpha"), make("beta")];
+    expect(toToolDefinitions(forward).map((d) => d.name)).toEqual(["alpha", "beta", "gamma"]);
+    expect(toToolDefinitions(shuffled).map((d) => d.name)).toEqual(["alpha", "beta", "gamma"]);
+  });
 });
 
 function makeClientTool(
@@ -556,5 +576,14 @@ describe("client tool name conflict checks", () => {
     const err = new Error("client tool name conflict: exec, Web_Search");
     expect(isClientToolNameConflictError(err)).toBe(true);
     expect(isClientToolNameConflictError(new Error("other failure"))).toBe(false);
+  });
+
+  it("serializes client tool definitions in deterministic name order regardless of input order", () => {
+    // Prompt-prefix cache determinism (analysis 2026-08-24, finding 5): the
+    // client-tool half of the merged tool list must also be a pure function of
+    // the tool set, not of the client's declaration order.
+    expect(
+      toClientToolDefinitions([makeClientTool("zulu"), makeClientTool("alpha")]).map((d) => d.name),
+    ).toEqual(["alpha", "zulu"]);
   });
 });

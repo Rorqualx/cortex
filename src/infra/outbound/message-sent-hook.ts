@@ -1,3 +1,4 @@
+import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { fireAndForgetHook } from "../../hooks/fire-and-forget.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
 import {
@@ -26,6 +27,9 @@ export function createMessageSentEmitter(params: {
   channel: string;
   to: string;
   accountId?: string;
+  // Fork: internal message:sent consumers read config off the hook context, so
+  // the delivery config is threaded through instead of re-resolved per hook.
+  cfg?: OpenClawConfig;
   sessionKeyForInternalHooks?: string;
   runId?: string;
   isGroup?: boolean;
@@ -74,7 +78,7 @@ export function createMessageSentEmitter(params: {
           "message",
           "sent",
           params.sessionKeyForInternalHooks!,
-          toInternalMessageSentContext(canonical),
+          toInternalMessageSentContext(canonical, params.cfg),
         ),
       ),
       `${params.logPrefix}: message:sent internal hook failed`,

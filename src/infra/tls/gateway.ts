@@ -2,6 +2,7 @@
 import { X509Certificate } from "node:crypto";
 import type { BigIntStats } from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import tls from "node:tls";
 import { ensureDurableDirectory, publishFileExclusive } from "@openclaw/fs-safe/durability";
@@ -95,6 +96,27 @@ export type GatewayTlsRuntime = {
   error?: string;
 };
 
+// Modern browsers ignore the certificate CN and require a subjectAltName; a cert
+// without one is rejected outright (ERR_CERT_COMMON_NAME_INVALID), not just warned
+// on. Advertise loopback plus the host's non-internal addresses so a freshly
+// generated cert works over wss:// for both localhost and LAN/phone access.
+function collectGatewaySubjectAltNames(): string[] {
+  const dnsNames = new Set<string>(["localhost"]);
+  const ipAddresses = new Set<string>(["127.0.0.1", "::1"]);
+  for (const entries of Object.values(os.networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.internal) {
+        continue;
+      }
+      ipAddresses.add(entry.address);
+    }
+  }
+  return [
+    ...[...dnsNames].map((name) => `DNS:${name}`),
+    ...[...ipAddresses].map((ip) => `IP:${ip}`),
+  ];
+}
+
 async function generateSelfSignedCert(params: {
   certPath: string;
   keyPath: string;
@@ -137,6 +159,10 @@ async function generateSelfSignedCert(params: {
         stagedCertPath,
         "-subj",
         "/CN=openclaw-gateway",
+        // Fork: SAN entries (loopback + LAN IPs) so the self-signed cert works
+        // over wss:// for phone/LAN Control UI access, not just localhost.
+        "-addext",
+        `subjectAltName=${collectGatewaySubjectAltNames().join(",")}`,
       ],
       {
         logOutput: false,

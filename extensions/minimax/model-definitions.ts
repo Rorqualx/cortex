@@ -1,6 +1,6 @@
 import type { ModelDefinitionConfig } from "openclaw/plugin-sdk/provider-model-shared";
 import { MINIMAX_DEFAULT_MODEL_ID, MINIMAX_TEXT_MODEL_CATALOG } from "./provider-models.js";
-import { MINIMAX_M31_MODEL_ID, MINIMAX_M31_PREVIEW_MODEL_ID } from "./thinking.js";
+import { MINIMAX_M31_MODEL_ID } from "./thinking.js";
 
 export const DEFAULT_MINIMAX_BASE_URL = "https://api.minimax.io/v1";
 export const MINIMAX_API_BASE_URL = "https://api.minimax.io/anthropic";
@@ -14,6 +14,36 @@ export const MINIMAX_API_COST = {
   input: 0.6,
   output: 2.4,
   cacheRead: 0.12,
+  cacheWrite: 0,
+};
+const MINIMAX_M27_API_COST = {
+  input: 0.3,
+  output: 1.2,
+  cacheRead: 0.06,
+  cacheWrite: 0.375,
+};
+const MINIMAX_API_HIGHSPEED_COST = {
+  input: 0.6,
+  output: 2.4,
+  cacheRead: 0.06,
+  cacheWrite: 0.375,
+};
+const MINIMAX_M25_API_COST = {
+  input: 0.3,
+  output: 1.2,
+  cacheRead: 0.03,
+  cacheWrite: 0.375,
+};
+const MINIMAX_M25_API_HIGHSPEED_COST = {
+  input: 0.6,
+  output: 2.4,
+  cacheRead: 0.03,
+  cacheWrite: 0.375,
+};
+const MINIMAX_M4_API_COST = {
+  input: 0.8,
+  output: 3.1,
+  cacheRead: 0.05,
   cacheWrite: 0,
 };
 export const MINIMAX_HOSTED_COST = {
@@ -34,10 +64,32 @@ type MinimaxTextModelDefinition = Omit<ModelDefinitionConfig, "input"> & {
   input: Array<"text" | "image">;
 };
 
-const MINIMAX_API_COSTS = new Map<string, ModelDefinitionConfig["cost"]>([
-  [MINIMAX_M31_MODEL_ID, { input: 0.15, output: 0.6, cacheRead: 0.015, cacheWrite: 0 }],
-  [MINIMAX_M31_PREVIEW_MODEL_ID, MINIMAX_HOSTED_COST],
-]);
+function resolveMinimaxApiCost(modelId: string): ModelDefinitionConfig["cost"] {
+  if (modelId === MINIMAX_M31_MODEL_ID) {
+    // This preview is Token Plan-only; MiniMax has not published per-token prices.
+    return MINIMAX_HOSTED_COST;
+  }
+  if (modelId === "MiniMax-M4" || modelId === "MiniMax-M4-highspeed") {
+    // QW-1 (2026-12-08): M4 pricing published — $0.80/M input, $3.10/M output,
+    // $0.05/M cached input (cacheRead is the cached-input tier, cf. MINIMAX_API_COST).
+    // cacheWrite unpublished → 0, same precedent as MINIMAX_API_COST. M4-highspeed
+    // shares the published M4 per-token pricing.
+    return MINIMAX_M4_API_COST;
+  }
+  if (modelId === "MiniMax-M2.7") {
+    return MINIMAX_M27_API_COST;
+  }
+  if (modelId === "MiniMax-M2.5-highspeed") {
+    return MINIMAX_M25_API_HIGHSPEED_COST;
+  }
+  if (modelId === "MiniMax-M2.5") {
+    return MINIMAX_M25_API_COST;
+  }
+  if (modelId === "MiniMax-M2.7-highspeed") {
+    return MINIMAX_API_HIGHSPEED_COST;
+  }
+  return MINIMAX_API_COST;
+}
 
 export function buildMinimaxModelDefinition(params: {
   id: string;
@@ -64,7 +116,7 @@ export function buildMinimaxModelDefinition(params: {
 export function buildMinimaxApiModelDefinition(modelId: string): MinimaxTextModelDefinition {
   return buildMinimaxModelDefinition({
     id: modelId,
-    cost: MINIMAX_API_COSTS.get(modelId) ?? MINIMAX_API_COST,
+    cost: resolveMinimaxApiCost(modelId),
     contextWindow:
       MINIMAX_TEXT_MODEL_CATALOG[modelId as MinimaxCatalogId]?.contextWindow ??
       DEFAULT_MINIMAX_CONTEXT_WINDOW,

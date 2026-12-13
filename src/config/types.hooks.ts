@@ -10,6 +10,12 @@ import type { OpenClawSchemaShape } from "./zod-schema.root-shape.js";
 export type HookMappingConfig = Omit<HookMappingConfigInput, "channel"> & {
   /** Preserve channel-id autocomplete while allowing runtime plugin channels. */
   channel?: "last" | (string & {});
+  /** Fork: LLM-based validation for this mapping (spawns a subagent to gate execution). */
+  validateViaAgent?: boolean;
+  /** Fork: agent id used for validation; falls back to the hook's target or default agent. */
+  validationAgentId?: string;
+  /** Fork: custom validation prompt; supports {{path}}/{{headers.*}}/{{payload.*}} template vars. */
+  validationPrompt?: string;
 };
 
 export type HookSessionMode = NonNullable<HookMappingConfigInput["sessionMode"]>;

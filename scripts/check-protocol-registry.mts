@@ -145,6 +145,11 @@ const schemaModulesSource = withoutComments(
 const ownerModules = [
   ...schemaModulesSource.matchAll(/^export \* from "\.\/schema\/([^"]+)\.js";$/gmu),
 ].map(([, moduleName = ""]) => moduleName);
+// 53 upstream owner modules plus the three this fork owns (activity, session-row,
+// vault). The exact count is the point: it fails when a module is added without
+// being registered here, which is how a schema module silently escapes the barrel.
+// An upstream merge that adds modules must re-measure this rather than take a
+// side: both sides of the 2026-08-03 conflict were stale against the merged tree.
 check(
   ownerModules.length === 78 && new Set(ownerModules).size === ownerModules.length,
   "schema-modules.ts must contain one unique 78-module owner list",
@@ -194,6 +199,9 @@ check(
   "schema-types.ts must remain a registry-free schema-modules wrapper",
 );
 
+// The curated public schema allowlist lives in its canonical public-schema.ts
+// owner, wildcard-exported from index.ts, so the allowlist-review invariant is
+// checked against that file here.
 const publicIndexSource = read("packages/gateway-protocol/src/index.ts");
 const publicSchemaSource = read("packages/gateway-protocol/src/public-schema.ts");
 check(

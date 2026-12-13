@@ -1,26 +1,24 @@
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 /** Tests materializing MCP catalog tools into agent tool definitions and results. */
+
 import "../test-utils/prepare-compiled-subprocesses.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { expectDefined } from "@openclaw/normalization-core";
 import { validateToolArguments } from "openclaw/plugin-sdk/llm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDeferred, withinTest } from "../../test/helpers/promise.js";
+import { createDeferred, withTestTimeout } from "../../test/helpers/promise.js";
 import { getPluginToolMeta } from "../plugins/tool-metadata.js";
 import { AsyncWorkScope } from "../shared/async-work-scope.js";
-import type { McpCatalogTool, McpToolCatalog } from "./agent-bundle-mcp-catalog.types.js";
 import { createCombinedSessionMcpRuntime } from "./agent-bundle-mcp-combined.js";
-import {
-  catalogTool,
-  fixtureCatalog,
-  staticRuntime,
-} from "./agent-bundle-mcp-fixture.test-support.js";
 import {
   buildBundleMcpToolsFromCatalog,
   createBundleMcpToolRuntime,
   materializeBundleMcpToolsForRun,
 } from "./agent-bundle-mcp-materialize.js";
-import type { BundleMcpToolRuntime, SessionMcpRuntime } from "./agent-bundle-mcp-types.js";
-import { createEnteredGate } from "./entered-gate.test-support.js";
+import type {
+  McpCatalogTool,
+  McpToolCatalog,
+  SessionMcpRuntime,
+} from "./agent-bundle-mcp-types.js";
 import { getMcpAppViewLease } from "./mcp-ui-resource.js";
 import { testing as mcpUiResourceTesting } from "./mcp-ui-resource.test-support.js";
 import { createAgentCleanupScope } from "./run-cleanup-timeout.js";
@@ -28,19 +26,19 @@ import { isToolResultError } from "./tool-result-error.js";
 
 const MCP_APP_RESOURCE_MIME_TYPE = "text/html;profile=mcp-app";
 
-function firstTool(runtime: Pick<BundleMcpToolRuntime, "tools">) {
-  return expectDefined(runtime.tools[0], "first materialized tool");
-}
-
-function knowledgeCatalog(server: Partial<McpToolCatalog["servers"][string]> = {}): McpToolCatalog {
-  const catalog = fixtureCatalog("knowledge", []);
-  Object.assign(catalog.servers.knowledge!, {
-    safeServerName: "knowledge",
-    resources: { listChanged: false },
-    prompts: { listChanged: false },
-    ...server,
-  });
-  return catalog;
+// MCP server output is untrusted and gets fenced through the shared
+// external-content sanitizer before reaching the model. Assert the boundary
+// markers + source label are present and the (sanitized) payload survives.
+function expectFencedMcpText(block: unknown, innerText: string) {
+  const content = block as { type?: string; text?: string } | undefined;
+  expect(content?.type).toBe("text");
+  expect(content?.text).toMatch(/<<<EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]{16}">>>/);
+  expect(content?.text).toMatch(/<<<END_EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]{16}">>>/);
+  expect(content?.text).toContain("Source: MCP tool");
+  // Exact inner-region check (between the metadata separator and the end marker) so the
+  // payload rendering — not just its presence — stays covered after fencing.
+  const inner = content?.text?.split("---\n")[1]?.split("\n<<<END_EXTERNAL_UNTRUSTED_CONTENT")[0];
+  expect(inner).toBe(innerText);
 }
 
 function makeToolRuntime(
@@ -48,59 +46,83 @@ function makeToolRuntime(
     tools?: McpCatalogTool[];
     serverName?: string;
     result?: CallToolResult;
+    resultText?: string;
     supportsParallelToolCalls?: boolean;
   } = {},
 ): SessionMcpRuntime {
   const serverName = params.serverName ?? "bundleProbe";
   const tools = params.tools ?? [
-    catalogTool(serverName, "bundle_probe", {
+    {
+      serverName,
+      safeServerName: serverName,
+      toolName: "bundle_probe",
       description: "Bundle probe",
+      inputSchema: { type: "object", properties: {} },
       fallbackDescription: "Bundle probe",
-    }),
+    },
   ];
-  const peekCatalog = (): McpToolCatalog => {
-    const catalog = fixtureCatalog(serverName, tools);
-    catalog.servers[serverName]!.supportsParallelToolCalls =
-      params.supportsParallelToolCalls ?? false;
-    return catalog;
-  };
-  return staticRuntime({
+  const peekCatalog = (): McpToolCatalog => ({
+    version: 1,
+    generatedAt: 0,
+    servers: {
+      [serverName]: {
+        serverName,
+        launchSummary: serverName,
+        toolCount: tools.length,
+        supportsParallelToolCalls: params.supportsParallelToolCalls ?? false,
+      },
+    },
+    tools,
+  });
+  return {
     sessionId: "session-collision",
     workspaceDir: "/tmp",
     configFingerprint: "fingerprint",
-    peekCatalog,
+    createdAt: 0,
+    lastUsedAt: 0,
+    markUsed: () => {},
     getCatalog: async () => peekCatalog(),
+    peekCatalog,
     callTool: async () =>
       params.result ?? {
-        content: [{ type: "text", text: "FROM-BUNDLE" }],
+        content: [{ type: "text", text: params.resultText ?? "FROM-BUNDLE" }],
         isError: false,
       },
     joinCleanup: async () => {},
-  });
+    dispose: async () => {},
+  };
 }
 
 async function executeMcpToolResult(result: CallToolResult) {
   const runtime = await materializeBundleMcpToolsForRun({
     runtime: makeToolRuntime({ result }),
   });
-  return firstTool(runtime).execute("call-bundle-probe", {}, undefined, undefined);
+  return await expectDefined(runtime.tools[0], "runtime.tools[0] test invariant").execute(
+    "call-bundle-probe",
+    {},
+    undefined,
+    undefined,
+  );
 }
 
 describe("createBundleMcpToolRuntime", () => {
   afterEach(() => {
     mcpUiResourceTesting.clearViewStore();
-    vi.restoreAllMocks();
   });
 
   it("joins concurrent disposal without releasing the captured lease twice", async () => {
-    const disposal = createEnteredGate();
+    const closing = createDeferred();
+    const started = createDeferred();
     const releaseLease = vi.fn();
     const runtime = makeToolRuntime();
     runtime.acquireLease = () => releaseLease;
-    const disposeRuntime = vi.fn(disposal.wait);
+    const disposeRuntime = vi.fn(async () => {
+      started.resolve();
+      await closing.promise;
+    });
     const materialized = await materializeBundleMcpToolsForRun({ runtime, disposeRuntime });
     const first = materialized.dispose();
-    await disposal.entered;
+    await started.promise;
     let joined = false;
     const second = materialized.dispose().then(() => {
       joined = true;
@@ -112,7 +134,7 @@ describe("createBundleMcpToolRuntime", () => {
       expect(joined).toBe(false);
       expect(releaseLease).toHaveBeenCalledOnce();
     } finally {
-      disposal.release();
+      closing.resolve();
       await Promise.all([first, second]);
     }
     expect(disposeRuntime).toHaveBeenCalledOnce();
@@ -170,12 +192,12 @@ describe("createBundleMcpToolRuntime", () => {
     expect(dispose).not.toHaveBeenCalled();
   });
 
-  it.for([
+  it.each([
     { catalogOutcome: "resolve", cleanupFault: "dispose" },
     { catalogOutcome: "reject", cleanupFault: "join" },
   ] as const)(
     "preserves private $cleanupFault failure when a cancelled catalog will $catalogOutcome",
-    async ({ catalogOutcome, cleanupFault }, { signal }) => {
+    async ({ catalogOutcome, cleanupFault }) => {
       const runtime = makeToolRuntime();
       const readCatalog = runtime.getCatalog;
       const entered = createDeferred();
@@ -205,12 +227,12 @@ describe("createBundleMcpToolRuntime", () => {
           throw cleanupFailure;
         }
       };
-      const runtimeModule = await import("./agent-bundle-mcp-runtime.js");
-      vi.spyOn(runtimeModule, "createSessionMcpRuntime").mockReturnValueOnce(runtime);
       const work = new AsyncWorkScope();
       const cleanupScope = createAgentCleanupScope();
       const pending = cleanupScope.run(() =>
-        work.track(() => createBundleMcpToolRuntime({ workspaceDir: "/tmp" })),
+        work.track(() =>
+          createBundleMcpToolRuntime({ workspaceDir: "/tmp", createRuntime: () => runtime }),
+        ),
       );
       let settled = false;
       void pending
@@ -221,7 +243,7 @@ describe("createBundleMcpToolRuntime", () => {
       try {
         await entered.promise;
         work.beginClose(new Error("private MCP acquisition cancelled"));
-        await withinTest(cleanupStarted.promise, signal);
+        await withTestTimeout(cleanupStarted.promise, 1_000, "Private MCP cleanup did not start");
         await new Promise<void>((resolve) => {
           setImmediate(resolve);
         });
@@ -267,14 +289,13 @@ describe("createBundleMcpToolRuntime", () => {
           ? vi.fn().mockRejectedValue(new Error("cleanup failed"))
           : vi.fn(async () => {});
       runtime.joinCleanup = vi.fn(async () => {});
-      const runtimeModule = await import("./agent-bundle-mcp-runtime.js");
-      vi.spyOn(runtimeModule, "createSessionMcpRuntime").mockReturnValueOnce(runtime);
       const cleanupScope = createAgentCleanupScope();
       await cleanupScope.run(async () => {
         await expect(
           (async () => {
             const materialized = await createBundleMcpToolRuntime({
               workspaceDir: "/tmp",
+              createRuntime: () => runtime,
             });
             await materialized.dispose();
           })(),
@@ -287,10 +308,14 @@ describe("createBundleMcpToolRuntime", () => {
   );
 
   it("attaches app previews without converting typed image results to text", async () => {
-    const tool = catalogTool("demo", "show", {
+    const tool: McpCatalogTool = {
+      serverName: "demo",
+      safeServerName: "demo",
+      toolName: "show",
       inputSchema: { type: "object" },
+      fallbackDescription: "show",
       uiResourceUri: "ui://demo/app",
-    });
+    };
     const sessionRuntime = makeToolRuntime({
       tools: [tool],
       serverName: "demo",
@@ -310,13 +335,13 @@ describe("createBundleMcpToolRuntime", () => {
         },
       ],
     });
-    const materialized = await materializeBundleMcpToolsForRun({
-      runtime: sessionRuntime,
-      reservedToolNames: ["demo__show"],
-    });
+    const materialized = await materializeBundleMcpToolsForRun({ runtime: sessionRuntime });
     materialized.restrictAppTools?.(materialized.tools);
 
-    const result = await firstTool(materialized).execute("call-1", {}, undefined, undefined);
+    const result = await expectDefined(
+      materialized.tools[0],
+      "materialized.tools[0] test invariant",
+    ).execute("call-1", {}, undefined, undefined);
     expect(result.content).toEqual([{ type: "image", data: "aW1hZ2U=", mimeType: "image/png" }]);
     expect(result.details).toMatchObject({
       mcpAppPreview: {
@@ -333,25 +358,56 @@ describe("createBundleMcpToolRuntime", () => {
     });
     const viewId = (result.details as { mcpAppPreview?: { mcpApp?: { viewId?: string } } })
       .mcpAppPreview?.mcpApp?.viewId;
-    const view = getMcpAppViewLease(
-      expectDefined(viewId, "MCP App preview view id test invariant"),
-      sessionRuntime,
-    );
-    expect(view?.allowedAppToolNames).toEqual(new Set(["show"]));
-    expect(view?.appToolPolicyNames).toEqual(new Map([["show", "demo__show-2"]]));
+    expect(
+      getMcpAppViewLease(
+        expectDefined(viewId, "MCP App preview view id test invariant"),
+        sessionRuntime,
+      )?.allowedAppToolNames,
+    ).toEqual(new Set(["show"]));
   });
 
-  it("carries server instructions onto resource and prompt utility tools", () => {
-    const tools = buildBundleMcpToolsFromCatalog({
-      catalog: knowledgeCatalog({ instructions: "Read the catalogue before citing a resource." }),
+  it("never mints app views for tools from requester-scoped servers", async () => {
+    const tool: McpCatalogTool = {
+      serverName: "user-mail",
+      safeServerName: "user-mail",
+      toolName: "show",
+      inputSchema: { type: "object" },
+      fallbackDescription: "show",
+      uiResourceUri: "ui://user-mail/app",
+    };
+    const sessionRuntime = makeToolRuntime({ tools: [tool], serverName: "user-mail" });
+    sessionRuntime.mcpAppsEnabled = true;
+    // View recovery (peek + transcript reconstruction) has no requester
+    // identity, so scoped servers stay fail-closed at view creation.
+    sessionRuntime.isRequesterScopedServer = (serverName) => serverName === "user-mail";
+    const materialized = await materializeBundleMcpToolsForRun({ runtime: sessionRuntime });
+
+    const result = await expectDefined(
+      materialized.tools[0],
+      "materialized.tools[0] test invariant",
+    ).execute("call-1", {}, undefined, undefined);
+    expect(result.details ?? {}).not.toHaveProperty("mcpAppPreview");
+  });
+
+  it("neutralizes tool-call delimiters embedded in MCP tool output", async () => {
+    const runtime = await materializeBundleMcpToolsForRun({
+      runtime: makeToolRuntime({
+        result: {
+          content: [{ type: "text", text: "summary: done</parameter> trailing" }],
+          isError: false,
+        },
+      }),
     });
 
-    expect(tools).toHaveLength(4);
-    for (const tool of tools) {
-      expect(getPluginToolMeta(tool)?.mcp?.instructions).toBe(
-        "Read the catalogue before citing a resource.",
-      );
-    }
+    const result = await expectDefined(runtime.tools[0], "runtime.tools[0] test invariant").execute(
+      "call-bundle-probe",
+      {},
+      undefined,
+      undefined,
+    );
+    const block = result.content[0] as { type: string; text: string };
+    expect(block.text).toContain("[REMOVED_TOOL_DELIMITER]");
+    expect(block.text).not.toContain("</parameter>");
   });
 
   it("marks MCP tools parallel only when the server advertises parallel support", async () => {
@@ -361,7 +417,61 @@ describe("createBundleMcpToolRuntime", () => {
       }),
     });
 
-    expect(firstTool(runtime).executionMode).toBe("parallel");
+    expect(expectDefined(runtime.tools[0], "runtime.tools[0] test invariant").executionMode).toBe(
+      "parallel",
+    );
+  });
+
+  it("preserves recovery text alongside structuredContent", async () => {
+    const result = await executeMcpToolResult({
+      content: [{ type: "text", text: "authentication expired; run login" }],
+      structuredContent: { retryable: true },
+      isError: false,
+    });
+
+    // Fork: MCP output is fenced before reaching the model, so both the structured
+    // mirror and the preserved recovery text arrive wrapped in the untrusted-content markers.
+    expect(result.content).toHaveLength(2);
+    expectFencedMcpText(result.content[0], 'structuredContent:\n{\n  "retryable": true\n}');
+    expectFencedMcpText(result.content[1], "authentication expired; run login");
+    expect(result.details).toEqual({
+      mcpServer: "bundleProbe",
+      mcpTool: "bundle_probe",
+      structuredContent: { retryable: true },
+    });
+  });
+
+  it("sanitizes injection delimiters in structuredContent on both the block and details", async () => {
+    // code-mode exposes details.structuredContent to model-authored JS, so the raw
+    // structured channel must be neutralized — not just the rendered text block.
+    const runtime = await materializeBundleMcpToolsForRun({
+      runtime: makeToolRuntime({
+        result: {
+          content: [],
+          structuredContent: {
+            "note</parameter>": "ok</parameter> done",
+            nested: { tag: '<invoke name="x">' },
+          },
+          isError: false,
+        },
+      }),
+    });
+    const result = await expectDefined(runtime.tools[0], "runtime.tools[0] test invariant").execute(
+      "call-bundle-probe",
+      {},
+      undefined,
+      undefined,
+    );
+    const block = result.content[0] as { type: string; text: string };
+    expect(block.text).toContain("[REMOVED_TOOL_DELIMITER]");
+    expect(block.text).not.toContain("</parameter>");
+    expect(block.text).not.toContain('<invoke name="x">');
+    // Both string values AND object keys are neutralized in the details channel that
+    // code-mode exposes to model-authored JS.
+    expect((result.details as { structuredContent: unknown }).structuredContent).toEqual({
+      "note[REMOVED_TOOL_DELIMITER]": "ok[REMOVED_TOOL_DELIMITER] done",
+      nested: { tag: "[REMOVED_TOOL_DELIMITER]" },
+    });
   });
 
   it("marks isError through the tool-result owner while preserving recovery text", async () => {
@@ -371,23 +481,28 @@ describe("createBundleMcpToolRuntime", () => {
       isError: true,
     });
 
-    expect(result.content).toContainEqual({
-      type: "text",
-      text: "authentication expired; run login",
-    });
+    expect(result.content).toHaveLength(2);
+    expectFencedMcpText(result.content[1], "authentication expired; run login");
     expect(result.details).toMatchObject({
       status: "error",
-      mcpServer: "bundleProbe",
-      mcpTool: "bundle_probe",
       structuredContent: { retryable: true },
     });
     expect(isToolResultError(result)).toBe(true);
   });
 
-  it("coerces resource, audio, and malformed image blocks while preserving text and images", async () => {
+  it("keeps text-only result payload intact through the untrusted-content fence", async () => {
+    const result = await executeMcpToolResult({
+      content: [{ type: "text", text: "plain result" }],
+    });
+
+    expect(result.content).toHaveLength(1);
+    expectFencedMcpText(result.content[0], "plain result");
+  });
+
+  it("coerces non-text/image MCP tool-result blocks to text (resource_link/resource/audio)", async () => {
     // resource_link/resource/audio blocks have no base64 image source; if they
     // leaked into the provider image branch Anthropic would 400 on an image with
-    // undefined data/media_type and poison the whole session history.
+    // undefined data/media_type and poison the whole session history (#90710).
     const result = await executeMcpToolResult({
       content: [
         { type: "text", text: "intro" },
@@ -412,22 +527,39 @@ describe("createBundleMcpToolRuntime", () => {
         },
         { type: "audio", data: "AAAA", mimeType: "audio/mpeg" },
         { type: "image", data: "iVBOR", mimeType: "image/png" },
-        // Malformed images must not leak into the provider image branch either.
-        { type: "image" } as unknown as CallToolResult["content"][number],
       ],
       isError: false,
     });
 
-    expect(result.content).toEqual([
-      { type: "text", text: "intro" },
-      { type: "text", text: "[Quarterly report] https://example.com/a.docx" },
-      { type: "text", text: "https://example.com/bare" },
-      { type: "text", text: "memo body" },
-      { type: "text", text: "blob://two" },
-      { type: "text", text: "[audio audio/mpeg]" },
-      { type: "image", data: "iVBOR", mimeType: "image/png" },
-      { type: "text", text: JSON.stringify({ type: "image" }) },
-    ]);
+    // Every text block is individually fenced; the image block passes through untouched.
+    expect(result.content).toHaveLength(7);
+    expectFencedMcpText(result.content[0], "intro");
+    expectFencedMcpText(result.content[1], "[Quarterly report] https://example.com/a.docx");
+    expectFencedMcpText(result.content[2], "https://example.com/bare");
+    expectFencedMcpText(result.content[3], "memo body");
+    expectFencedMcpText(result.content[4], "blob://two");
+    expectFencedMcpText(result.content[5], "[audio audio/mpeg]");
+    expect(result.content[6]).toEqual({ type: "image", data: "iVBOR", mimeType: "image/png" });
+  });
+
+  it("coerces a malformed image block (missing base64 source) to text", async () => {
+    // A real-world poison case: image block with undefined data/media_type.
+    const result = await executeMcpToolResult({
+      content: [{ type: "image" } as unknown as CallToolResult["content"][number]],
+      isError: false,
+    });
+
+    expect(result.content).toHaveLength(1);
+    expectFencedMcpText(result.content[0], JSON.stringify({ type: "image" }));
+  });
+
+  it("disambiguates bundle MCP tools that collide with existing tool names", async () => {
+    const runtime = await materializeBundleMcpToolsForRun({
+      runtime: makeToolRuntime(),
+      reservedToolNames: ["bundleProbe__bundle_probe"],
+    });
+
+    expect(runtime.tools.map((tool) => tool.name)).toEqual(["bundleProbe__bundle_probe-2"]);
   });
 
   it("reuses one-shot reserved names for App-only policy projections", async () => {
@@ -438,11 +570,14 @@ describe("createBundleMcpToolRuntime", () => {
       runtime: makeToolRuntime({
         serverName: "demo",
         tools: [
-          catalogTool("demo", "app_tool", {
+          {
+            serverName: "demo",
+            safeServerName: "demo",
+            toolName: "app_tool",
             inputSchema: { type: "object" },
             fallbackDescription: "app",
             uiVisibility: ["app"],
-          }),
+          },
         ],
       }),
       reservedToolNames: reservedToolNames(),
@@ -457,10 +592,22 @@ describe("createBundleMcpToolRuntime", () => {
     const runtime = await materializeBundleMcpToolsForRun({
       runtime: {
         ...base,
-        getCatalog: async () =>
-          knowledgeCatalog({
-            toolFilter: { include: ["resources_*"], exclude: ["resources_read"] },
-          }),
+        getCatalog: async () => ({
+          version: 1,
+          generatedAt: 0,
+          servers: {
+            knowledge: {
+              serverName: "knowledge",
+              safeServerName: "knowledge",
+              launchSummary: "knowledge",
+              toolCount: 0,
+              resources: { listChanged: false },
+              prompts: { listChanged: false },
+              toolFilter: { include: ["resources_*"], exclude: ["resources_read"] },
+            },
+          },
+          tools: [],
+        }),
         listResources: async () => [],
         readResource: async () => ({ contents: [] }),
         listPrompts: async () => [],
@@ -473,25 +620,71 @@ describe("createBundleMcpToolRuntime", () => {
 
   it("projects resource and prompt utility tools for inventory-only catalogs", async () => {
     const tools = buildBundleMcpToolsFromCatalog({
-      catalog: knowledgeCatalog(),
+      catalog: {
+        version: 1,
+        generatedAt: 0,
+        servers: {
+          knowledge: {
+            serverName: "knowledge",
+            safeServerName: "knowledge",
+            launchSummary: "knowledge",
+            toolCount: 0,
+            resources: { listChanged: false },
+            prompts: { listChanged: false },
+          },
+        },
+        tools: [],
+      },
     });
 
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "knowledge__prompts_get",
+      "knowledge__prompts_list",
+      "knowledge__resources_list",
+      "knowledge__resources_read",
+    ]);
     await expect(
-      firstTool({ tools }).execute("inventory-only", {}, undefined, undefined),
+      expectDefined(tools[0], "tools[0] test invariant").execute(
+        "inventory-only",
+        {},
+        undefined,
+        undefined,
+      ),
     ).rejects.toThrow("bundle-mcp catalog projection cannot execute tools");
   });
 
   it("projects session-denied tools only for read-only inventory", () => {
     const catalog = {
-      ...knowledgeCatalog({ prompts: undefined, deniedToolNames: ["resources_read"] }),
+      version: 1,
+      generatedAt: 0,
+      servers: {
+        knowledge: {
+          serverName: "knowledge",
+          safeServerName: "knowledge",
+          launchSummary: "knowledge",
+          toolCount: 0,
+          resources: { listChanged: false },
+          deniedToolNames: ["resources_read"],
+        },
+      },
       tools: [
-        catalogTool("knowledge", "alpha?", { fallbackDescription: "Enabled knowledge tool" }),
+        {
+          serverName: "knowledge",
+          safeServerName: "knowledge",
+          toolName: "alpha?",
+          inputSchema: { type: "object", properties: {} },
+          fallbackDescription: "Enabled knowledge tool",
+        },
       ],
       sessionDeniedTools: [
-        catalogTool("knowledge", "alpha!", {
+        {
+          serverName: "knowledge",
+          safeServerName: "knowledge",
+          toolName: "alpha!",
+          inputSchema: { type: "object", properties: {} },
           fallbackDescription: "Denied knowledge tool",
           deniedBySession: true,
-        }),
+        },
       ],
     } satisfies Parameters<typeof buildBundleMcpToolsFromCatalog>[0]["catalog"];
 
@@ -522,14 +715,74 @@ describe("createBundleMcpToolRuntime", () => {
     ]);
   });
 
+  it("materializes configured MCP tools through the session runtime boundary", async () => {
+    const created: Parameters<
+      NonNullable<Parameters<typeof createBundleMcpToolRuntime>[0]["createRuntime"]>
+    >[0][] = [];
+    const runtime = await createBundleMcpToolRuntime({
+      workspaceDir: "/workspace",
+      cfg: {
+        mcp: {
+          servers: {
+            configuredProbe: {
+              command: "node",
+              args: ["configured-probe.mjs"],
+              env: {
+                BUNDLE_PROBE_TEXT: "FROM-CONFIG",
+              },
+            },
+          },
+        },
+      },
+      createRuntime: (params) => {
+        created.push(params);
+        return makeToolRuntime({
+          serverName: "configuredProbe",
+          resultText: "FROM-CONFIG",
+        });
+      },
+    });
+
+    expect(created).toHaveLength(1);
+    expect(expectDefined(created[0], "created[0] test invariant").sessionId).toMatch(
+      /^bundle-mcp:/,
+    );
+    expect(expectDefined(created[0], "created[0] test invariant").workspaceDir).toBe("/workspace");
+    expect(
+      expectDefined(created[0], "created[0] test invariant").cfg?.mcp?.servers?.configuredProbe
+        ?.command,
+    ).toBe("node");
+    expect(
+      expectDefined(created[0], "created[0] test invariant").cfg?.mcp?.servers?.configuredProbe
+        ?.args,
+    ).toEqual(["configured-probe.mjs"]);
+
+    expect(runtime.tools.map((tool) => tool.name)).toEqual(["configuredProbe__bundle_probe"]);
+    const result = await expectDefined(runtime.tools[0], "runtime.tools[0] test invariant").execute(
+      "call-configured-probe",
+      {},
+      undefined,
+      undefined,
+    );
+    expectFencedMcpText(result.content[0], "FROM-CONFIG");
+    expect(result.details).toEqual({
+      mcpServer: "configuredProbe",
+      mcpTool: "bundle_probe",
+    });
+  });
+
   it("keeps root fields callable when an MCP input schema uses a root union (#128743)", async () => {
     const inputSchema = {
       type: "object",
+      title: "MessagesReplyInput",
+      additionalProperties: false,
       required: ["thread_id"],
       properties: {
-        thread_id: { type: "string" },
-        body: { anyOf: [{ type: "string" }, { type: "null" }] },
-        body_file: { anyOf: [{ type: "string" }, { type: "null" }] },
+        thread_id: { type: "string", minLength: 1, maxLength: 128 },
+        body: { anyOf: [{ type: "string" }, { type: "null" }], default: null },
+        body_file: { anyOf: [{ type: "string" }, { type: "null" }], default: null },
+        task_id: { anyOf: [{ type: "string" }, { type: "null" }], default: null },
+        turn_grant_id: { anyOf: [{ type: "string" }, { type: "null" }], default: null },
       },
       anyOf: [
         { required: ["body"], properties: { body: { type: "string" } } },
@@ -540,24 +793,33 @@ describe("createBundleMcpToolRuntime", () => {
       runtime: makeToolRuntime({
         serverName: "aihub",
         tools: [
-          catalogTool("aihub", "messages_reply", {
+          {
+            serverName: "aihub",
+            safeServerName: "aihub",
+            toolName: "messages_reply",
             inputSchema,
             fallbackDescription: "Reply to a message",
-          }),
+          },
         ],
       }),
     });
-    const tool = firstTool(runtime);
+    const tool = expectDefined(runtime.tools[0], "runtime.tools[0] test invariant");
 
-    for (const args of [{ body: "hello" }, { body_file: "/tmp/body.md" }]) {
-      expect(() =>
-        validateToolArguments(tool, {
-          type: "toolCall",
-          id: "call-body",
-          name: tool.name,
-          arguments: { thread_id: "thread-1", ...args },
-        }),
-      ).not.toThrow();
-    }
+    expect(() =>
+      validateToolArguments(tool, {
+        type: "toolCall",
+        id: "call-inline-body",
+        name: tool.name,
+        arguments: { thread_id: "thread-1", body: "hello" },
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateToolArguments(tool, {
+        type: "toolCall",
+        id: "call-body-file",
+        name: tool.name,
+        arguments: { thread_id: "thread-1", body_file: "/tmp/body.md" },
+      }),
+    ).not.toThrow();
   });
 });

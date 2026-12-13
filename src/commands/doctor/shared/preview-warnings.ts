@@ -485,6 +485,10 @@ export async function collectDoctorPreviewNotes(params: {
     }
   }
 
+  const { collectModelPolicyDiscoveryWarningsForDoctor } =
+    await import("./model-policy-discovery-warnings.js");
+  warnings.push(...(await collectModelPolicyDiscoveryWarningsForDoctor({ cfg: params.cfg })));
+
   const channelPluginRuntime = await import("./channel-plugin-blockers.js");
   const channelPluginBlockerHits = channelPluginRuntime.scanConfiguredChannelPluginBlockers(
     params.cfg,

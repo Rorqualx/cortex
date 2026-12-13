@@ -143,6 +143,9 @@ const makeAnthropicReplayPolicy = (
   preserveNativeAnthropicToolUseIds: true,
   repairToolUseResultPairing: true,
   preserveSignatures: true,
+  // Fork production requires this field on every TranscriptPolicy (upstream's
+  // factory predates it); false matches the fork's inline literals it replaces.
+  sanitizeThinkingSignatures: false,
   dropThinkingBlocks: false,
   applyGoogleTurnOrdering: false,
   validateGeminiTurns: false,
@@ -666,6 +669,7 @@ describe("sanitizeSessionHistory", () => {
     const laterId = "toolu_01ZZZZZZ9999999999";
     const policy = makeAnthropicReplayPolicy({
       sanitizeThoughtSignatures: undefined,
+      sanitizeThinkingSignatures: false,
       dropThinkingBlocks: true,
     });
     const priorCall = {

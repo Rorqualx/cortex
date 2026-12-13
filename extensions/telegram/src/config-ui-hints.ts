@@ -2,15 +2,48 @@ import { createChannelConfigUiHints } from "openclaw/plugin-sdk/channel-config-u
 import type { ChannelConfigUiHint } from "openclaw/plugin-sdk/channel-core";
 
 const observedGroupHistoryHint = {
-  help: "Automatic observed-message context uses a default of 50 and a maximum of 200 messages; 0 disables automatic injection. The JSON integer maximum selects the 50-message default. Chat history trimming separately counts user turns, where 0 means no trimming. The observed-message cap does not rewrite saved values.",
+  help: "Automatic observed-message context uses a default of 50 and a maximum of 200 messages; 0 disables automatic injection. The JSON integer maximum selects the 50-message default. Session transcript trimming separately counts user turns, where 0 means no trimming. The observed-message cap does not rewrite saved values.",
 };
 const observedDmHistoryHint = {
-  help: "Automatic observed-DM context uses a default of 10 and a maximum of 200 messages; 0 disables that extra context. The JSON integer maximum selects the 10-message default. Chat history trimming separately counts user turns, where 0 means no trimming. The observed-message cap does not rewrite saved values.",
+  help: "Automatic observed-DM context uses a default of 10 and a maximum of 200 messages; 0 disables that extra context. The JSON integer maximum selects the 10-message default. Session transcript trimming separately counts user turns, where 0 means no trimming. The observed-message cap does not rewrite saved values.",
 };
 const botThreadMentionHint = {
   label: "Telegram Bot Topic Mention Requirement",
   help: "Override mention gating in forum topics created by this bot. False allows unmentioned messages; true requires a mention even for replies to the bot. Topic settings override group settings. Omit to preserve existing behavior. Unknown or evicted topic ownership keeps the normal policy. Telegram privacy mode must allow ordinary group messages; sender and visible-reply policies still apply.",
 };
+
+
+const sharedTelegramConfigUiHints = createChannelConfigUiHints({
+  channelLabel: "Telegram",
+  dmPolicy: { channelKey: "telegram" },
+  configWrites: true,
+  mentionPatterns: {
+    targetDescription: "Telegram group chat IDs or chatId:topic:threadId topic IDs",
+    policyNote: "Native Telegram bot mentions still trigger even when regex patterns are denied.",
+    denyNote: "Native bot mentions still trigger.",
+  },
+  nativeCommands: true,
+    streaming: {
+      "": 'Unified Telegram stream preview mode: "off" | "partial" | "block" | "progress" (default: "progress"). "progress" keeps a single editable progress draft until final delivery. Legacy boolean/streamMode keys are detected; run doctor --fix to migrate.',
+      mode: 'Canonical Telegram preview mode: "off" | "partial" | "block" | "progress" (default: "progress").',
+      chunkMode:
+        'Chunking mode for outbound Telegram text delivery: "length" (default) or "newline".',
+      "block.enabled":
+        "Enable normal Telegram block replies. This takes precedence over editable preview delivery.",
+      "block.coalesce": "Merge streamed Telegram block replies before sending final delivery.",
+      "preview.chunk.minChars":
+        'Minimum chars before emitting a Telegram block preview chunk when channels.telegram.streaming.mode="block".',
+      "preview.chunk.maxChars":
+        'Target max size for a Telegram block preview chunk when channels.telegram.streaming.mode="block".',
+      "preview.chunk.breakPreference":
+        "Preferred breakpoints for Telegram draft chunks (paragraph | newline | sentence).",
+      "preview.toolProgress":
+        "Show tool/progress activity in the live draft preview message (default: true when preview streaming is active). Set false to keep tool updates out of the edited Telegram preview.",
+      "preview.commandText":
+        'Command/exec detail in preview tool-progress lines: "status" is the safe default; "raw" opts into command text.',
+    },
+    progress: { includeCommentary: true, commentaryOrder: "after-command" },
+});
 
 export const telegramChannelConfigUiHints = {
   historyLimit: observedGroupHistoryHint,
@@ -31,52 +64,38 @@ export const telegramChannelConfigUiHints = {
     label: "Telegram Custom Commands",
     help: "Additional Telegram bot menu commands (merged with native; conflicts ignored).",
   },
+  // Primary fields lead the form (negative order beats the unset=0 default, which
+  // then sorts the optional long tail alphabetically below). Keeps the configured
+  // values — enabled/botToken/accounts/allowFrom/groups — visible at the top
+  // instead of buried under empty advanced fields.
+  enabled: {
+    order: -100,
+  },
   botToken: {
     label: "Telegram Bot Token",
     help: "Telegram bot token used to authenticate Bot API requests for this account/provider config. Use secret/env substitution and rotate tokens if exposure is suspected.",
+    order: -90,
+  },
+  accounts: {
+    order: -80,
+  },
+  ...sharedTelegramConfigUiHints,
+  // Later keys replace whole hint objects, so merge the shared dmPolicy hint to
+  // keep its label/help while restoring the primary-field ordering above.
+  dmPolicy: { ...sharedTelegramConfigUiHints.dmPolicy, order: -70 },
+  allowFrom: {
+    order: -60,
+  },
+  groups: {
+    order: -50,
   },
   joinIntro: {
     label: "Telegram Group Join Introduction",
     help: "Send one room-aware introduction when the bot joins an allowed group or supergroup (default: true). Telegram cannot provide message history from before the bot joined.",
   },
-  ...createChannelConfigUiHints({
-    channelLabel: "Telegram",
-    dmPolicy: { channelKey: "telegram" },
-    configWrites: true,
-    mentionPatterns: {
-      targetDescription: "Telegram group chat IDs or chatId:topic:threadId topic IDs",
-      policyNote: "Native Telegram bot mentions still trigger even when regex patterns are denied.",
-      denyNote: "Native bot mentions still trigger.",
-    },
-    nativeCommands: true,
-    streaming: {
-      "": 'Unified Telegram stream preview mode: "off" | "partial" | "block" | "progress" (default: "progress"). "progress" keeps a single editable progress draft until final delivery. Legacy boolean/streamMode keys are detected; run doctor --fix to migrate.',
-      mode: 'Telegram preview mode: "off" | "partial" | "block" | "progress" (default: "progress").',
-      chunkMode:
-        'Chunking mode for outbound Telegram text delivery: "length" (default) or "newline".',
-      "block.enabled":
-        "Enable normal Telegram block replies. This takes precedence over editable preview delivery.",
-      "block.coalesce": "Merge streamed Telegram block replies before sending final delivery.",
-      "preview.chunk.minChars":
-        'Minimum chars before emitting a Telegram block preview chunk when channels.telegram.streaming.mode="block".',
-      "preview.chunk.maxChars":
-        'Target max size for a Telegram block preview chunk when channels.telegram.streaming.mode="block".',
-      "preview.chunk.breakPreference":
-        "Preferred breakpoints for Telegram draft chunks (paragraph | newline | sentence).",
-      "preview.toolProgress":
-        "Show tool/progress activity in the live draft preview message (default: true when preview streaming is active). Set false to keep tool updates out of the edited Telegram preview.",
-      "preview.commandText":
-        'Command/exec detail in preview tool-progress lines: "status" is the safe default; "raw" opts into command text.',
-    },
-    progress: { includeCommentary: true, commentaryOrder: "after-command" },
-  }),
   richMessages: {
     label: "Telegram Rich Messages",
     help: "Opt into Bot API 10.3 rich text sends and edits, including native tables and rich media. Default: false because some current Telegram clients render these messages as unsupported.",
-  },
-  widgets: {
-    label: "Telegram Message Widgets",
-    help: "Opt into Bot API 10.4 message widgets: show_widget sends interactive widgets in private chats, and taps update them in place. Default: false because older Telegram clients cannot render widgets.",
   },
   "network.autoSelectFamily": {
     label: "Telegram autoSelectFamily",
@@ -152,10 +171,10 @@ export const telegramChannelConfigUiHints = {
   },
   "threadBindings.spawnSessions": {
     label: "Telegram Thread-Bound Session Spawn",
-    help: "Allow /acp spawn --thread to bind Telegram topics when supported. Agent sessions_spawn(thread=true) never binds a Telegram conversation; it needs a channel that opens a separate thread.",
+    help: "Allow sessions_spawn(thread=true) and ACP thread spawns to auto-bind Telegram current conversations when supported.",
   },
   "threadBindings.defaultSpawnContext": {
     label: "Telegram Thread Spawn Context",
-    help: 'Default native subagent context for thread-bound spawns. "fork" starts from the requester chat history; "isolated" starts clean. Default: "fork". Telegram cannot host agent-spawned thread sessions, so this has no effect for Telegram requests.',
+    help: 'Default native subagent context for thread-bound spawns. "fork" starts from the requester transcript; "isolated" starts clean. Default: "fork".',
   },
 } satisfies Record<string, ChannelConfigUiHint>;

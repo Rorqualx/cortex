@@ -210,7 +210,7 @@ function configure(p) {
     },
     cron: { enabled: false },
     plugins: { enabled: false },
-    skills: { workshop: { autonomous: { mode: "off" } } },
+    skills: { forge: { autonomous: { mode: "off" } } },
   });
 }
 

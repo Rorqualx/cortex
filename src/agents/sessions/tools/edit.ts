@@ -1,3 +1,8 @@
+/**
+ * Built-in edit session tool.
+ *
+ * Applies exact targeted replacements with queued file mutation.
+ */
 import { constants } from "node:fs";
 import {
   access as fsAccess,
@@ -7,26 +12,65 @@ import {
 import { repairJson } from "@openclaw/ai/internal/runtime";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
-import { hasErrnoCode } from "../../../infra/errno.js";
-import { decodeUtf8Input } from "../../../infra/utf8-input.js";
+import { Type } from "typebox";
+import { captureAgentToolSourceExecutionGuard } from "../../agent-tool-source-execution-guard.js";
+import { normalizeToLF } from "../../line-endings.js";
 import type { AgentTool } from "../../runtime/index.js";
-import { ToolInputError } from "../../tool-input-error.js";
-import { textResult } from "../../tools/tool-results.js";
+import { textResult } from "../../tools/common.js";
+import { decodeUtf8File } from "../../utf8-file.js";
+import type { ToolDefinition } from "../extensions/types.js";
 import {
-  resolveFileMutationQueueKey,
-  withFileMutationQueueKeyResolution,
-} from "./file-mutation-queue.js";
-import { assertFileToolNotAborted } from "./file-tool-abort.js";
-import { planFileEdit } from "./file-tool-planning.js";
-import {
-  type PersistedFileStat,
-  readPersistedFileStat,
-  verifyPersistedUtf8File,
-} from "./file-write-verification.js";
+  applyEditsPreservingLineEndings,
+  EditNoChangeError,
+  type Edit,
+  generateDiffString,
+  generateUnifiedPatch,
+  splitNoOpEdits,
+  stripBom,
+  validateNoOpEditTargets,
+} from "./edit-diff.js";
+import { withFileMutationQueue } from "./file-mutation-queue.js";
 import { resolveLocalPathToCwd, resolveToCwd } from "./path-utils.js";
 import type { EditToolDetails, EditToolInput } from "./tool-contracts.js";
 import { wrapToolDefinition } from "./tool-definition-wrapper.js";
-import { editSchema, EditToolOutputSchema } from "./tool-schemas.js";
+
+const replaceEditSchema = Type.Object(
+  {
+    oldText: Type.String({
+      description: "Exact original text; unique and non-overlapping in this call.",
+    }),
+    newText: Type.String({
+      description: "Replacement text.",
+    }),
+  },
+  {},
+);
+
+const editSchema = Type.Object(
+  {
+    path: Type.String({
+      description: "File path; relative/absolute.",
+    }),
+    edits: Type.Array(replaceEditSchema, {
+      description:
+        "Targeted replacements against original file; no overlap/nesting. Merge nearby changes.",
+    }),
+  },
+  {},
+);
+
+const EditToolOutputSchema = Type.Union([
+  Type.Object({ changed: Type.Literal(false) }, { additionalProperties: false }),
+  Type.Object(
+    {
+      changed: Type.Literal(true),
+      diff: Type.String(),
+      patch: Type.String(),
+      firstChangedLine: Type.Optional(Type.Integer({ minimum: 1 })),
+    },
+    { additionalProperties: false },
+  ),
+]);
 
 const EDIT_MISMATCH_MESSAGE = "Could not find the exact text in";
 const EDIT_MISMATCH_HINT_LIMIT = 800;
@@ -35,23 +79,20 @@ const EDIT_MISMATCH_HINT_LIMIT = 800;
  * Pluggable operations for the edit tool.
  * Override these to delegate file editing to remote systems (for example SSH).
  */
-interface EditOperations {
+export interface EditOperations {
   /** Resolve the physical identity used to order this backend's file operations. */
   resolveQueueKey?: (absolutePath: string, signal?: AbortSignal) => string | Promise<string>;
   /** Read file contents as a Buffer */
-  readFile: (absolutePath: string, signal?: AbortSignal) => Promise<Buffer>;
+  readFile: (absolutePath: string) => Promise<Buffer>;
   /** Write content to a file */
-  writeFile: (absolutePath: string, content: string, signal?: AbortSignal) => Promise<void>;
-  /** Stat the target before reporting success */
-  statFile: (absolutePath: string, signal?: AbortSignal) => Promise<PersistedFileStat | null>;
+  writeFile: (absolutePath: string, content: string) => Promise<void>;
   /** Check if file is readable and writable (throw if not) */
-  access: (absolutePath: string, signal?: AbortSignal) => Promise<void>;
+  access: (absolutePath: string) => Promise<void>;
 }
 
 const defaultEditOperations: EditOperations = {
   readFile: (path) => fsReadFile(path),
   writeFile: (path, content) => fsWriteFile(path, content, "utf-8"),
-  statFile: (path) => readPersistedFileStat(path, (error) => hasErrnoCode(error, "ENOENT")),
   access: (path) => fsAccess(path, constants.R_OK | constants.W_OK),
 };
 
@@ -75,13 +116,7 @@ function prepareEditArguments(input: unknown): EditToolInput {
       if (Array.isArray(parsed)) {
         args.edits = parsed;
       }
-    } catch {
-      if (typeof args.oldText !== "string" || typeof args.newText !== "string") {
-        throw new ToolInputError(
-          "Could not parse edits as JSON. Provide a complete JSON array of replacements.",
-        );
-      }
-    }
+    } catch {}
   }
 
   let edits = Array.isArray(args.edits)
@@ -110,51 +145,101 @@ function prepareEditArguments(input: unknown): EditToolInput {
   return { path: args.path, edits } as EditToolInput;
 }
 
+function validateEditInput(input: EditToolInput): {
+  path: string;
+  edits: Edit[];
+} {
+  if (!Array.isArray(input.edits) || input.edits.length === 0) {
+    throw new Error("Edit tool input is invalid. edits must contain at least one replacement.");
+  }
+  return { path: input.path, edits: input.edits };
+}
+
+function removeExactOccurrences(content: string, needle: string): string {
+  return needle.length > 0 ? content.split(needle).join("") : content;
+}
+
+function didEditLikelyApply(params: {
+  originalContent: string;
+  currentContent: string;
+  edits: Edit[];
+}): boolean {
+  if (params.edits.length === 0) {
+    return false;
+  }
+  const normalizedOriginal = normalizeToLF(params.originalContent);
+  const normalizedCurrent = normalizeToLF(params.currentContent);
+  if (normalizedOriginal === normalizedCurrent) {
+    return false;
+  }
+
+  let withoutInsertedNewText = normalizedCurrent;
+  for (const edit of params.edits) {
+    const normalizedNew = normalizeToLF(edit.newText);
+    if (normalizedNew.length > 0 && !normalizedCurrent.includes(normalizedNew)) {
+      return false;
+    }
+    withoutInsertedNewText = removeExactOccurrences(withoutInsertedNewText, normalizedNew);
+  }
+
+  return params.edits.every(
+    (edit) => !withoutInsertedNewText.includes(normalizeToLF(edit.oldText)),
+  );
+}
+
 function appendMismatchHint(error: Error, currentContent: string): Error {
   const snippet =
     currentContent.length <= EDIT_MISMATCH_HINT_LIMIT
       ? currentContent
       : `${truncateUtf16Safe(currentContent, EDIT_MISMATCH_HINT_LIMIT)}\n... (truncated)`;
-  const enhanced = new ToolInputError(`${error.message}\nCurrent file contents:\n${snippet}`);
-  enhanced.cause = error;
+  const enhanced = new Error(`${error.message}\nCurrent file contents:\n${snippet}`, {
+    cause: error,
+  });
   enhanced.stack = error.stack;
   return enhanced;
 }
 
-export function createEditTool(
+export function createEditToolDefinition(
   cwd: string,
   options?: EditToolOptions,
-): AgentTool<typeof editSchema> {
+): ToolDefinition<typeof editSchema, EditToolDetails> {
   const ops = options?.operations ?? defaultEditOperations;
   const resolvePath = options?.operations ? resolveToCwd : resolveLocalPathToCwd;
-  return wrapToolDefinition<typeof editSchema, EditToolDetails>({
+  return {
     name: "edit",
     label: "edit",
     description:
       "Exact single-file replacements. oldText unique/non-overlapping against original. Merge nearby changes; omit large unchanged spans.",
+    promptSnippet: "Exact file edits; multiple disjoint edits per call",
+    promptGuidelines: [
+      "oldText must match exactly",
+      "Multiple disjoint locations: one call, multiple edits[]",
+      "Match original file; no overlap/nesting; merge nearby",
+      "oldText minimal but unique; no padding",
+    ],
     parameters: editSchema,
     outputSchema: EditToolOutputSchema,
     prepareArguments: prepareEditArguments,
-    async execute(_toolCallId, input, signal, _onUpdate, _ctx) {
-      if (!Array.isArray(input.edits) || input.edits.length === 0) {
-        throw new ToolInputError(
-          "Edit tool input is invalid. edits must contain at least one replacement.",
-        );
-      }
-      const { path, edits: originalEdits } = input;
+    async execute(toolCallId, input: EditToolInput, signal?: AbortSignal, onUpdate?, ctx?) {
+      void toolCallId;
+      void onUpdate;
+      void ctx;
+      const assertCurrent = captureAgentToolSourceExecutionGuard();
+      const { path, edits: originalEdits } = validateEditInput(input);
       const absolutePath = resolvePath(path, cwd);
-      const queueKey = resolveFileMutationQueueKey(absolutePath, ops.resolveQueueKey, signal);
 
-      return withFileMutationQueueKeyResolution(
-        queueKey,
+      return withFileMutationQueue(
+        absolutePath,
         async () => {
-          assertFileToolNotAborted(signal);
+          if (signal?.aborted) {
+            throw new Error("Operation aborted");
+          }
+          assertCurrent();
 
-          let editCount = 0;
-          let expectedContent: string | undefined;
+          let realEdits: Edit[] = [];
 
           try {
-            await ops.access(absolutePath, signal);
+            await ops.access(absolutePath);
           } catch (error: unknown) {
             const errorMessage =
               error instanceof Error && "code" in error
@@ -165,53 +250,103 @@ export function createEditTool(
             });
           }
 
-          const buffer = await ops.readFile(absolutePath, signal);
-          const rawContent = decodeUtf8Input(buffer, `File ${absolutePath}`);
+          const buffer = await ops.readFile(absolutePath);
+          const rawContent = decodeUtf8File(buffer, absolutePath);
           try {
-            assertFileToolNotAborted(signal);
-
-            const plan = await planFileEdit(
-              { path, content: rawContent, edits: originalEdits },
-              signal,
-            );
-            assertFileToolNotAborted(signal);
-            if (!plan.changed) {
-              return textResult(plan.message, { changed: false } satisfies EditToolDetails);
+            if (signal?.aborted) {
+              throw new Error("Operation aborted");
             }
-            editCount = plan.editCount;
-            expectedContent = plan.content;
-            await ops.writeFile(absolutePath, plan.content, signal);
-            assertFileToolNotAborted(signal);
-            if (!(await verifyPersistedUtf8File(absolutePath, plan.content, ops, signal))) {
-              throw new Error(
-                `Edit verification failed for ${path}: the persisted regular file does not match the requested content. Inspect the target and retry.`,
+            assertCurrent();
+
+            const { bom, text: content } = stripBom(rawContent);
+            const normalizedContent = normalizeToLF(content);
+            const editSets = splitNoOpEdits(normalizedContent, originalEdits, path);
+            const noOpEdits = editSets.noOpEdits;
+            realEdits = editSets.realEdits;
+            validateNoOpEditTargets(normalizedContent, noOpEdits, realEdits, path);
+            if (realEdits.length === 0) {
+              return textResult(
+                `No changes made to ${path}. The replacement text is identical to the original.`,
+                { changed: false } satisfies EditToolDetails,
               );
             }
-
-            return textResult<EditToolDetails>(
-              `Successfully replaced ${editCount} block(s) in ${path}.`,
-              { changed: true, ...plan.receipt },
+            const { baseContent, newContent, finalContent } = applyEditsPreservingLineEndings(
+              content,
+              realEdits,
+              path,
             );
+            await ops.writeFile(absolutePath, bom + finalContent);
+            if (signal?.aborted) {
+              throw new Error("Operation aborted");
+            }
+            assertCurrent();
+
+            assertCurrent();
+            const diffResult = generateDiffString(baseContent, newContent);
+            const patch = generateUnifiedPatch(path, baseContent, newContent);
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `Successfully replaced ${realEdits.length} block(s) in ${path}.`,
+                },
+              ],
+              details: {
+                changed: true,
+                diff: diffResult.diff,
+                patch,
+                ...(diffResult.firstChangedLine === undefined
+                  ? {}
+                  : { firstChangedLine: diffResult.firstChangedLine }),
+              },
+            };
           } catch (error: unknown) {
+            assertCurrent();
             const normalizedError = error instanceof Error ? error : new Error(String(error));
-            const recoveryContent = expectedContent;
+            const currentContent = await ops
+              .readFile(absolutePath)
+              .then((current) => current.toString("utf-8"))
+              .catch(() => rawContent);
             if (
-              recoveryContent !== undefined &&
-              (await verifyPersistedUtf8File(absolutePath, recoveryContent, ops, signal))
+              didEditLikelyApply({
+                originalContent: rawContent,
+                currentContent,
+                edits: realEdits,
+              })
             ) {
-              return textResult<EditToolDetails>(
-                `Successfully replaced ${editCount} block(s) in ${path}.`,
-                { changed: true, diff: "" },
-              );
+              return {
+                content: [
+                  {
+                    type: "text",
+                    text: `Successfully replaced ${realEdits.length} block(s) in ${path}.`,
+                  },
+                ],
+                details: { changed: true, diff: "", patch: "" },
+              };
             }
             if (normalizedError.message.includes(EDIT_MISMATCH_MESSAGE)) {
-              throw appendMismatchHint(normalizedError, rawContent);
+              throw appendMismatchHint(normalizedError, currentContent);
+            }
+            // No-op: the edit matched but produced identical content. Not
+            // terminal — the model may still be mid-task and needs a continuation.
+            if (normalizedError instanceof EditNoChangeError) {
+              return textResult(
+                `No changes made to ${path}. The replacement produced identical content.`,
+                { changed: false } satisfies EditToolDetails,
+              );
             }
             throw normalizedError;
           }
         },
-        signal,
+        { toolName: "edit", resolveQueueKey: ops.resolveQueueKey, signal },
       );
     },
-  });
+  };
+}
+
+export function createEditTool(
+  cwd: string,
+  options?: EditToolOptions,
+): AgentTool<typeof editSchema> {
+  return wrapToolDefinition(createEditToolDefinition(cwd, options));
 }

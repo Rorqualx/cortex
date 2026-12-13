@@ -1,81 +1,46 @@
 // Z.AI public policy surface shared by cold selection and the provider runtime.
+// Single source for the reasoning_effort gate + ladder so the profile core
+// offers during cold selection cannot drift from what the runtime forwards.
 import type {
   ProviderDefaultThinkingPolicyContext,
   ProviderThinkingProfile,
-  ProviderWrapStreamFnContext,
 } from "openclaw/plugin-sdk/plugin-entry";
+import { normalizeLowercaseStringOrEmpty } from "openclaw/plugin-sdk/string-coerce-runtime";
 
-type ZaiReasoningEffort = "low" | "high" | "max";
-type ZaiThinkingLevel = NonNullable<ProviderWrapStreamFnContext["thinkingLevel"]>;
+// Ordered reasoning_effort ladder the modern GLM API accepts (verified live via
+// the 400 enum: none|minimal|low|medium|high|xhigh|max). "none"/"off" are sent as
+// thinking.disabled, so the selectable ladder starts at minimal.
+export const ZAI_REASONING_EFFORT_LEVELS = [
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
 
-const ZAI_REASONING_EFFORT_MAPS: Record<
-  "5.2" | "5.3",
-  Partial<Record<ZaiThinkingLevel, ZaiReasoningEffort>>
-> = {
-  "5.2": { low: "high", medium: "high", high: "high", adaptive: "high", xhigh: "max", max: "max" },
-  "5.3": {
-    off: "low",
-    minimal: "low",
-    low: "low",
-    medium: "high",
-    high: "high",
-    xhigh: "max",
-    adaptive: "max",
-    max: "max",
-  },
-};
-
-function resolveGlmReasoningEffortVersion(modelId: string): "5.2" | "5.3" | undefined {
-  const normalized = modelId.trim().toLowerCase();
-  if (normalized.startsWith("glm-5.3")) {
-    return "5.3";
-  }
-  return normalized.startsWith("glm-5.2") ? "5.2" : undefined;
-}
-
-export function resolveZaiReasoningEffort(
-  modelId: string,
-  thinkingLevel: ProviderWrapStreamFnContext["thinkingLevel"],
-): ZaiReasoningEffort | undefined {
-  const version = resolveGlmReasoningEffortVersion(modelId);
-  return version && thinkingLevel ? ZAI_REASONING_EFFORT_MAPS[version][thinkingLevel] : undefined;
+// reasoning_effort is a GLM-family param accepted across every SKU shape tested
+// live — base, turbo, and vision — of the glm-4.6/4.7/5 generation. Gated to that
+// generation; "flash"/"flashx" were unreachable to confirm and glm-4.5* predates
+// it, so both stay on the binary toggle rather than risk a 400.
+export function supportsZaiReasoningEffort(modelId?: string | null): boolean {
+  const lower = normalizeLowercaseStringOrEmpty(modelId);
+  const modernFamily =
+    lower.startsWith("glm-5") || lower.startsWith("glm-4.7") || lower.startsWith("glm-4.6");
+  return modernFamily && !lower.includes("flash");
 }
 
 export function resolveThinkingProfile(
   ctx: ProviderDefaultThinkingPolicyContext,
-): ProviderThinkingProfile & { defaultLevel: ZaiThinkingLevel } {
-  const version = resolveGlmReasoningEffortVersion(ctx.modelId);
-  if (version === "5.3") {
-    // Pass requested intent to the host; it owns catalog refusal and level clamping.
-    // Other GLM 5.3 variants and direct callers retain the provider's default.
-    const requestedDefaultLevel =
-      ctx.modelId.trim().toLowerCase() === "glm-5.3"
-        ? ctx.modelProfileDefaultThinkingLevel
-        : undefined;
+): ProviderThinkingProfile {
+  if (supportsZaiReasoningEffort(ctx.modelId)) {
     return {
-      levels: [
-        { id: "low", label: "low" },
-        { id: "high", label: "high" },
-        { id: "max", label: "max" },
-      ],
-      defaultLevel: "max",
-      ...(requestedDefaultLevel !== undefined ? { requestedDefaultLevel } : {}),
-    };
-  }
-  if (version === "5.2") {
-    const requestedDefaultLevel =
-      ctx.modelId.trim().toLowerCase() === "glm-5.2"
-        ? ctx.modelProfileDefaultThinkingLevel
-        : undefined;
-    return {
+      // "off" covers reasoning_effort:none via thinking.disabled.
       levels: [
         { id: "off", label: "off" },
-        { id: "low", label: "low" },
-        { id: "high", label: "high" },
-        { id: "max", label: "max" },
+        ...ZAI_REASONING_EFFORT_LEVELS.map((id) => ({ id, label: id })),
       ],
       defaultLevel: "off",
-      ...(requestedDefaultLevel !== undefined ? { requestedDefaultLevel } : {}),
     };
   }
   return {

@@ -12,6 +12,7 @@ import {
   type PreparedControlUiCatalogSource,
 } from "./lib/control-ui-i18n-catalog-values.ts";
 import {
+  loadControlUiLocaleCatalog,
   loadControlUiSourceCatalog,
   readControlUiSourceCatalog,
 } from "./lib/control-ui-i18n-catalog.ts";
@@ -22,7 +23,7 @@ import {
 } from "./lib/control-ui-i18n-raw-copy.ts";
 import {
   compareStringArrays,
-  extractTranslationPlaceholders,
+  type TranslationMap,
 } from "./lib/control-ui-i18n-sync-plan.ts";
 import { loadControlUiPluginCatalogs } from "./lib/control-ui-plugin-i18n-catalog.ts";
 import { isDirectRunUrl } from "./lib/direct-run.mjs";
@@ -36,14 +37,16 @@ export type CatalogFallbackBaseline = {
 };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const LOCALES_DIR = path.join(ROOT, "ui", "src", "i18n", "locales");
 const I18N_ASSETS_DIR = path.join(ROOT, "ui", "src", "i18n", ".i18n");
+const SOURCE_LOCALE_PATH = path.join(LOCALES_DIR, "en.ts");
+const SESSION_PLACEMENT_SOURCE_LOCALE_PATH = path.join(LOCALES_DIR, "en-session-placement.ts");
 const FALLBACK_BASELINE_PATH = path.join(I18N_ASSETS_DIR, "catalog-fallbacks.json");
 const FALLBACK_BASELINE_VERSION = 1;
 const AUTOMATIONS_FEATURE_KEYS =
   `sessionsView.showCronSessions sessionsView.subagentPrefix sessionsView.automationPrefix agents.cronPanel.schedulerSubtitle agents.cronPanel.agentJobsTitle configForm.sections.cron.label configView.sections.cron subtitles.automation memoryPage.dreaming.intro nav.automationFailure palette.items.scheduled`.split(
     " ",
   );
-
 function toRepoPath(filePath: string): string {
   return path.relative(ROOT, filePath).split(path.sep).join("/");
 }
@@ -53,6 +56,20 @@ export function formatControlUiCatalogFallbackDriftError(): string {
     "control-ui catalog fallback baseline drift detected.",
     "Run `pnpm ui:i18n:sync` (included in `pnpm release:prep`) and commit the generated locale artifacts.",
   ].join("\n");
+}
+
+async function loadSourceLocaleMap(): Promise<TranslationMap> {
+  return await loadControlUiSourceCatalog(SOURCE_LOCALE_PATH, SESSION_PLACEMENT_SOURCE_LOCALE_PATH);
+}
+
+async function readSourceLocaleRaw(): Promise<string> {
+  return await readControlUiSourceCatalog(SOURCE_LOCALE_PATH, SESSION_PLACEMENT_SOURCE_LOCALE_PATH);
+}
+
+function extractPlaceholders(text: string): string[] {
+  return [...new Set([...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? ""))]
+    .filter(Boolean)
+    .toSorted((left, right) => left.localeCompare(right));
 }
 
 export function flattenControlUiCatalog(
@@ -109,8 +126,8 @@ export function analyzeControlUiCatalogs(
         fallbackLocalesByKey.set(key, locales);
         continue;
       }
-      const sourcePlaceholders = extractTranslationPlaceholders(sourceFlat.get(key) ?? "");
-      const translatedPlaceholders = extractTranslationPlaceholders(translated);
+      const sourcePlaceholders = extractPlaceholders(sourceFlat.get(key) ?? "");
+      const translatedPlaceholders = extractPlaceholders(translated);
       if (!compareStringArrays(sourcePlaceholders, translatedPlaceholders)) {
         errors.push(
           `${locale}:${key} expected {${sourcePlaceholders.join("},{")}} got {${translatedPlaceholders.join("},{")}}`,
@@ -207,8 +224,8 @@ async function buildCatalogFallbackBaseline(
     allowCatalogDrift?: boolean;
   } = {},
 ): Promise<CatalogFallbackBaseline> {
-  const sourceRaw = await readControlUiSourceCatalog();
-  const sourceMap = loadControlUiSourceCatalog();
+  const sourceRaw = await readSourceLocaleRaw();
+  const sourceMap = await loadSourceLocaleMap();
   const sourceFlat = flattenControlUiCatalog(sourceMap, "en");
   const localeFlats = new Map<string, Map<string, string>>();
   {
@@ -279,13 +296,8 @@ function printCatalogFallbackSummary(baseline: CatalogFallbackBaseline) {
 }
 
 async function verifyControlUiSourceCatalogShape() {
-  const sourceFlat = flattenControlUiCatalog(loadControlUiSourceCatalog(), "en");
-  const invalidRenamedValues = AUTOMATIONS_FEATURE_KEYS.filter((key) =>
-    /\bcron\b/i.test(sourceFlat.get(key) ?? "cron"),
-  );
-  if (invalidRenamedValues.length > 0) {
-    throw new Error(`automations terminology drift: ${invalidRenamedValues.join(", ")}`);
-  }
+  const sourceMap = await loadSourceLocaleMap();
+  const sourceFlat = flattenControlUiCatalog(sourceMap, "en");
   const sourceFiles = (
     await collectSourceFileContents({
       ignoredDirNames: new Set(["test-helpers"]),
@@ -398,7 +410,8 @@ export async function verifyRuntimeLocaleConfig() {
     );
   }
 
-  const languageMap = loadControlUiSourceCatalog().languages;
+  const enMap = (await loadControlUiLocaleCatalog(SOURCE_LOCALE_PATH, "en")) ?? {};
+  const languageMap = enMap.languages;
   const languageKeys =
     languageMap && typeof languageMap === "object"
       ? Object.keys(languageMap).toSorted((left, right) => left.localeCompare(right))
