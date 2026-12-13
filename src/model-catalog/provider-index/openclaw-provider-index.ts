@@ -117,10 +117,20 @@ export const OPENCLAW_PROVIDER_INDEX = {
             input: ["text"],
             reasoning: true,
             contextWindow: 1000000,
+            // QW-1 (2026-12-13): the base Pro line retired 2026-09-14; the
+            // alias silently serves deepseek-flash (V4.1-Flash-1017) at Flash
+            // pricing — the same 2026-09 consolidation the v4-flash siblings
+            // already carry. Keep the reasoning_effort compat so pins the
+            // doctor repoints to Flash keep the capability (Flash's own entry
+            // declares it too).
             compat: {
               thinkingFormat: "deepseek",
               supportsReasoningEffort: true,
             },
+            status: "deprecated",
+            statusReason:
+              "Retired 2026-09-14: the alias silently serves deepseek-flash (V4.1-Flash-1017) at Flash pricing.",
+            replacedBy: "deepseek-flash",
           },
           {
             id: "deepseek-chat",

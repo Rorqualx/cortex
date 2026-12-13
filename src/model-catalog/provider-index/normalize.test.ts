@@ -230,6 +230,13 @@ describe("OpenClaw provider index", () => {
       thinkingFormat: "deepseek",
       supportsReasoningEffort: true,
     });
+    // QW-1 (2026-12-13): the Pro line retired 2026-09-14 — deprecated onto
+    // deepseek-flash like its v4-flash siblings, while keeping the
+    // reasoning_effort compat (Flash's own entry declares it too).
+    expect(deepSeekV4Pro).toMatchObject({
+      status: "deprecated",
+      replacedBy: "deepseek-flash",
+    });
     // QW-5 (2026-12-11): zai preview catalog — GLM-5.3 probe-candidate entry
     // mirrors the installed plugin manifest (newest generation first).
     expect(
