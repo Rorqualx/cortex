@@ -15,8 +15,13 @@
  * higher risk of breaking cross-references.
  *
  * Coverage validation ensures all tool references, trigger keywords, and
- * workflow steps from the original are preserved in the compressed output.
+ * workflow steps from the original are preserved in the compressed output —
+ * plus protocol constraint lines (QW-3, 2026-12-13): a compression that drops
+ * a "Never…/Always…" line or Constraints/Rules-section content fails closed
+ * and keeps the original body (see constraint-fidelity.ts).
  */
+
+import { findMissingConstraintLines } from "./constraint-fidelity.js";
 
 /** Result of compressing a skill markdown body. */
 export type CompressionResult = {
@@ -30,6 +35,9 @@ export type CompressionResult = {
   missingTools: string[];
   /** Trigger keywords found in the original but missing from compressed. */
   missingTriggers: string[];
+  /** Constraint lines found in the original but missing from compressed
+   * (QW-3 2026-12-13 — verbatim line, re-added anywhere counts as present). */
+  missingConstraints: string[];
 };
 
 /** Extract `toolName` references from backtick-quoted tool calls. */
@@ -73,7 +81,7 @@ function extractTriggers(text: string): Set<string> {
 
 /**
  * Validate that compression preserved all coverage markers.
- * Returns the missing tools and triggers if any.
+ * Returns the missing tools, triggers, and constraint lines if any.
  */
 function validateCoverage(
   original: string,
@@ -82,6 +90,7 @@ function validateCoverage(
   preserved: boolean;
   missingTools: string[];
   missingTriggers: string[];
+  missingConstraints: string[];
 } {
   const origTools = extractToolRefs(original);
   const compTools = extractToolRefs(compressed);
@@ -90,11 +99,17 @@ function validateCoverage(
 
   const missingTools = [...origTools].filter((t) => !compTools.has(t));
   const missingTriggers = [...origTriggers].filter((t) => !compTriggers.has(t));
+  // QW-3 (2026-12-13): constraint lines are protocol content — losing one is
+  // a silent semantic regression (RGSP principle-forgetting), so the check
+  // is verbatim-line: removed AND not re-added anywhere = missing.
+  const missingConstraints = findMissingConstraintLines(original, compressed);
 
   return {
-    preserved: missingTools.length === 0 && missingTriggers.length === 0,
+    preserved:
+      missingTools.length === 0 && missingTriggers.length === 0 && missingConstraints.length === 0,
     missingTools,
     missingTriggers,
+    missingConstraints,
   };
 }
 
@@ -177,6 +192,7 @@ export function compressSkillMarkdown(body: string): CompressionResult {
       coveragePreserved: false,
       missingTools: coverage.missingTools,
       missingTriggers: coverage.missingTriggers,
+      missingConstraints: coverage.missingConstraints,
     };
   }
 
@@ -186,6 +202,7 @@ export function compressSkillMarkdown(body: string): CompressionResult {
     coveragePreserved: true,
     missingTools: [],
     missingTriggers: [],
+    missingConstraints: [],
   };
 }
 

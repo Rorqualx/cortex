@@ -137,11 +137,19 @@ export function generateCrossoverCandidates(
       const mergedCaptureDirs = [
         ...new Set([...candidateCaptureDirs(a), ...candidateCaptureDirs(b)]),
       ];
-      // Carry the contrastive signal forward: union the parents' observed
-      // failure excerpts so the crossover draft keeps its Do/Don't delta.
+      // Constraint fidelity (QW-3, 2026-12-13): the merged candidate must
+      // preserve the union of both parents' contrastive Do/Don't excerpts —
+      // the constraint-shaped data a candidate carries before the distiller
+      // drafts constraint lines. When the union exceeds the per-candidate
+      // cap, the pair is INELIGIBLE: skip it rather than silently drop a
+      // parent's signal under the slice (the RGSP silent-degradation failure
+      // the constraint-fidelity gate exists to catch).
       const mergedFailureExcerpts = [
         ...new Set([...(a.failureExcerpts ?? []), ...(b.failureExcerpts ?? [])]),
-      ].slice(0, MAX_FAILURE_EXCERPTS_PER_CANDIDATE);
+      ];
+      if (mergedFailureExcerpts.length > MAX_FAILURE_EXCERPTS_PER_CANDIDATE) {
+        continue;
+      }
 
       const hash = crypto
         .createHash("sha256")

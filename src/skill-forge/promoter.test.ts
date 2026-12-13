@@ -2,6 +2,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CONSTRAINT_FIDELITY_SIDECAR } from "./constraint-fidelity.js";
 import {
   resolveSkillForgePromotedSkillDir,
   resolveSkillForgeRejectedSkillDir,
@@ -127,6 +128,86 @@ describe("promoteStagedSkill", () => {
       .then(() => true)
       .catch(() => false);
     expect(stagedStillExists).toBe(true);
+  });
+
+  it("rejects a re-staged candidate that drops a promoted constraint line (QW-3 2026-12-13)", async () => {
+    // First promotion establishes the constraint-carrying version.
+    const bodyWith = `${validSkill("cf-skill")}\n## Constraints\n\n- Never open PRs (push to main).\n`;
+    await writeStagedSkill(stateDir, "cf-skill", bodyWith);
+    const first = await promoteStagedSkill({ name: "cf-skill", env: env() });
+    expect(first.status).toBe("promoted");
+
+    // Regenerated candidate — gate scores could improve, but the constraint
+    // is gone and not re-added anywhere.
+    const bodyWithout = `${validSkill("cf-skill")}\n## Constraints\n\n- Always run scoped tests.\n`;
+    await writeStagedSkill(stateDir, "cf-skill", bodyWithout);
+    const second = await promoteStagedSkill({ name: "cf-skill", env: env() });
+    expect(second.status).toBe("rejected");
+    if (second.status !== "rejected") {
+      throw new Error("unreachable");
+    }
+    expect(second.verdict.reasons[0]).toContain(
+      "constraint fidelity: dropped 1 constraint line(s)",
+    );
+    expect(second.constraintFidelity?.status).toBe("blocked");
+    if (second.constraintFidelity?.status !== "blocked") {
+      throw new Error("unreachable");
+    }
+    expect(second.constraintFidelity.missing).toEqual(["Never open PRs (push to main)."]);
+    // Soft rejection: the staged dir survives for audit with its sidecar; the
+    // promoted version and its telemetry entry stay untouched.
+    const stagedSidecar = JSON.parse(
+      await fsp.readFile(
+        path.join(
+          resolveSkillForgeStagedSkillDir({ name: "cf-skill", env: env() }),
+          CONSTRAINT_FIDELITY_SIDECAR,
+        ),
+        "utf8",
+      ),
+    ) as { verdict: string };
+    expect(stagedSidecar.verdict).toBe("blocked");
+    const promotedMd = await fsp.readFile(
+      path.join(resolveSkillForgePromotedSkillDir({ name: "cf-skill", env: env() }), "SKILL.md"),
+      "utf8",
+    );
+    expect(promotedMd).toContain("Never open PRs (push to main).");
+    const entry = await readTelemetry({ name: "cf-skill", env: env() });
+    expect(entry?.status).toBe("promoted");
+  });
+
+  it("constraint fidelity passes when the promoted constraint survives anywhere (QW-3 2026-12-13)", async () => {
+    const bodyWith = `${validSkill("cf-keep")}\n## Constraints\n\n- Never open PRs (push to main).\n`;
+    await writeStagedSkill(stateDir, "cf-keep", bodyWith);
+    await promoteStagedSkill({ name: "cf-keep", env: env() });
+
+    // Re-staged candidate keeps the constraint — moved into prose, which
+    // counts as re-added anywhere. The judge passes (no false-positive
+    // block); the rejection that follows is the regular name-collision
+    // gate, not constraint fidelity.
+    const bodyNext = `${validSkill("cf-keep")}\nNever open PRs (push to main).\n`;
+    await writeStagedSkill(stateDir, "cf-keep", bodyNext);
+    const second = await promoteStagedSkill({ name: "cf-keep", env: env() });
+    expect(second.status).toBe("rejected");
+    if (second.status !== "rejected") {
+      throw new Error("unreachable");
+    }
+    expect(second.constraintFidelity?.status).toBe("pass");
+    expect(second.verdict.reasons.join(" ")).toContain("collides with existing promoted skill");
+  });
+
+  it("records the constraint-fidelity sidecar on a fresh promotion (QW-3 2026-12-13)", async () => {
+    await writeStagedSkill(stateDir, "cf-fresh", validSkill("cf-fresh"));
+    const result = await promoteStagedSkill({ name: "cf-fresh", env: env() });
+    expect(result.status).toBe("promoted");
+    if (result.status !== "promoted") {
+      throw new Error("unreachable");
+    }
+    // New skill — no prior promoted version, so the diff skips.
+    expect(result.constraintFidelity?.status).toBe("skipped");
+    const sidecar = JSON.parse(
+      await fsp.readFile(path.join(result.promotedDir, CONSTRAINT_FIDELITY_SIDECAR), "utf8"),
+    ) as { gate: string; verdict: string };
+    expect(sidecar).toMatchObject({ gate: "constraint-fidelity", verdict: "skipped" });
   });
 });
 

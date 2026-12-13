@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { generateCrossoverCandidates, mergeToolSequences } from "./crossover.js";
-import type { Candidate, RepetitionCandidate } from "./detector.js";
+import {
+  MAX_FAILURE_EXCERPTS_PER_CANDIDATE,
+  type Candidate,
+  type RepetitionCandidate,
+} from "./detector.js";
 
 function makeRepCandidate(
   id: string,
@@ -156,6 +160,25 @@ describe("generateCrossoverCandidates", () => {
       "user frustration: nope",
       "edit failed: quota",
     ]);
+  });
+
+  it("skips pairs whose excerpt union exceeds the cap (QW-3 2026-12-13)", () => {
+    // cap+1 distinct excerpts across the parents: the pair is ineligible
+    // rather than emitting a merged candidate with a silently truncated
+    // Do/Don't union (constraint fidelity — the union must be preserved).
+    const excerpts = Array.from(
+      { length: MAX_FAILURE_EXCERPTS_PER_CANDIDATE + 1 },
+      (_, i) => `excerpt-${i}`,
+    );
+    const a = {
+      ...makeRepCandidate("a", ["read", "write", "exec"], 0.9),
+      failureExcerpts: excerpts.slice(0, 3),
+    };
+    const b = {
+      ...makeRepCandidate("b", ["read", "edit", "exec"], 0.8),
+      failureExcerpts: excerpts.slice(3),
+    };
+    expect(generateCrossoverCandidates([a, b])).toEqual([]);
   });
 
   it("handles candidates with empty tool sequences gracefully", () => {

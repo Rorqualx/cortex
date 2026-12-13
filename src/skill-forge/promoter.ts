@@ -5,6 +5,11 @@ import {
   writeCapabilityScanSidecar,
   type CapabilityScanResult,
 } from "./capability-scan.js";
+import {
+  judgeConstraintFidelity,
+  writeConstraintFidelitySidecar,
+  type ConstraintFidelityOutcome,
+} from "./constraint-fidelity.js";
 import { evaluateGate, REPLAY_GATE_ROBUSTNESS_THRESHOLD, type GateVerdict } from "./gate.js";
 import { stampSkillLifecycleInFrontmatter } from "./lifecycle.js";
 import {
@@ -66,6 +71,12 @@ export type PromotionResult =
        * 2026-12-12). Recorded as a sidecar next to SKILL.md.
        */
       replayGate?: LlmReplayGateResult;
+      /**
+       * Constraint-fidelity diff verdict (QW-3 2026-12-13): pass/skipped on
+       * a completed promotion, recorded as a sidecar next to SKILL.md.
+       * Blocked candidates never reach here — they reject before the rename.
+       */
+      constraintFidelity?: ConstraintFidelityOutcome;
     }
   | {
       status: "rejected";
@@ -73,6 +84,10 @@ export type PromotionResult =
       verdict: GateVerdict;
       /** Replay verdict that failed the gate, when the rejection came from it. */
       replayGate?: LlmReplayGateResult;
+      /** Constraint-fidelity verdict that failed the gate, when the rejection
+       * came from it (QW-3 2026-12-13): the candidate deleted constraint
+       * lines the promoted version carried. */
+      constraintFidelity?: ConstraintFidelityOutcome;
     };
 
 /** Stamp the lifecycle marker into a skill directory's SKILL.md (best-effort). */
@@ -116,6 +131,39 @@ export async function promoteStagedSkill(params: {
     };
   }
   const stagedDir = resolveSkillForgeStagedSkillDir({ name: params.name, env });
+  const promotedDir = resolveSkillForgePromotedSkillDir({ name: params.name, env });
+  // Constraint-fidelity gate (QW-3, 2026-12-13): diff the staged candidate
+  // against the currently promoted version BEFORE the regular gate — a
+  // deleted constraint line (removed and not re-added anywhere) blocks
+  // promotion with the precise reason, ahead of the incidental
+  // name-collision failure a re-staged candidate would otherwise hit. New
+  // skills (no prior promoted version) skip; a missing staged SKILL.md
+  // fails open (the regular gate owns that failure). Soft rejection: the
+  // verdict carries the reason and a sidecar lands in the staged dir; the
+  // currently promoted skill and its telemetry entry stay untouched — a
+  // rejected candidate must not corrupt the live entry.
+  const constraintFidelity = await judgeConstraintFidelity({
+    stagedDir,
+    promotedDir,
+    ...(params.now !== undefined ? { now: params.now } : {}),
+  });
+  if (constraintFidelity.status === "blocked") {
+    await writeConstraintFidelitySidecar(stagedDir, constraintFidelity);
+    return {
+      status: "rejected",
+      name: params.name,
+      verdict: {
+        status: "fail",
+        reasons: [
+          `constraint fidelity: dropped ${constraintFidelity.missing.length} constraint line(s): ${constraintFidelity.missing.join("; ")}`.slice(
+            0,
+            400,
+          ),
+        ],
+      },
+      constraintFidelity,
+    };
+  }
   // Replay-gate wiring (2026-12-12): thread the judge verdict into the
   // robustness facet. The threshold applies ONLY when the judge actually
   // produced a verdict AND mode is "gate" — a skipped/failed judge stays
@@ -156,9 +204,8 @@ export async function promoteStagedSkill(params: {
         env,
       });
     }
-    return { status: "rejected", name: params.name, verdict };
+    return { status: "rejected", name: params.name, verdict, constraintFidelity };
   }
-  const promotedDir = resolveSkillForgePromotedSkillDir({ name: params.name, env });
   await fsp.mkdir(path.dirname(promotedDir), { recursive: true });
   await fsp.rename(stagedDir, promotedDir);
   // 2026-10-13 fitness gate: promoted skills land in "trial" — resolved in the
@@ -229,6 +276,10 @@ export async function promoteStagedSkill(params: {
       result: replayVerdict,
     });
   }
+  // Constraint-fidelity verdict sidecar (pass/skipped — blocked candidates
+  // rejected above, mirroring the judge-sidecar stack): best-effort, never
+  // retro-fails a completed promotion.
+  await writeConstraintFidelitySidecar(promotedDir, constraintFidelity);
   return {
     status: "promoted",
     name: params.name,
@@ -237,6 +288,7 @@ export async function promoteStagedSkill(params: {
     ...(securityJudge ? { securityJudge } : {}),
     ...(capabilityScan ? { capabilityScan } : {}),
     ...(replayVerdict ? { replayGate: replayVerdict } : {}),
+    constraintFidelity,
   };
 }
 

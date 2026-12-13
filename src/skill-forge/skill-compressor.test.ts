@@ -115,6 +115,32 @@ describe("compressSkillMarkdown", () => {
     expect(result.missingTriggers).toEqual([]);
   });
 
+  it("preserves constraint lines and Constraints sections (QW-3 2026-12-13)", () => {
+    const body = [
+      "## Overview",
+      "",
+      "Never open PRs (push to main).",
+      "Always run scoped tests before asking to verify.",
+      "Never open PRs (push to main).", // exact duplicate — one copy survives
+      "",
+      "## Constraints",
+      "",
+      "- trash over rm",
+      "- Only edit Merged_Staff.xlsx",
+      "",
+      "## Workflow",
+      "",
+      "1. Step one",
+    ].join("\n");
+    const result = compressSkillMarkdown(body);
+    expect(result.coveragePreserved).toBe(true);
+    expect(result.missingConstraints).toEqual([]);
+    expect(result.compressed).toContain("Never open PRs (push to main).");
+    expect(result.compressed).toContain("- trash over rm");
+    // Constraint-opener lines that appear once are never deduped away.
+    expect(result.compressed.match(/trash over rm/gu)?.length).toBe(1);
+  });
+
   it("removes duplicate prose across different sections", () => {
     const body = [
       "## Overview",
