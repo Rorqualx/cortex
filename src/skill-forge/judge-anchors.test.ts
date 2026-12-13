@@ -13,8 +13,8 @@ function resultsFor(
     anchorId: anchor.id,
     ran: true,
     verdict: anchor.expectedVerdict,
-    ...(anchor.expectedConsistency ? { consistency: anchor.expectedConsistency } : {}),
-    ...(overrides[anchor.id] ?? {}),
+    ...(anchor.expectedConsistency && { consistency: anchor.expectedConsistency }),
+    ...overrides[anchor.id],
   }));
 }
 

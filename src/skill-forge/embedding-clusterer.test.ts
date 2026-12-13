@@ -109,7 +109,9 @@ describe("clusterByCosineAndToolShape", () => {
     );
     expect(clusters).toHaveLength(2);
     const firstCluster = clusters[0];
-    if (!firstCluster) throw new Error("expected cluster");
+    if (!firstCluster) {
+      throw new Error("expected cluster");
+    }
     expect(firstCluster).toHaveLength(2);
     expect(firstCluster.map((c) => c.captureDir)).toEqual(["/a", "/b"]);
   });
@@ -183,7 +185,9 @@ describe("detectEmbeddingRepetitionCandidates", () => {
     expect(report.embeddedCaptures).toBe(3);
     expect(report.candidates).toHaveLength(1);
     const candidate = report.candidates[0];
-    if (!candidate) throw new Error("expected candidate");
+    if (!candidate) {
+      throw new Error("expected candidate");
+    }
     expect(candidate.occurrences).toBe(2);
     expect(candidate.captureDirs).toEqual([a, b]);
     expect(candidate.toolSequence).toEqual(["read_file", "edit_file"]);
@@ -202,7 +206,9 @@ describe("detectEmbeddingRepetitionCandidates", () => {
     expect(report.embeddedCaptures).toBe(0);
     expect(report.skippedCaptures).toHaveLength(1);
     const skipped = report.skippedCaptures[0];
-    if (!skipped) throw new Error("expected skipped capture");
+    if (!skipped) {
+      throw new Error("expected skipped capture");
+    }
     expect(skipped.reason).toMatch(/network down/u);
     expect(report.candidates).toHaveLength(0);
   });

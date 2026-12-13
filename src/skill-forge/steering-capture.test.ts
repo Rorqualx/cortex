@@ -8,7 +8,7 @@ import {
 const captureSessionToForge = vi.hoisted(() => vi.fn());
 
 vi.mock("./capture.js", () => ({
-  captureSessionToForge: captureSessionToForge,
+  captureSessionToForge,
 }));
 
 describe("queueSteeringPreemptCapture", () => {
@@ -34,7 +34,7 @@ describe("queueSteeringPreemptCapture", () => {
   };
 
   it("queues a steering-preempt capture tagged with the session id", () => {
-    let clock = 1_000_000;
+    const clock = 1_000_000;
     const queued = queueSteeringPreemptCapture({ ...baseParams, now: () => clock });
 
     expect(queued).toBe(true);
@@ -50,11 +50,13 @@ describe("queueSteeringPreemptCapture", () => {
     );
 
     // Detached promise resolves without throwing into the caller.
-    return new Promise<void>((resolve) => setImmediate(() => resolve()));
+    return new Promise<void>((resolve) => {
+      setImmediate(() => resolve());
+    });
   });
 
   it("throttles repeat preempts for the same session within the hour", () => {
-    let clock = 1_000_000;
+    const clock = 1_000_000;
     const first = queueSteeringPreemptCapture({ ...baseParams, now: () => clock });
     const second = queueSteeringPreemptCapture({
       ...baseParams,

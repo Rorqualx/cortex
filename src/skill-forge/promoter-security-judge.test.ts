@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveSkillForgePromotedSkillDir, resolveSkillForgeStagedSkillDir } from "./paths.js";
 import { promoteStagedSkill } from "./promoter.js";
-import { SECURITY_JUDGE_SIDECAR } from "./security-judge.js";
+import { judgeSkillSecurity, SECURITY_JUDGE_SIDECAR } from "./security-judge.js";
 
 // Advisory security-judge wiring (2026-10-14 QW3): the judge is stubbed here
 // so the promoter's advisory behavior (record + proceed, never block) is
@@ -16,8 +16,6 @@ vi.mock("./security-judge.js", async (importOriginal) => {
     judgeSkillSecurity: vi.fn(),
   };
 });
-
-import { judgeSkillSecurity } from "./security-judge.js";
 
 const judgeMock = vi.mocked(judgeSkillSecurity);
 

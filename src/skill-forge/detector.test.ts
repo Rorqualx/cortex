@@ -104,7 +104,9 @@ describe("detectErrorRecovery", () => {
     ]);
     expect(motifs).toHaveLength(1);
     const motif = motifs[0];
-    if (!motif) throw new Error("expected motif");
+    if (!motif) {
+      throw new Error("expected motif");
+    }
     expect(motif.failingTool).toBe("write_file");
     expect(motif.recoveringTool).toBe("mkdir");
     expect(motif.recoverySequence).toEqual(["mkdir"]);
@@ -127,7 +129,9 @@ describe("detectErrorRecovery", () => {
     ]);
     expect(motifs).toHaveLength(1);
     const motif = motifs[0];
-    if (!motif) throw new Error("expected motif");
+    if (!motif) {
+      throw new Error("expected motif");
+    }
     expect(motif.recoveringTool).toBe("retry_with_backoff");
   });
 });
@@ -149,7 +153,9 @@ describe("detectExplicitInstructions", () => {
     const long = "x".repeat(500);
     const matches = detectExplicitInstructions([userMessage(`save this as a skill ${long}`)]);
     const first = matches[0];
-    if (!first) throw new Error("expected match");
+    if (!first) {
+      throw new Error("expected match");
+    }
     expect(first.promptExcerpt).toHaveLength(200);
     expect(first.matchedPhrase).toBe("save this as a skill");
   });
@@ -236,7 +242,9 @@ describe("runDetector", () => {
     );
     expect(repetitions).toHaveLength(1);
     const repetition = repetitions[0];
-    if (!repetition) throw new Error("expected repetition");
+    if (!repetition) {
+      throw new Error("expected repetition");
+    }
     expect(repetition.occurrences).toBe(REPETITION_THRESHOLD);
     expect(repetition.toolSequence).toEqual(["read_file", "grep"]);
     expect(repetition.captureDirs).toEqual(dirs);
@@ -352,7 +360,9 @@ describe("runDetector", () => {
     const repetition = candidates.find(
       (c): c is Extract<Candidate, { lane: "tool-shape" }> => c.lane === "tool-shape",
     );
-    if (!repetition) throw new Error("expected tool-shape candidate");
+    if (!repetition) {
+      throw new Error("expected tool-shape candidate");
+    }
     expect(repetition.successScore).toBe(0.5);
     expect(repetition.failureExcerpts).toEqual(["read_file failed: disk quota exceeded"]);
   });
@@ -373,7 +383,9 @@ describe("runDetector", () => {
     const repetition = candidates.find(
       (c): c is Extract<Candidate, { lane: "tool-shape" }> => c.lane === "tool-shape",
     );
-    if (!repetition) throw new Error("expected tool-shape candidate");
+    if (!repetition) {
+      throw new Error("expected tool-shape candidate");
+    }
     expect(repetition.successScore).toBe(1);
     expect(repetition.failureExcerpts).toBeUndefined();
   });
@@ -423,7 +435,9 @@ describe("writeCandidatesToForge", () => {
     });
     expect(files).toHaveLength(1);
     const file = files[0];
-    if (!file) throw new Error("expected candidate file");
+    if (!file) {
+      throw new Error("expected candidate file");
+    }
     expect(file).toBe(path.join(stateDir, "skill-forge", "candidates", "explicit-abc123.json"));
     const onDisk = JSON.parse(await fsp.readFile(file, "utf8"));
     expect(onDisk).toEqual(candidate);

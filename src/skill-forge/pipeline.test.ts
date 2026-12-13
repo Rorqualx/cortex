@@ -65,14 +65,20 @@ describe("runForgePipeline", () => {
     expect(result.scannedCaptureDirs).toBe(3);
     expect(result.candidates).toHaveLength(1);
     const candidate = result.candidates[0];
-    if (!candidate) throw new Error("expected candidate");
+    if (!candidate) {
+      throw new Error("expected candidate");
+    }
     expect(candidate.lane).toBe("tool-shape");
     expect(result.drafted).toHaveLength(1);
     const draft = result.drafted[0];
-    if (!draft) throw new Error("expected draft");
+    if (!draft) {
+      throw new Error("expected draft");
+    }
     expect(result.promotions).toHaveLength(1);
     const promotion = result.promotions[0];
-    if (!promotion) throw new Error("expected promotion");
+    if (!promotion) {
+      throw new Error("expected promotion");
+    }
     expect(promotion.status).toBe("promoted");
 
     const candidatesDir = resolveSkillForgeCandidatesDir(env());
@@ -142,7 +148,9 @@ describe("runForgePipeline", () => {
     expect(first.promotions[0]?.status).toBe("promoted");
     expect(first.skipped).toEqual([]);
     const firstDraft = first.drafted[0];
-    if (!firstDraft) throw new Error("expected draft");
+    if (!firstDraft) {
+      throw new Error("expected draft");
+    }
     const promotedName = firstDraft.name;
 
     // Same captures, same detected candidate name: the second run must not

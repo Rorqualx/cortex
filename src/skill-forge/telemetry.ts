@@ -322,7 +322,9 @@ export async function recordSkillUsageOutcome(params: {
   const usageLog = [...existing.usageLog];
   for (let i = usageLog.length - 1; i >= 0; i -= 1) {
     const record = usageLog[i];
-    if (!record) continue;
+    if (!record) {
+      continue;
+    }
     const missing = Object.fromEntries(
       Object.entries(wanted).filter(
         ([field]) => record[field as keyof SkillUsageRecord] === undefined,

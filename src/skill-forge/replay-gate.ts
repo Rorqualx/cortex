@@ -233,7 +233,7 @@ export function parseLlmJudgeResponse(raw: string): ParsedJudgeResponse {
   return { ok: true, verdict: matched, rationale, ...(overfittingRisk ? { overfittingRisk } : {}) };
 }
 
-const STEP_RESULT_TOKENS: ReadonlyArray<StepScore["result"]> = ["PASS", "PARTIAL", "FAIL"];
+const STEP_RESULT_TOKENS: ReadonlySet<StepScore["result"]> = new Set(["PASS", "PARTIAL", "FAIL"]);
 
 /**
  * Parse a step-rubric judge response (QW4). The STEPS and CONSISTENCY lines
@@ -262,7 +262,7 @@ export function parseStepRubricJudgeResponse(raw: string): ParsedStepRubricRespo
   for (const match of stepsLine.matchAll(/(\d+)\s*=\s*(PASS|PARTIAL|FAIL)/giu)) {
     const step = Number.parseInt(match[1] ?? "", 10);
     const resultToken = (match[2] ?? "").toUpperCase() as StepScore["result"];
-    if (Number.isFinite(step) && STEP_RESULT_TOKENS.includes(resultToken)) {
+    if (Number.isFinite(step) && STEP_RESULT_TOKENS.has(resultToken)) {
       stepScores.push({ step, result: resultToken });
     }
   }

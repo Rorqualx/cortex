@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import {
   describeJudgeSpec as describeCanonical,
   JUDGE_PROMPT_REVISION as CANONICAL_REVISION,
-  LONGMEMEVAL_SCORER_SPEC_CORE,
   SKILL_FORGE_JUDGE_AUDIT_SPEC_CORE as CANONICAL_FORGE_CORE,
   type JudgeSpec as CanonicalJudgeSpec,
 } from "../../extensions/memory-l3/src/judge-estimand.js";

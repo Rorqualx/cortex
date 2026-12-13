@@ -127,7 +127,7 @@ export function compressSkillMarkdown(body: string): CompressionResult {
   const deduped: string[] = [];
   for (const line of trimmed) {
     const isHeader = /^#{1,6}\s/u.test(line);
-    const isFence = /^```/u.test(line);
+    const isFence = line.startsWith("```");
     const isFrontmatter = line === "---";
     const isNumbered = /^\s*\d+\.\s/u.test(line);
     const isListMarker = /^\s*[-*]\s/u.test(line);

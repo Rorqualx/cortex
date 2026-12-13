@@ -157,7 +157,7 @@ function mergeVectors(into: CapabilityVector, from: CapabilityVector): void {
     for (const marker of from[cls]) {
       merged.add(marker);
     }
-    into[cls] = [...merged].sort();
+    into[cls] = [...merged].toSorted();
   }
 }
 

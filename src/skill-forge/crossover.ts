@@ -31,13 +31,19 @@ export const CROSSOVER_MAX_OUTPUT = 5;
  * Reuses the same algorithm from embedding-clusterer.
  */
 function toolShapeOverlap(a: readonly string[], b: readonly string[]): number {
-  if (a.length === 0 && b.length === 0) return 1;
-  if (a.length === 0 || b.length === 0) return 0;
+  if (a.length === 0 && b.length === 0) {
+    return 1;
+  }
+  if (a.length === 0 || b.length === 0) {
+    return 0;
+  }
   const setA = new Set(a);
   const setB = new Set(b);
   let intersect = 0;
   for (const v of setA) {
-    if (setB.has(v)) intersect++;
+    if (setB.has(v)) {
+      intersect++;
+    }
   }
   const union = new Set([...setA, ...setB]).size;
   return union === 0 ? 0 : intersect / union;
@@ -110,16 +116,22 @@ export function generateCrossoverCandidates(
       const b = eligible[j]!;
 
       const overlap = toolShapeOverlap(a.toolSequence, b.toolSequence);
-      if (overlap < toolOverlapMin) continue;
+      if (overlap < toolOverlapMin) {
+        continue;
+      }
       // Skip identical tool sequences (overlap = 1.0 means same tools — no crossover value).
-      if (overlap >= 1.0) continue;
+      if (overlap >= 1) {
+        continue;
+      }
 
       const mergedTools = mergeToolSequences(
         a.candidateId <= b.candidateId ? a.toolSequence : b.toolSequence,
         a.candidateId <= b.candidateId ? b.toolSequence : a.toolSequence,
       );
-      const pairKey = [a.candidateId, b.candidateId].sort().join("+");
-      if (seen.has(pairKey)) continue;
+      const pairKey = [a.candidateId, b.candidateId].toSorted().join("+");
+      if (seen.has(pairKey)) {
+        continue;
+      }
       seen.add(pairKey);
 
       const mergedCaptureDirs = [

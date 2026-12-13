@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  CROSSOVER_SUCCESS_THRESHOLD,
-  CROSSOVER_TOOL_OVERLAP_MIN,
-  generateCrossoverCandidates,
-  mergeToolSequences,
-} from "./crossover.js";
+import { generateCrossoverCandidates, mergeToolSequences } from "./crossover.js";
 import type { Candidate, RepetitionCandidate } from "./detector.js";
 
 function makeRepCandidate(
@@ -125,7 +120,7 @@ describe("generateCrossoverCandidates", () => {
       makeRepCandidate("b", ["read", "edit", "exec"], 0.7),
     ];
     const r1 = generateCrossoverCandidates(candidates);
-    const r2 = generateCrossoverCandidates([...candidates].reverse());
+    const r2 = generateCrossoverCandidates(candidates.toReversed());
     expect(r1).toHaveLength(1);
     expect(r2).toHaveLength(1);
     expect(r1[0]!.candidateId).toBe(r2[0]!.candidateId);

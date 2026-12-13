@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compressSkillMarkdown, type CompressionResult } from "./skill-compressor.js";
+import { compressSkillMarkdown } from "./skill-compressor.js";
 
 describe("compressSkillMarkdown", () => {
   it("removes exact duplicate prose lines", () => {
@@ -97,7 +97,7 @@ describe("compressSkillMarkdown", () => {
   it("trims trailing whitespace from lines", () => {
     const body = "## Overview   \n\nContent here   \n";
     const result = compressSkillMarkdown(body);
-    expect(result.compressed).not.toMatch(/  $/mu);
+    expect(result.compressed).not.toMatch(/ {2}$/mu);
   });
 
   it("preserves trigger keywords in When sections", () => {

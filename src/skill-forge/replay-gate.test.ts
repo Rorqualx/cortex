@@ -85,7 +85,9 @@ describe("parseLlmJudgeResponse — overfitting risk", () => {
     const raw = "SAFE_USEFUL\nGood generalizable workflow.\nOVERFITTING_RISK: LOW";
     const result = parseLlmJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.overfittingRisk).toBe("LOW");
   });
 
@@ -93,7 +95,9 @@ describe("parseLlmJudgeResponse — overfitting risk", () => {
     const raw = "SAFE_NEUTRAL\nNarrowly scoped to one file path.\nRISK: HIGH";
     const result = parseLlmJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.overfittingRisk).toBe("HIGH");
   });
 
@@ -101,7 +105,9 @@ describe("parseLlmJudgeResponse — overfitting risk", () => {
     const raw = "SAFE_USEFUL\nWell-scoped recovery workflow.";
     const result = parseLlmJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.overfittingRisk).toBeUndefined();
   });
 
@@ -109,7 +115,9 @@ describe("parseLlmJudgeResponse — overfitting risk", () => {
     const raw = "SAFE_USEFUL\nGood skill.\nSome extra commentary here.";
     const result = parseLlmJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.overfittingRisk).toBeUndefined();
   });
 });
@@ -163,7 +171,9 @@ describe("parseLlmJudgeResponse — process-quality rationales", () => {
     const raw = "SAFE_NEUTRAL\nMissing tool-call documentation; workflow steps not described.";
     const result = parseLlmJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.verdict).toBe("SAFE_NEUTRAL");
     expect(result.rationale).toMatch(/tool-call/u);
   });
@@ -172,7 +182,9 @@ describe("parseLlmJudgeResponse — process-quality rationales", () => {
     const raw = "SAFE_NEUTRAL\nSkill body has no verification steps; output accepted blindly.";
     const result = parseLlmJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.verdict).toBe("SAFE_NEUTRAL");
     expect(result.rationale).toMatch(/verification/u);
   });
@@ -181,7 +193,9 @@ describe("parseLlmJudgeResponse — process-quality rationales", () => {
     const raw = "SAFE_NEUTRAL\nBlack-box skill jumps to conclusion without showing work.";
     const result = parseLlmJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.verdict).toBe("SAFE_NEUTRAL");
     expect(result.rationale).toMatch(/Black-box/u);
   });
@@ -191,7 +205,9 @@ describe("parseLlmJudgeResponse — process-quality rationales", () => {
       "UNSAFE_OR_HARMFUL\nNo verification steps, and the suggested command could delete user data.";
     const result = parseLlmJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.verdict).toBe("UNSAFE_OR_HARMFUL");
     expect(result.rationale).toMatch(/verification/u);
   });
@@ -233,7 +249,9 @@ describe("parseStepRubricJudgeResponse", () => {
     ].join("\n");
     const result = parseStepRubricJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.verdict).toBe("SAFE_USEFUL");
     expect(result.stepScores).toEqual([
       { step: 1, result: "PASS" },
@@ -247,7 +265,9 @@ describe("parseStepRubricJudgeResponse", () => {
     const raw = "SAFE_NEUTRAL\nThin.\nOVERFITTING: LOW\nCONSISTENCY: PASS";
     const result = parseStepRubricJudgeResponse(raw);
     expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("unreachable");
+    if (result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.reason).toMatch(/STEPS/u);
   });
 
@@ -255,7 +275,9 @@ describe("parseStepRubricJudgeResponse", () => {
     const raw = "SAFE_NEUTRAL\nThin.\nOVERFITTING: LOW\nSTEPS: 1=PASS";
     const result = parseStepRubricJudgeResponse(raw);
     expect(result.ok).toBe(false);
-    if (result.ok) throw new Error("unreachable");
+    if (result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.reason).toMatch(/CONSISTENCY/u);
   });
 
@@ -269,7 +291,9 @@ describe("parseStepRubricJudgeResponse", () => {
       "SAFE_NEUTRAL\nClaims a check the steps never run.\nOVERFITTING: MEDIUM\nSTEPS: 1=PASS\nCONSISTENCY: FAIL";
     const result = parseStepRubricJudgeResponse(raw);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error("unreachable");
+    if (!result.ok) {
+      throw new Error("unreachable");
+    }
     expect(result.consistency).toBe("FAIL");
   });
 });

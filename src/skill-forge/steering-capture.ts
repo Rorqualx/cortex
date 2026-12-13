@@ -105,7 +105,7 @@ export function queueSteeringPreemptCapture(params: SteeringPreemptCaptureParams
           );
         }
       },
-      (error) => {
+      (error: unknown) => {
         params.debug?.(
           `steering-capture: failed sessionId=${params.sessionId} err=${String(error)}`,
         );

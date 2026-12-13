@@ -216,7 +216,9 @@ describe("staticSecurityScan", () => {
     const result = await staticSecurityScan(tmp);
     expect(result.status).toBe("fail");
     const finding = result.findings[0];
-    if (!finding) throw new Error("expected finding");
+    if (!finding) {
+      throw new Error("expected finding");
+    }
     expect(finding.id).toBe("missing-skill");
   });
 
