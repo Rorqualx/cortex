@@ -173,3 +173,20 @@ type TurnTaintMetadata = {
   resultContentSource?: ToolResultContentSource;
   turnTainted?: true;
 }
+
+
+// --- base-era symbols restored (sandbox experiment) ---
+import type { ToolResultContentSource } from "./types.js";
+function readTurnTaintMetadata(message: AgentMessage): TurnTaintMetadata | undefined {
+  const metadata = Reflect.get(message, "__openclaw");
+  const record = asOptionalRecord(metadata);
+  if (!record) {
+    return undefined;
+  }
+  return {
+    ...(record.resultContentSource === "network"
+      ? { resultContentSource: record.resultContentSource }
+      : {}),
+    ...(record.turnTainted === true ? { turnTainted: true } : {}),
+  };
+}

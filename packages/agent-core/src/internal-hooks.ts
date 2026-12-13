@@ -259,3 +259,9 @@ export function acknowledgeInternalToolResult(value: object): void {
 export function getInternalBeforeToolBatch(agent: object): InternalBeforeToolBatchHook | undefined {
   return beforeToolBatchByAgent.get(agent);
 }
+
+
+// --- base-era symbols restored (sandbox experiment) ---
+
+export type InternalBeforeToolBatchHook = NonNullable<AgentLoopConfig["beforeToolBatch"]>;
+const beforeToolBatchByAgent = new WeakMap<object, InternalBeforeToolBatchHook>();

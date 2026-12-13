@@ -79,6 +79,7 @@ export * from "./schema/backup.js";
 export * from "./restart-unavailable.js";
 export type * from "./public-session-catalog.js";
 export * from "./validator-registry.js";
+export { validatePresenceQueryParams } from "./validator-registry.js";
 export type {
   SecretStoreEntry,
   SecretsStoreDeleteParams,
