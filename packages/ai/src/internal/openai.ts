@@ -43,8 +43,6 @@ export {
 // --- Missing export surface ported from upstream (sandbox experiment) ---
 export { resolveOpenAICompletionsResponseFormat } from "../providers/openai-response-format.js";
 export { measuredRequestPressure } from "../provider-options.js";
-export { PersistentResponsesTurn } from "../transports/openai-responses-continuation.js";
 export {
   readResponsesInputReplayState,
-  restoreCompactedResponsesDeadline,
 } from "../transports/openai-responses-input-replay.js";

@@ -196,3 +196,19 @@ export type CompactEmbeddedAgentSessionRuntimeParams = Omit<
   /** Deprecated file-backed artifact target. Prefer sessionTarget for new callers. */
   sessionFile?: string;
 };
+
+// --- Ported from upstream (sandbox experiment) ---
+export type QueuedCompactionHostOptions = CompactionRequestConstraints & {
+  /** Exact in-band turn, never forwarded as plugin authority. */
+  replyOperation?: ReplyOperation;
+  sourceAuthority: AgentHarnessCompactionSourceAuthority;
+  /** The connection that asked for this compaction; Stop authorizes other devices against it. */
+  requester?: SessionControllerSourceAdapter["requester"];
+  assertActive?: SessionSourceAssertion;
+  preparedSession?: PreparedCompactionSession;
+  withCompactionPersistenceAsync?: CompactionAppendPersistenceAsync;
+  onCommitted?: (accepted: AcceptedCompactionSuccessor) => void;
+  /** The transcript commit itself, on every path; a later Stop must not undo or relabel it. */
+  onTranscriptCommitted?: () => void;
+  onHostCompactionCommitted?: (commit: QueuedCompactionHostCommit) => Promise<void> | void;
+};

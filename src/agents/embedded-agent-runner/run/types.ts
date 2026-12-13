@@ -513,3 +513,8 @@ export type EmbeddedRunAttemptResult = {
     aborted?: boolean;
   }) => void;
 };
+
+// --- Ported from upstream (sandbox experiment) ---
+export type EmbeddedRunThinking =
+  | { kind: "resolved"; level: ThinkLevel }
+  | { kind: "native"; requestedLevel?: ThinkLevel };

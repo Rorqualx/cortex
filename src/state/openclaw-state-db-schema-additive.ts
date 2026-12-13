@@ -317,7 +317,7 @@ export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | 
   }
 }
 
-// --- hasAdditiveStateSchemaRepairWork ported from upstream (sandbox experiment) ---
+// --- hasAdditiveStateSchemaRepairWork ported from upstream (re-port; sandbox experiment) ---
 export function hasAdditiveStateSchemaRepairWork(db: DatabaseSync): boolean {
   if (
     ["worker_turn_tool_authorities", "worker_session_tool_operations"].some(

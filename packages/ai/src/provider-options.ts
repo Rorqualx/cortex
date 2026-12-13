@@ -1,3 +1,4 @@
+import type { ProviderContext, ProviderModel } from "./provider-types.js";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { OpenAIReasoningEffort } from "./providers/openai-reasoning-effort.js";
 import type { OpenAICompletionsToolChoice } from "./providers/openai-tool-projection.js";
@@ -148,6 +149,25 @@ export type OpenAICompletionsOptions = BaseOpenAIStreamOptions & {
   reasoning?: OpenAIReasoningEffort | "off";
   reasoningEffort?: OpenAIReasoningEffort | "off";
 };
+
+// --- Dependency block ported verbatim from upstream (sandbox experiment) ---
+type RequestModelIdentity = Pick<ProviderModel, "provider" | "id" | "api"> & { baseUrl?: string };
+const measuredRequestPressures = new WeakMap<
+  ProviderContext,
+  Pick<ProviderContext, "messages" | "tools" | "systemPrompt"> & {
+    model: RequestModelIdentity;
+    tokens: number;
+  }
+>();
+
+const providerToolResultKey = Symbol.for("openclaw.providerToolResultObserver");
+export type ProviderToolResultObserver = (result: {
+  toolName: string;
+  resultContentSource: "network";
+}) => void;
+type ProviderToolResultCarrier = object & { [providerToolResultKey]?: ProviderToolResultObserver };
+
+const PREPARED_REQUEST_SUFFIX = Symbol("preparedRequestSuffix");
 
 // --- Ported from upstream (sandbox experiment) ---
 export const measuredRequestPressure = {

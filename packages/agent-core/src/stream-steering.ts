@@ -76,7 +76,7 @@ export function createStreamSteering(
           failure ??= { error };
         });
     };
-    const unsubscribe = observer?.subscribe(forward);
+    const unsubscribe = observer?.subscribe?.(forward);
     cleanup = () => {
       unsubscribe?.();
       outerCleanup?.();

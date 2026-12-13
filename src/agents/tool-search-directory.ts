@@ -216,3 +216,9 @@ function formatToolSearchCatalogDirectory(
   const footer = omitted > 0 ? `${omitted}${omittedLabel}${guidance}` : guidance;
   return [heading, ...lines, "", notice, footer].join("\n");
 }
+
+// --- Ported from upstream (sandbox experiment) ---
+export const NO_RUN_GRANTED_TOOLS = `${RUN_GRANTED_TOOLS_HEADING}\nnone (earlier grants have ended; other deferred tools are unaffected)`;
+
+export const RUN_GRANTED_TOOLS_HEADING =
+  "Granted deferred tools, current until a later list replaces this one (use them like the deferred tools in the system prompt):";

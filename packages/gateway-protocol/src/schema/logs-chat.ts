@@ -682,3 +682,6 @@ export const ChatSteerResultSchema = Type.Union([
   closedObject({ status: Type.Enum(["accepted", "settled"]) }),
   ChatQueuedSteerResultSchema,
 ]);
+
+// --- Ported from upstream (sandbox experiment) ---
+export type ChatSteerResult = Static<typeof ChatSteerResultSchema>;

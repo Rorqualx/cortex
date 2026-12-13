@@ -475,3 +475,31 @@ export type GetReplyOptions = {
   /** Millisecond run timeout override; takes precedence over seconds (0 = no timeout). */
   timeoutOverrideMs?: number;
 };
+
+// --- Ported from upstream (sandbox experiment) ---
+export type QueuedFollowupReplyBatch = {
+  kind: "queued-followup";
+  runId: string;
+  originatingChannel: string | undefined;
+  payloads: ReplyPayload[];
+  completion:
+    | { kind: "progress" }
+    | { kind: "completed"; stopReason?: string; allowCanvasOnly?: true }
+    | {
+        kind: "failed";
+        error: string;
+        /** Host-authored failure copy with its next step; safe to keep in history. */
+        notice?: string;
+        stopReason?: string;
+        errorKind?: "timeout";
+      }
+    | { kind: "aborted"; stopReason?: string };
+};
+
+export type QueuedFollowupReplyDelivery = ((
+  batch: QueuedFollowupReplyBatch,
+) => Promise<void> | void) & {
+  ownsCompletion?: (originatingChannel: string | undefined) => boolean;
+  onYielded?: (runId: string) => void;
+  createSourceRetry?: () => QueuedFollowupReplyDelivery;
+};

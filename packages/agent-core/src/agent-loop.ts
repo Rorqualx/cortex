@@ -1377,7 +1377,7 @@ async function finalizeExecutedToolCall(
       ...(executed.executionStarted && !executed.callerCancelled
         ? resolveToolResultContentSource(prepared.tool, executed.result)
         : {}),
-    },
+    } as FinalizedToolCallOutcome,
     prepared.args,
     config,
     signal,
@@ -1534,3 +1534,24 @@ async function emitToolResultMessage(
 }
 
 /* oxlint-disable max-lines -- TODO: split this grandfathered oversized file. */
+
+import type { ToolRepeatVerdict } from "./tool-repeat-guard.js";
+import type { ToolPlanState } from "./agent-loop-tool-execution.js";
+
+// --- Ported from upstream (sandbox experiment) ---
+export type ToolBatchContext = {
+  currentContext: AgentContext;
+  assistantMessage: AssistantMessage;
+  config: AgentLoopConfig;
+  signal: AbortSignal | undefined;
+  emit: AgentEventSink;
+  resolved: Map<AgentToolCall, ResolvedToolCallOutcome>;
+  repeatNotes?: ToolRepeatVerdict[];
+  repeatBlocks?: Map<AgentToolCall, ToolRepeatVerdict>;
+  onParallelStarted?: () => void;
+  onTerminalLoop?: () => void;
+  hasUnobservedAsyncToolResults: boolean;
+  toolPlan: ToolPlanState;
+  waitForPrevious?: () => Promise<void>;
+  isLocalError?: AgentCoreStreamRuntimeDeps["isLocalError"];
+};

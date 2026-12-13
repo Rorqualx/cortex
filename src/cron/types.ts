@@ -490,3 +490,43 @@ export type CronJobPatch = Partial<
   failureAlert?: CronFailureAlertPatch | false | null;
   state?: CronJobStateInput;
 };
+
+// --- Ported from upstream (sandbox experiment) ---
+export type CronParentUnavailable = {
+  reason: "removed" | "archived" | "worktree-missing";
+  parentSessionKey: string;
+  worktreePath?: string;
+};
+
+export type CronScriptEvidence = {
+  definition: string;
+  reading?: { args: Record<string, unknown>; value: number };
+};
+
+export type CronEvent = {
+  /** Transient content-free facts from the selected failed agent attempt. */
+  agentTerminal?: AgentTerminalSnapshot;
+  jobId: string;
+  action: "added" | "updated" | "removed" | "started" | "finished" | "scheduled";
+  /** Snapshot of the job at the time of the event. Present for all actions where the job is accessible. */
+  job?: CronJob;
+  runAtMs?: number;
+  durationMs?: number;
+  status?: CronRunStatus;
+  completionStatus?: CronCompletionStatus;
+  error?: string;
+  summary?: string;
+  result?: AutomationResult;
+  diagnostics?: CronRunDiagnostics;
+  delivered?: boolean;
+  deliveryStatus?: CronDeliveryStatus;
+  deliveryError?: string;
+  deliverySuppressionReason?: NormalizeReplySkipReason;
+  failureNotificationDelivery?: CronFailureNotificationDelivery;
+  delivery?: CronDeliveryTrace;
+  sessionId?: string;
+  sessionKey?: string;
+  runId?: string;
+  nextRunAtMs?: number;
+  triggerFired?: boolean;
+} & CronRunTelemetry;

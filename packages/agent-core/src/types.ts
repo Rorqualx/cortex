@@ -10,6 +10,7 @@ import type {
   Tool,
   ToolResultMessage,
 } from "@openclaw/llm-core";
+import type { ToolInterruptions } from "./tool-interruption.js";
 import type { Static, TSchema } from "typebox";
 
 /**
@@ -150,7 +151,7 @@ export interface AfterToolOutcomeContext extends AfterToolCallContext {
   /** Whether the tool implementation started executing. */
   executionStarted: boolean;
   /** Typed pre-execution failure provenance when available. */
-  errorKind?: "argument-validation";
+  errorKind?: ToolPreExecutionErrorKind;
 }
 
 export interface ShouldStopAfterTurnContext {
@@ -191,6 +192,9 @@ export type ToolLoopRecoveryState = {
 };
 
 export interface AgentLoopConfig extends SimpleStreamOptions {
+  repetitionGuard?: "standard" | "aggressive";
+  onToolRepeat?: (verdict: import("./tool-repeat-guard.js").ToolRepeatVerdict) => void;
+  toolInterruptions?: ToolInterruptions;
   model: Model;
   /** Logical thinking level retained across model changes before provider mapping. */
   thinkingLevel?: ThinkingLevel;
@@ -325,6 +329,7 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
     message: AssistantMessage;
     toolResults: ToolResultMessage[];
     terminalToolCallIds: ReadonlySet<string>;
+    inputScope: object;
   }) => boolean;
 
   /** @internal Preserves loop safety evidence across Agent.continue() retries. */
@@ -535,6 +540,8 @@ export interface AgentTool<
    * If omitted, the default execution mode applies.
    */
   executionMode?: ToolExecutionMode;
+  interruptible?: true | ((args: unknown) => boolean);
+  repeatable?: ToolRepeatable;
   /**
    * Whether an in-flight call to this tool may be aborted to deliver a steering
    * message sooner (see {@link AgentLoopConfig.beginToolBatchPreempt}).
@@ -553,6 +560,7 @@ export interface AgentTool<
 export interface AgentContext {
   /** System prompt included with the request. */
   systemPrompt: string;
+  preparedSystemPrompt?: import("@openclaw/llm-core").PreparedSystemPrompt;
   /** Transcript visible to the model. */
   messages: AgentMessage[];
   /** Tools available for this run. */
@@ -603,6 +611,21 @@ export type AgentEvent =
       /** False when resolution, preparation, validation, policy, or queued steering prevented execution. */
       executionStarted?: boolean;
       /** Typed pre-execution failure provenance for safe downstream diagnostics. */
-      errorKind?: "argument-validation";
+      errorKind?: ToolPreExecutionErrorKind;
       hideFromChannelProgress?: boolean;
     };
+
+export type ToolRepeatableTarget = true | { readonly actions: readonly string[] };
+
+// --- Ported from upstream (sandbox experiment) ---
+export type ToolRepeatable =
+  | ToolRepeatableTarget
+  | {
+      readonly dispatch: {
+        readonly targets: Readonly<Record<string, ToolRepeatableTarget>>;
+        readonly aliases: Readonly<Record<string, string>>;
+      };
+    };
+
+// --- ToolPreExecutionErrorKind ported from upstream (sandbox experiment) ---
+export type ToolPreExecutionErrorKind = "argument-validation" | "unknown-tool";

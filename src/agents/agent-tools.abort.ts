@@ -145,3 +145,6 @@ export function wrapToolWithAbortSignal(
   }
   return wrappedTool;
 }
+
+// --- Ported from upstream (sandbox experiment) ---
+export type ToolTurnHandoffRow = { toolCallId?: string };

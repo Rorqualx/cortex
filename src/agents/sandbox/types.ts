@@ -151,3 +151,36 @@ export type SandboxWorkspaceInfo = {
   readOnlyResourceMounts?: Array<{ hostPath: string; containerPath: string }>;
   workspaceAccess?: SandboxWorkspaceAccess;
 };
+
+// --- Ported from upstream (sandbox experiment) ---
+export type LocalWorkspacePausePhase =
+  | "pause"
+  | "operation"
+  | "operation.gitState"
+  | "operation.pristine"
+  | "operation.snapshot"
+  | "operation.commit"
+  | "operation.callback"
+  | "operation.sourceAdmission"
+  | "operation.gitPolicy"
+  | "operation.snapshotSafety"
+  | "operation.snapshotIndex"
+  | "operation.snapshotStage"
+  | "operation.snapshotAdmission"
+  | "operation.snapshotVerification"
+  | "operation.snapshotCleanup"
+  | "recovery"
+  | "capture"
+  | "scan"
+  | "staging"
+  | "materialization"
+  | "preflight"
+  | "patch"
+  | "apply"
+  | "acceptance"
+  | "verification"
+  | "cleanup"
+  | "resume"
+  | "resumeInspect"
+  | "resumeAuthority"
+  | "unpause";

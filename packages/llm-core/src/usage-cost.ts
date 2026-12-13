@@ -112,3 +112,9 @@ export function calculateUsageCost(
   cost.total = cost.input + cost.output + cost.cacheRead + cost.cacheWrite;
   return cost;
 }
+
+// --- Ported from upstream (sandbox experiment) ---
+export type EmbeddingUsage = {
+  promptTokens: number;
+  totalTokens: number;
+};

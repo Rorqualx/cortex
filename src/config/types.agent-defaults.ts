@@ -48,3 +48,24 @@ export type AgentRunRetriesConfig = {
   max?: number;
 };
 export type AgentCompactionConfig = NonNullable<SchemaAgentDefaultsConfig["compaction"]>;
+
+// --- Ported from upstream (sandbox experiment) ---
+export type LegacyHeartbeatConfig = {
+  agentId?: string;
+  every?: string;
+  activeHours?: {
+    start?: string;
+    end?: string;
+    timezone?: string;
+  };
+  model?: string;
+  session?: string;
+  target?: string;
+  directPolicy?: "allow" | "block";
+  to?: string;
+  accountId?: string;
+  prompt?: string;
+  timeoutSeconds?: number;
+  lightContext?: boolean;
+  isolatedSession?: boolean;
+};

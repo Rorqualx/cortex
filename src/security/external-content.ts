@@ -449,3 +449,11 @@ export function wrapWebContent(
 ): string {
   return wrapExternalContent(content, { source, includeWarning: source === "web_fetch" });
 }
+
+// --- Ported from upstream (sandbox experiment) ---
+export type ExternalContentFrame = {
+  start: number;
+  bodyStart: number;
+  bodyEnd: number;
+  end: number;
+};

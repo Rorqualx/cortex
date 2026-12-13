@@ -16,8 +16,6 @@ export { projectCopilotRequestFacts } from "../providers/github-copilot-request-
 
 // --- Missing export surface ported from upstream (sandbox experiment) ---
 export { iterateSseFrames } from "../transports/transport-stream-shared.js";
-export { projectLegacyRuntimeContextMessage } from "../transcript-transform.js";
 export { boundToolCallArgumentsForReplay } from "../tool-arguments-replay.js";
-export { projectPreparedDiagnosticValue } from "../utils/credential-redaction.js";
 export { resolveCompactionThreshold } from "../utils/compaction-threshold.js";
 export { preparedRequestSuffix, providerToolResultObserver } from "../provider-options.js";

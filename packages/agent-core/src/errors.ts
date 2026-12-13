@@ -15,3 +15,17 @@ export class TranscriptNotContinuableError extends Error {
     this.role = role;
   }
 }
+
+// --- Ported from upstream (sandbox experiment) ---
+export const REPETITIVE_OUTPUT_ERROR_MESSAGE =
+  "Repetitive output stopped. Shorten or rephrase your request before retrying.";
+
+export const REPETITIVE_OUTPUT_STOPPED_TEXT = "[Repetitive output stopped]";
+
+// --- ToolArgumentValidationError ported from upstream (sandbox experiment) ---
+export class ToolArgumentValidationError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "ToolArgumentValidationError";
+  }
+}

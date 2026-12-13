@@ -161,3 +161,55 @@ export function buildDeveloperInstructions(
   ];
   return sections.filter((section) => typeof section === "string" && section.trim()).join("\n\n");
 }
+
+// --- Ported from upstream (sandbox experiment) ---
+export function prepareCodexThreadPrompt(
+  params: CodexThreadPromptContext,
+  identity: { provider: string; modelId: string },
+): PreparedCodexThreadPrompt {
+  const runtimePlan = params.runtimePlan;
+  const existing = runtimePlan?.modelProfile;
+  if (
+    runtimePlan &&
+    existing?.resolved.context.providerId === identity.provider &&
+    existing.resolved.context.canonicalModelId === identity.modelId &&
+    existing.resolved.context.runtime === "codex"
+  ) {
+    return Object.freeze({ modelProfile: existing, prompt: runtimePlan.prompt });
+  }
+  const plan = buildAgentRuntimePlan({
+    config: params.config,
+    workspaceDir: params.workspaceDir,
+    provider: identity.provider,
+    modelId: identity.modelId,
+    model: { id: identity.modelId },
+    harnessId: "codex",
+    harnessRuntime: "codex",
+  });
+  return Object.freeze({
+    modelProfile: plan.modelProfile,
+    prompt: params.runtimePlan?.prompt ?? plan.prompt,
+  });
+}
+
+export type CodexThreadPromptContext = Pick<
+  EmbeddedRunAttemptParams,
+  | "config"
+  | "agentId"
+  | "sessionKey"
+  | "modelId"
+  | "disableTools"
+  | "disableMessageTool"
+  | "delegationCapability"
+  | "pluginHarnessToolPolicyRestricted"
+  | "pluginHarnessToolPolicySafeDeniedTools"
+  | "requireWorkspaceOnly"
+  | "toolsAllow"
+  | "sourceReplyDeliveryMode"
+  | "promptMode"
+  | "extraSystemPrompt"
+  | "extraSystemPromptTurnContext"
+  | "gitCoauthorPrompt"
+  | "runtimePlan"
+> &
+  Partial<Pick<EmbeddedRunAttemptParams, "workspaceDir">>;

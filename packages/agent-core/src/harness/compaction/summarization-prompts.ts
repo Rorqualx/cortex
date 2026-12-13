@@ -21,3 +21,7 @@ export function createSummarizationContext(promptText: string) {
     ],
   };
 }
+
+// --- Ported from upstream (sandbox experiment) ---
+export const SUMMARY_LANGUAGE_INSTRUCTION =
+  "Write the summary in the language of the user's own messages, not the language of tool output, retrieved content, or other sources. Keep required headings, identifiers, code, and quoted text exactly as they are.";

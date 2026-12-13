@@ -197,3 +197,6 @@ export function getCoreCliParentDefaultHelpCommands(): string[] {
     .filter((descriptor) => descriptor.parentDefaultHelp)
     .map((descriptor) => descriptor.name);
 }
+
+// --- Ported from upstream (sandbox experiment) ---
+export const DASHBOARD_COMMAND_DESCRIPTION = "Open the Control UI for the local Gateway";

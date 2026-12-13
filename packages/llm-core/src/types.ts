@@ -591,6 +591,7 @@ export interface Tool<TParameters extends TSchema = TSchema> {
 
 export interface Context {
   systemPrompt?: string;
+  preparedSystemPrompt?: PreparedSystemPrompt;
   messages: Message[];
   tools?: Tool[];
 }
@@ -905,4 +906,17 @@ export function getRuntimeContextDataRanges(message: RuntimeContextDataCarrier) 
   return binding && binding.text === getRuntimeContextDataText(message)
     ? binding.ranges
     : undefined;
+}
+
+// --- Ported from upstream (sandbox experiment) ---
+export type ModelRequestHeaders = Record<string, string | null>;
+
+// --- ported from upstream (sandbox experiment) ---
+export const DEGENERATE_OUTPUT_ERROR_CODE = "degenerate_output";
+
+export interface PreparedSystemPrompt {
+  readonly text: string;
+  readonly stripped: string;
+  readonly instructions: string;
+  readonly relocation?: Readonly<{ remainingPrompt: string; relocatable: string }> | null;
 }
