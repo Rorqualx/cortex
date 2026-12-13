@@ -168,18 +168,22 @@ export const OPENCLAW_PROVIDER_INDEX = {
         models: [
           {
             // QW-5 (2026-12-07): M4 probe candidates (MSA2 sparse-attention
-            // generation) — conservative display shape; the served-model probe
-            // verifies availability after the /models reconcile.
+            // generation); QW-4 (2026-12-13): M4 is live — natively
+            // multimodal (text+image, 2.74T/66B MoE, 1M context). The
+            // served-model probe verifies availability after the /models
+            // reconcile.
             id: "MiniMax-M4",
             name: "MiniMax M4",
-            input: ["text"],
+            input: ["text", "image"],
             reasoning: true,
             contextWindow: 1000000,
           },
           {
+            // Serving-tier variant of the live M4 generation — inherits the
+            // native multimodal modality matrix.
             id: "MiniMax-M4-highspeed",
             name: "MiniMax M4 Highspeed",
-            input: ["text"],
+            input: ["text", "image"],
             reasoning: true,
             contextWindow: 1000000,
           },

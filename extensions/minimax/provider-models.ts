@@ -8,6 +8,9 @@ export const MINIMAX_TEXT_MODEL_ORDER = [
   // QW-5 (2026-12-07): M4 + serving-tier highspeed variant as discovery
   // probe candidates — newest generation first, availability verified by the
   // 1-token served-model probe (never advertised as served until probed).
+  // QW-4 (2026-12-13): the M4 generation is live (natively multimodal, 1M
+  // context); the ids stay in the probe feed so the gateway's next discovery
+  // pass stamps them active.
   "MiniMax-M4",
   "MiniMax-M4-highspeed",
   "MiniMax-M3",
@@ -20,15 +23,17 @@ export const MINIMAX_TEXT_MODEL_CATALOG = {
   "MiniMax-M4": {
     name: "MiniMax M4",
     reasoning: true,
-    // MSA2 sparse-attention generation; modality matrix unpublished —
-    // text-only until the probe/API confirms image support.
-    input: ["text"],
+    // QW-4 (2026-12-13): M4 is live — natively multimodal (2.74T/66B MoE,
+    // 1M context); image input confirmed on the shipped generation.
+    input: ["text", "image"],
     contextWindow: 1_000_000,
   },
   "MiniMax-M4-highspeed": {
     name: "MiniMax M4 Highspeed",
     reasoning: true,
-    input: ["text"],
+    // Serving-tier variant of the live M4 generation — inherits the
+    // native multimodal modality matrix.
+    input: ["text", "image"],
     contextWindow: 1_000_000,
   },
   [MINIMAX_M31_MODEL_ID]: {
