@@ -282,3 +282,5 @@ export type PresenceEntry = Static<typeof PresenceEntrySchema>;
 export type StateVersion = Static<typeof StateVersionSchema>;
 export type PresenceEvent = Static<typeof PresenceEventSchema>;
 export type UpdateAvailableEvent = Static<typeof UpdateAvailableEventSchema>;
+
+// --- Upstream-only schemas ported in (sandbox experiment superset merge) ---

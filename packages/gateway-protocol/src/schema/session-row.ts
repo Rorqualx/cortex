@@ -1,6 +1,7 @@
 // Gateway Protocol schema module defines protocol validation shapes.
 import type { Static } from "typebox";
 import { Type } from "typebox";
+import { GatewayThinkingLevelOptionSchema } from "./model-runtime-options.js";
 import { GatewayAgentRuntimeSchema } from "./model-runtime-options.js";
 import { PluginJsonValueSchema } from "./plugins.js";
 import { NonEmptyString } from "./primitives.js";
@@ -49,13 +50,6 @@ export { SessionGoalSchema } from "./sessions-goal.js";
 export type { SessionGoal, SessionGoalStatus } from "./sessions-goal.js";
 
 /** One selectable thinking level for the session's current model. */
-export const GatewayThinkingLevelOptionSchema = Type.Object(
-  {
-    id: Type.String(),
-    label: Type.String(),
-  },
-  { additionalProperties: false },
-);
 
 // The fork keeps this module as the historical export site; the schema itself is upstream's
 // single definition (cloud/device placement and workspace-environment fields included).

@@ -11,7 +11,26 @@ import { SessionPermissionModeSchema } from "./sessions-row.js";
 import { SkillsDetailResultSchema } from "./skill-detail.js";
 
 export { SkillsDetailResultSchema } from "./skill-detail.js";
+export * from "./skills-search.js";
 export { AgentKindSchema, AgentOwnershipSchema };
+
+export {
+  AgentsAvatarGenerateParamsSchema,
+  AgentsAvatarGenerateResultSchema,
+} from "./agents-avatar-generate.js";
+export type {
+  AgentsAvatarGenerateParams,
+  AgentsAvatarGenerateResult,
+} from "./agents-avatar-generate.js";
+export {
+  AgentsCreateParamsSchema,
+  AgentsCreateResultSchema,
+  type AgentsCreateParams,
+  type AgentsCreateResult,
+} from "./agents-create.js";
+export { SkillWorkshopDraftSchema } from "./skill-workshop-drafts.js";
+export type { SkillWorkshopDraft } from "./skill-workshop-drafts.js";
+
 export { AgentsListParamsSchema, type AgentsListParams } from "./agents-list-session-placement.js";
 
 export { SkillsSearchParamsSchema, SkillsSearchResultSchema } from "./skills-search.js";
@@ -123,32 +142,8 @@ export const AgentsListResultSchema = Type.Object(
 );
 
 /** Creates a configured agent with workspace, identity, and optional model. */
-export const AgentsCreateParamsSchema = Type.Object(
-  {
-    name: NonEmptyString,
-    expectedOwnerId: Type.Optional(NonEmptyString),
-    workspace: NonEmptyString,
-    model: Type.Optional(NonEmptyString),
-    emoji: Type.Optional(Type.String()),
-    avatar: Type.Optional(Type.String()),
-    description: Type.Optional(Type.String()),
-    role: Type.Optional(Type.String()),
-  },
-  { additionalProperties: false },
-);
 
 /** Result returned after creating an agent. */
-export const AgentsCreateResultSchema = Type.Object(
-  {
-    ok: Type.Literal(true),
-    agentId: NonEmptyString,
-    name: NonEmptyString,
-    workspace: NonEmptyString,
-    agentDir: Type.Optional(NonEmptyString),
-    model: Type.Optional(NonEmptyString),
-  },
-  { additionalProperties: false },
-);
 
 /** Updates mutable agent identity, workspace, model, and thinking fields. */
 export const AgentsUpdateParamsSchema = Type.Object(
@@ -237,48 +232,14 @@ export const AgentsDeleteResultSchema = Type.Object(
 );
 
 /** Reads model-provider credential health for one configured agent. */
-export const ModelsAuthStatusParamsSchema = closedObject({
-  refresh: Type.Optional(Type.Boolean()),
-  agentId: Type.Optional(Type.String()),
-});
 
 /** Rebuilds Gateway auth state after a credential or selection mutation. */
-export const ModelsAuthRefreshParamsSchema = closedObject({
-  operation: Type.Union([Type.Literal("login"), Type.Literal("logout"), Type.Literal("update")]),
-  agentId: Type.Optional(Type.String()),
-});
 
 /** Saves a model-provider API key without changing model selection. */
-export const ModelsAuthSetApiKeyParamsSchema = Type.Object(
-  {
-    provider: Type.String({ pattern: "\\S" }),
-    apiKey: Type.String({ pattern: "\\S" }),
-    agentId: Type.Optional(Type.String()),
-  },
-  // Existing wire clients may send extra fields; the handler ignores them.
-  { additionalProperties: true },
-);
-
-export const ModelsAuthSetApiKeyResultSchema = closedObject({
-  provider: NonEmptyString,
-  profileId: NonEmptyString,
-  warning: Type.Optional(Type.String()),
-});
 
 /** Removes saved model-provider credentials from one configured agent. */
-export const ModelsAuthLogoutParamsSchema = closedObject({
-  provider: NonEmptyString,
-  profileIds: Type.Optional(Type.Array(NonEmptyString, { minItems: 1 })),
-  credentialType: Type.Optional(Type.Literal("api_key")),
-  agentId: Type.Optional(Type.String()),
-});
 
 /** Sets or clears the preferred auth-profile order for one provider and agent. */
-export const ModelsAuthOrderSetParamsSchema = closedObject({
-  provider: NonEmptyString,
-  profileIds: Type.Optional(Type.Array(NonEmptyString, { minItems: 1, uniqueItems: true })),
-  agentId: Type.Optional(Type.String()),
-});
 
 /** Runs a bounded live credential probe for one model provider. */
 export const ModelsProbeParamsSchema = closedObject({
@@ -901,19 +862,13 @@ export const AgentsComposePromptResultSchema = Type.Object(
 // pull in the ProtocolSchemas registry.
 export type AgentKind = Static<typeof AgentKindSchema>;
 export type AgentSummary = Static<typeof AgentSummarySchema>;
-export type AgentsCreateParams = Static<typeof AgentsCreateParamsSchema>;
-export type AgentsCreateResult = Static<typeof AgentsCreateResultSchema>;
+
 export type AgentsUpdateParams = Static<typeof AgentsUpdateParamsSchema>;
 export type AgentsUpdateResult = Static<typeof AgentsUpdateResultSchema>;
 export type AgentsDeleteParams = Static<typeof AgentsDeleteParamsSchema>;
 export type AgentsDeleteResult = Static<typeof AgentsDeleteResultSchema>;
 export type AgentsListResult = Static<typeof AgentsListResultSchema>;
-export type ModelsAuthSetApiKeyParams = Static<typeof ModelsAuthSetApiKeyParamsSchema>;
-export type ModelsAuthSetApiKeyResult = Static<typeof ModelsAuthSetApiKeyResultSchema>;
-export type ModelsAuthStatusParams = Static<typeof ModelsAuthStatusParamsSchema>;
-export type ModelsAuthLogoutParams = Static<typeof ModelsAuthLogoutParamsSchema>;
-export type ModelsAuthOrderSetParams = Static<typeof ModelsAuthOrderSetParamsSchema>;
-export type ModelsAuthRefreshParams = Static<typeof ModelsAuthRefreshParamsSchema>;
+
 export type AuthProbeStatus = Static<typeof AuthProbeStatusSchema>;
 export type ModelsProbeParams = Static<typeof ModelsProbeParamsSchema>;
 export type ModelsProbeTargetResult = Static<typeof ModelsProbeTargetResultSchema>;
@@ -969,3 +924,17 @@ export type SkillsUploadChunkParams = Static<typeof SkillsUploadChunkParamsSchem
 export type SkillsUploadCommitParams = Static<typeof SkillsUploadCommitParamsSchema>;
 export type SkillsInstallParams = Static<typeof SkillsInstallParamsSchema>;
 export type SkillsUpdateParams = Static<typeof SkillsUpdateParamsSchema>;
+
+// --- Upstream-only schemas ported in (sandbox experiment superset merge) ---
+export const SkillsStatusNamesResultSchema = closedObject({
+  skills: Type.Array(closedObject({ name: Type.String() })),
+});
+export const SkillsFileGetParamsSchema = closedObject({
+  agentId: Type.Optional(NonEmptyString),
+  path: NonEmptyString,
+});
+export const SkillsFileGetResultSchema = closedObject({
+  path: NonEmptyString,
+  name: NonEmptyString,
+  content: Type.String(),
+});

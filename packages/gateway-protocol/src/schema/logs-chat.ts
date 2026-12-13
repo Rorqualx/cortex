@@ -603,3 +603,72 @@ export type ChatHistoryParams = Static<typeof ChatHistoryParamsSchema>;
 export type ChatHistoryDeltaResult = Static<typeof ChatHistoryDeltaResultSchema>;
 export type ChatHistoryResetResult = Static<typeof ChatHistoryResetResultSchema>;
 export type ChatHistoryCursorResult = Static<typeof ChatHistoryCursorResultSchema>;
+
+// --- Upstream-only schemas ported in (sandbox experiment superset merge) ---
+
+const ChatQueuedSteerResultSchema = closedObject({
+  status: Type.Literal("queued"),
+  reason: Type.Enum([
+    "no_active_run",
+    "target_ended",
+    "delivery_unavailable",
+    "unavailable",
+    "incompatible",
+    "busy",
+  ]),
+});
+
+import { stringLiteralUnion } from "./string-literal-union.js";
+
+export const AgentActivityDelegationSchema = closedObject({
+  runId: Type.String({ minLength: 1, maxLength: 256 }),
+  childSessionKey: Type.String({ minLength: 1, maxLength: 1024 }),
+  label: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+  groupId: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+  runtimeMs: Type.Optional(Type.Number({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+  status: stringLiteralUnion(["accepted", "done", "failed", "killed", "timeout"]),
+});
+export const ChatPredictParamsSchema = closedObject({
+  sessionKey: NonEmptyString,
+  runId: NonEmptyString,
+});
+export const ChatPredictResultSchema = closedObject({
+  text: Type.Union([Type.String({ maxLength: 500 }), Type.Null()]),
+});
+export const ChatPendingInputsOwnParamsSchema = closedObject({
+  sessionKey: NonEmptyString,
+  inputId: Type.Optional(NonEmptyString),
+  agentId: Type.Optional(NonEmptyString),
+  before: Type.Optional(Type.Integer({ minimum: 1 })),
+  inputIds: Type.Optional(
+    Type.Array(NonEmptyString, { minItems: 1, maxItems: 100, uniqueItems: true }),
+  ),
+});
+export const ChatPendingInputsDismissParamsSchema = closedObject({
+  sessionKey: NonEmptyString,
+  agentId: Type.Optional(NonEmptyString),
+  sessionId: NonEmptyString,
+  inputIds: Type.Array(NonEmptyString, { minItems: 1, maxItems: 100, uniqueItems: true }),
+});
+export const ChatPendingInputsDismissResultSchema = closedObject({
+  dismissedIds: Type.Array(NonEmptyString, { maxItems: 100 }),
+  runIds: Type.Array(Type.String({ minLength: 1, maxLength: CHAT_INPUT_RUN_ID_MAX_CHARS }), {
+    maxItems: 100,
+  }),
+  missingIds: Type.Array(NonEmptyString, { maxItems: 100 }),
+});
+export const ChatSteerNowParamsSchema = closedObject({
+  sessionKey: NonEmptyString,
+  agentId: Type.Optional(NonEmptyString),
+  sessionId: NonEmptyString,
+  runId: Type.String({ minLength: 1, maxLength: CHAT_INPUT_RUN_ID_MAX_CHARS }),
+  retryQueued: Type.Optional(Type.Literal(true)),
+});
+export const ChatSteerNowResultSchema = closedObject({
+  status: Type.Enum(["interrupted", "idle", "blocked", "settled", "unavailable"]),
+  tools: Type.Array(NonEmptyString),
+});
+export const ChatSteerResultSchema = Type.Union([
+  closedObject({ status: Type.Enum(["accepted", "settled"]) }),
+  ChatQueuedSteerResultSchema,
+]);
