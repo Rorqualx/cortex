@@ -1,13 +1,17 @@
+import type { Context, PreparedSystemPrompt } from "@openclaw/llm-core";
+import { normalizeStructuredPromptSection } from "./prompt-cache-stability.js";
 import { sanitizeSurrogates } from "./sanitize-unicode.js";
 
-export interface PreparedSystemPrompt {
-  readonly text: string;
-  readonly stripped: string;
-  readonly instructions: string;
-  readonly relocation?: Readonly<{ remainingPrompt: string; relocatable: string }> | null;
-}
+export const SYSTEM_PROMPT_CACHE_BOUNDARY = "\n<!-- OPENCLAW_CACHE_BOUNDARY -->\n";
 
-// --- ported from upstream (sandbox experiment) ---
+export const SYSTEM_PROMPT_RELOCATABLE_BOUNDARY = "\n<!-- OPENCLAW-RELOCATABLE-BOUNDARY -->\n";
+export const SYSTEM_PROMPT_RELOCATABLE_BOUNDARY_END = "\n<!-- /OPENCLAW-RELOCATABLE-BOUNDARY -->";
+
+const strippedSystemPrompts = new Map<string, string>();
+const MAX_STRIPPED_SYSTEM_PROMPTS = 32;
+const MAX_STRIPPED_SYSTEM_PROMPT_BYTES = 8 * 1024 * 1024;
+let strippedSystemPromptBytes = 0;
+
 export function prepareSystemPrompt(
   text: string,
   previous?: PreparedSystemPrompt,
@@ -43,23 +47,51 @@ export function prepareSystemPrompt(
   });
 }
 
-import { normalizeStructuredPromptSection } from "./prompt-cache-stability.js";
-
-export const SYSTEM_PROMPT_CACHE_BOUNDARY = "\n<!-- OPENCLAW_CACHE_BOUNDARY -->\n";
-
-/** Producer-delimited Runtime facts; instructions must remain outside this region. */
-export const SYSTEM_PROMPT_RELOCATABLE_BOUNDARY = "\n<!-- OPENCLAW-RELOCATABLE-BOUNDARY -->\n";
-export const SYSTEM_PROMPT_RELOCATABLE_BOUNDARY_END = "\n<!-- /OPENCLAW-RELOCATABLE-BOUNDARY -->";
-
-export function stripSystemPromptCacheBoundary(text: string): string {
-  return stripSystemPromptRelocatableBoundary(
-    text
-      .replaceAll(SYSTEM_PROMPT_CACHE_BOUNDARY, "\n")
-      .replaceAll(SYSTEM_PROMPT_CACHE_BOUNDARY.trim(), ""),
-  );
+export function createSystemPromptCacheBoundaryStripper() {
+  let prepared: PreparedSystemPrompt | undefined;
+  return <T extends Pick<Context, "systemPrompt" | "preparedSystemPrompt">>(context: T): T => {
+    if (!context.systemPrompt) {
+      return context;
+    }
+    const stripped = prepareSystemPrompt(
+      context.systemPrompt,
+      context.preparedSystemPrompt,
+    ).stripped;
+    prepared = prepareSystemPrompt(stripped, prepared);
+    return { ...context, systemPrompt: stripped, preparedSystemPrompt: prepared };
+  };
 }
 
-/** Reject ambiguous markers from workspace or hook text instead of moving instructions. */
+export function stripSystemPromptCacheBoundary(text: string): string {
+  let stripped = strippedSystemPrompts.get(text);
+  if (
+    stripped === undefined &&
+    /<!-- (?:OPENCLAW_CACHE_BOUNDARY|\/?OPENCLAW-RELOCATABLE-BOUNDARY) -->/.test(text)
+  ) {
+    stripped = stripSystemPromptRelocatableBoundary(
+      text
+        .replaceAll(SYSTEM_PROMPT_CACHE_BOUNDARY, "\n")
+        .replaceAll(SYSTEM_PROMPT_CACHE_BOUNDARY.trim(), ""),
+    );
+    const bytes = 2 * (text.length + stripped.length);
+    if (bytes <= MAX_STRIPPED_SYSTEM_PROMPT_BYTES) {
+      for (const [oldest, cached] of strippedSystemPrompts) {
+        if (
+          strippedSystemPrompts.size < MAX_STRIPPED_SYSTEM_PROMPTS &&
+          strippedSystemPromptBytes + bytes <= MAX_STRIPPED_SYSTEM_PROMPT_BYTES
+        ) {
+          break;
+        }
+        strippedSystemPrompts.delete(oldest);
+        strippedSystemPromptBytes -= 2 * (oldest.length + cached.length);
+      }
+      strippedSystemPrompts.set(text, stripped);
+      strippedSystemPromptBytes += bytes;
+    }
+  }
+  return stripped ?? text;
+}
+
 export function splitSystemPromptRelocatableBoundary(
   text: string,
 ): { remainingPrompt: string; relocatable: string } | undefined {
@@ -83,8 +115,6 @@ export function splitSystemPromptRelocatableBoundary(
   };
 }
 
-// Append the cache boundary when a prompt has none (e.g. a hook systemPrompt override),
-// so dynamic additions route into an uncached suffix instead of the cached prefix (#85203).
 export function ensureSystemPromptCacheBoundary(systemPrompt: string): string {
   if (systemPrompt.trim().length === 0) {
     return systemPrompt;
@@ -107,11 +137,23 @@ export function splitSystemPromptCacheBoundary(
   };
 }
 
-/** Keep explicit cache breakpoints while removing relocation metadata. */
+export function splitSystemPromptCacheBoundaryForWire(
+  text: string,
+): { stablePrefix: string; dynamicSuffix: string } | undefined {
+  const split = splitSystemPromptCacheBoundary(text);
+  if (!split) {
+    return undefined;
+  }
+  const wireText = text.replaceAll(SYSTEM_PROMPT_CACHE_BOUNDARY, "\n");
+  if (!split.stablePrefix) {
+    return { stablePrefix: "", dynamicSuffix: wireText };
+  }
+  return split.dynamicSuffix
+    ? { stablePrefix: split.stablePrefix, dynamicSuffix: wireText.slice(split.stablePrefix.length) }
+    : { stablePrefix: wireText, dynamicSuffix: "" };
+}
+
 export function stripSystemPromptRelocatableBoundary(text: string): string {
-  // The closing marker carries its own leading newline and is dropped whole:
-  // the prompt builder closes the region on its last line, so substituting a
-  // newline there would leave trailing whitespace the prompt never had.
   return text
     .replaceAll(SYSTEM_PROMPT_RELOCATABLE_BOUNDARY, "\n")
     .replaceAll(SYSTEM_PROMPT_RELOCATABLE_BOUNDARY_END, "")

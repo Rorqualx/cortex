@@ -99,6 +99,8 @@ export interface StreamOptions {
    * Default: "short".
    */
   cacheRetention?: CacheRetention;
+  /** Prewarm the provider prompt cache with a zero-token request when supported. */
+  cachePrewarm?: true;
   /**
    * Optional session identifier for providers that support session-based caching.
    * Providers can use this to enable prompt caching, request routing, or other
@@ -544,6 +546,7 @@ export interface AssistantMessage {
   errorType?: string;
   errorBody?: string;
   timestamp: number; // Unix timestamp in milliseconds
+  rejectedEarlierItem?: string;
 }
 
 export interface ToolResultMessage<TDetails = unknown> {
@@ -692,6 +695,7 @@ export interface OpenAICompletionsCompat {
   cacheControlSharedSystem?: boolean;
   seedField?: "seed" | "random_seed";
   emitsDsmlToolCalls?: boolean;
+  requiresTypedUnionBranches?: boolean;
 }
 
 /** Compatibility settings for OpenAI Responses APIs. */
