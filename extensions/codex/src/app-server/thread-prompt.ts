@@ -192,24 +192,99 @@ export function prepareCodexThreadPrompt(
   });
 }
 
-export type CodexThreadPromptContext = Pick<
-  EmbeddedRunAttemptParams,
-  | "config"
-  | "agentId"
-  | "sessionKey"
-  | "modelId"
-  | "disableTools"
-  | "disableMessageTool"
-  | "delegationCapability"
-  | "pluginHarnessToolPolicyRestricted"
-  | "pluginHarnessToolPolicySafeDeniedTools"
-  | "requireWorkspaceOnly"
-  | "toolsAllow"
-  | "sourceReplyDeliveryMode"
-  | "promptMode"
-  | "extraSystemPrompt"
-  | "extraSystemPromptTurnContext"
-  | "gitCoauthorPrompt"
-  | "runtimePlan"
-> &
-  Partial<Pick<EmbeddedRunAttemptParams, "workspaceDir">>;
+
+// --- upstream symbols restored (sandbox r193) ---
+
+export function hasAuthoredCodexBaseInstructions(
+  options: Pick<CodexThreadConfigurationOptions, "config" | "nativeConfig">,
+): boolean {
+  return ["model_instructions_file", "instructions"].some((key) =>
+    [options.config, options.nativeConfig?.config].some(
+      (config) => config !== undefined && typeof readCodexConfigValue(config, key) === "string",
+    ),
+  );
+}
+
+export function resolveCodexOpenClawBaseInstructions(
+  params: CodexThreadPromptContext,
+  options: Pick<
+    CodexThreadConfigurationOptions,
+    | "dynamicTools"
+    | "config"
+    | "nativeCodeModeEnabled"
+    | "nativeModelProvider"
+    | "preparedRuntimePrompt"
+    | "hostSystemAgentActive"
+    | "systemPromptReplaced"
+  >,
+): string | undefined {
+  return options.systemPromptReplaced ||
+    isCodexRingZeroThread(params, options.hostSystemAgentActive)
+    ? undefined
+    : buildCodexBaseInstructions(params, options);
+}
+
+export function placeCodexBaseInstructions(
+  params: CodexThreadPromptContext,
+  options: CodexThreadConfigurationOptions,
+  developerInstructions: string,
+  ringZero: { baseInstructions?: string },
+): { baseInstructions?: string; developerInstructions: string } {
+  if (isCodexRingZeroThread(params, options.hostSystemAgentActive)) {
+    return { ...ringZero, developerInstructions: renderCodexThreadPolicy(developerInstructions) };
+  }
+  const baseInstructions = resolveCodexOpenClawBaseInstructions(params, options);
+  if (hasAuthoredCodexBaseInstructions(options)) {
+    return {
+      developerInstructions: renderCodexThreadPolicy(baseInstructions, developerInstructions),
+    };
+  }
+  return {
+    baseInstructions: baseInstructions ?? "",
+    developerInstructions: renderCodexThreadPolicy(developerInstructions),
+  };
+}
+
+export function splitCodexExtraSystemPrompt(
+  params: Pick<CodexThreadPromptContext, "extraSystemPrompt" | "extraSystemPromptTurnContext">,
+) {
+  const prompt = params.extraSystemPrompt;
+  const context = params.extraSystemPromptTurnContext;
+  if (!prompt || !context?.text || !Number.isInteger(context.start) || context.start < 0) {
+    return { persistent: prompt, turn: undefined };
+  }
+  const end = context.start + context.text.length;
+  if (
+    prompt.slice(context.start, end) !== context.text ||
+    (context.start > 0 && prompt.slice(context.start - 2, context.start) !== "\n\n") ||
+    (end < prompt.length && prompt.slice(end, end + 2) !== "\n\n")
+  ) {
+    return { persistent: prompt, turn: undefined };
+  }
+  return {
+    persistent:
+      context.start === 0
+        ? prompt.slice(end === prompt.length ? end : end + 2)
+        : prompt.slice(0, context.start - 2) + prompt.slice(end),
+    turn: context.text,
+  };
+}
+
+export function buildCodexConversationTurnInstructions(
+  params: Pick<CodexThreadPromptContext, "extraSystemPrompt" | "extraSystemPromptTurnContext">,
+  availableDynamicTools: readonly CodexDynamicToolSpec[],
+): string {
+  const availableNames = availableDynamicTools.flatMap((spec) =>
+    spec.type === "namespace" ? spec.tools.map((tool) => `${spec.name}.${tool.name}`) : [spec.name],
+  );
+  return [
+    "## OpenClaw conversation instructions",
+    "Instructions in the following conversation_instructions block supersede earlier versions of this block delivered as developer instructions.",
+    "<conversation_instructions>",
+    splitCodexExtraSystemPrompt(params).turn ??
+      "No additional conversation instructions for this turn.",
+    "### Tool Bindings",
+    `Current OpenClaw tool bindings for this turn (accepted declarations alone do not grant execution): ${availableNames.length ? availableNames.toSorted().join(", ") : "none"}.`,
+    "</conversation_instructions>",
+  ].join("\n\n");
+}
