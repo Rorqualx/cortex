@@ -57,13 +57,16 @@ describe("scanTextForCapabilities", () => {
     expect(vector["fs-read"]).toContain("cat ");
   });
 
-  it("marker tables contain only literal substrings (no regex metacharacters)", () => {
-    // Guard the linear-time invariant: a marker containing regex
-    // metacharacters would suggest someone switched to regex matching.
-    const metaChars = /[\\^$.*+?()[\]{}|]/u;
+  it("marker tables contain no regex constructs (literal-substring matching only)", () => {
+    // Guard the linear-time invariant: a marker written with regex-only
+    // constructs would suggest someone switched to regex matching. Dots and
+    // parens are allowed — they appear in legitimate literal markers (paths
+    // like ~/.ssh, call shapes like exec() that `String.includes` matches as
+    // plain text).
+    const regexConstructs = /[\\^$*+?[\]{}|]/u;
     for (const cls of SKILL_CAPABILITY_CLASSES) {
       for (const marker of CAPABILITY_MARKERS[cls]) {
-        expect(metaChars.test(marker)).toBe(false);
+        expect(regexConstructs.test(marker)).toBe(false);
       }
     }
   });
