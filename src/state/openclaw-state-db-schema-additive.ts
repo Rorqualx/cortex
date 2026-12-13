@@ -316,3 +316,34 @@ export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | 
     ensureOperatorApprovalResolutionRefs(db);
   }
 }
+
+// --- hasAdditiveStateSchemaRepairWork ported from upstream (sandbox experiment) ---
+export function hasAdditiveStateSchemaRepairWork(db: DatabaseSync): boolean {
+  if (
+    ["worker_turn_tool_authorities", "worker_session_tool_operations"].some(
+      (table) => !tableExists(db, table),
+    )
+  ) {
+    return true;
+  }
+  const definitions = [
+    ...CLAW_STARTUP_ADDITIVE_STATE_COLUMN_DEFINITIONS,
+    ...Object.values(columns)
+      .flat()
+      .map(([tableName, definition]) => ({
+        tableName,
+        columnName: definition.trim().split(/\s+/, 1)[0] ?? "",
+      })),
+  ];
+  return (
+    definitions.some(
+      ({ tableName, columnName }) =>
+        tableExists(db, tableName) && !tableHasColumn(db, tableName, columnName),
+    ) ||
+    Boolean(
+      createSqliteTableContractReader(db)("diagnostic_events")?.indexes.some(
+        (index) => index.name === RETIRED_DIAGNOSTIC_EVENT_INDEX,
+      ),
+    )
+  );
+}

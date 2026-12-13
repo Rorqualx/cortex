@@ -148,3 +148,75 @@ export type OpenAICompletionsOptions = BaseOpenAIStreamOptions & {
   reasoning?: OpenAIReasoningEffort | "off";
   reasoningEffort?: OpenAIReasoningEffort | "off";
 };
+
+// --- Ported from upstream (sandbox experiment) ---
+export const measuredRequestPressure = {
+  set(model: RequestModelIdentity, context: ProviderContext, tokens: number | undefined): void {
+    if (tokens === undefined) {
+      measuredRequestPressures.delete(context);
+      return;
+    }
+    measuredRequestPressures.set(context, {
+      model: { provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl },
+      messages: context.messages,
+      tools: context.tools,
+      systemPrompt: context.systemPrompt,
+      tokens,
+    });
+  },
+  get(model: RequestModelIdentity, context: ProviderContext): number | undefined {
+    const pressure = measuredRequestPressures.get(context);
+    return pressure &&
+      pressure.model.provider === model.provider &&
+      pressure.model.id === model.id &&
+      pressure.model.api === model.api &&
+      pressure.model.baseUrl === model.baseUrl &&
+      pressure.messages === context.messages &&
+      pressure.tools === context.tools &&
+      pressure.systemPrompt === context.systemPrompt
+      ? pressure.tokens
+      : undefined;
+  },
+};
+
+export const preparedRequestSuffix = {
+  mark(context: object, toolCallIds: ReadonlySet<string>): void {
+    Reflect.set(context, PREPARED_REQUEST_SUFFIX, toolCallIds);
+  },
+  has(context: object): boolean {
+    return Reflect.has(context, PREPARED_REQUEST_SUFFIX);
+  },
+  hasToolCall(context: object, id: string): boolean {
+    // SAFETY: Only mark() writes this private carrier, with captured prefix wire IDs.
+    const ids = Reflect.get(context, PREPARED_REQUEST_SUFFIX) as ReadonlySet<string> | undefined;
+    return ids?.has(id) ?? false;
+  },
+  toolCallId(context: object, id: string, normalized: string): string {
+    // SAFETY: Only mark() writes this private carrier, with the captured prefix's wire IDs.
+    const ids = Reflect.get(context, PREPARED_REQUEST_SUFFIX) as ReadonlySet<string> | undefined;
+    return ids && !ids.has(id) && ids.has(normalized) ? normalized : id;
+  },
+};
+
+export const providerToolResultObserver = {
+  get(owner: ProviderToolResultCarrier | undefined): ProviderToolResultObserver | undefined {
+    return owner?.[providerToolResultKey];
+  },
+  set<T extends ProviderToolResultCarrier>(
+    owner: T,
+    observer: ProviderToolResultObserver | undefined,
+  ): T {
+    if (observer) {
+      owner[providerToolResultKey] = observer;
+    } else {
+      delete owner[providerToolResultKey];
+    }
+    return owner;
+  },
+  copy(source: ProviderToolResultCarrier | undefined, target: ProviderToolResultCarrier): void {
+    const observer = source?.[providerToolResultKey];
+    if (observer) {
+      target[providerToolResultKey] = observer;
+    }
+  },
+};

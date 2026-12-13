@@ -799,3 +799,14 @@ export function resolveCoreToolProfiles(toolId: string): ToolProfileId[] {
 export function isKnownCoreToolId(toolId: string): boolean {
   return CORE_TOOL_BY_ID.has(toolId);
 }
+
+// --- Re-exported from core-tool-facts (sandbox experiment: auto-merged importers need this surface) ---
+export {
+  TOOL_CALL_RAW_TOOL_NAME,
+  type CoreToolFactoryFamily,
+  resolveCoreToolFacts,
+  type OpenClawCodingToolConstructionPlan,
+  resolveCoreToolFactoryFamily,
+  listCoreToolFactoryDescriptors,
+  isCoreCodingSurfaceToolName,
+} from "./core-tool-facts.js";

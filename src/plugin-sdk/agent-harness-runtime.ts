@@ -714,3 +714,15 @@ export type {
 } from "../agents/harness/types.js";
 
 export const toolPolicy = Object.freeze({ createToolPolicyMatcher, expandToolGroups });
+
+// --- Missing export surface ported from upstream, filtered to non-colliding members (sandbox experiment) ---
+export { compactCatalogForSkillRead } from "../agents/system-prompt-skills.js";
+export { listToolPromptGuidance } from "../agents/tool-prompt-guidance.js";
+export { resolveSubagentCapabilities } from "../agents/subagents/spawn/subagent-capabilities.js";
+export { prepareAgentRunTerminalReply } from "../agents/agent-run-terminal-reply.js";
+export { createStreamingDirectiveAccumulator } from "../auto-reply/reply/streaming-directives.js";
+export { isTranscriptOnlyOpenClawAssistantMessage } from "../shared/transcript-only-openclaw-assistant.js";
+export type { StreamingDirectiveAccumulator } from "../auto-reply/reply/streaming-directives.js";
+export { AgentHarnessModelRequestPolicyError, AgentHarnessRuntimeUpdateRequiredError } from "../agents/harness/errors.js";
+export { formatSubagentProgressReference } from "../agents/agent-activity-presentation.js";
+export { resolveMessageToolSourceReplyFinal } from "../agents/embedded-agent-message-tool-source-reply.js";

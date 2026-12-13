@@ -1,3 +1,48 @@
+import { sanitizeSurrogates } from "./sanitize-unicode.js";
+
+export interface PreparedSystemPrompt {
+  readonly text: string;
+  readonly stripped: string;
+  readonly instructions: string;
+  readonly relocation?: Readonly<{ remainingPrompt: string; relocatable: string }> | null;
+}
+
+// --- ported from upstream (sandbox experiment) ---
+export function prepareSystemPrompt(
+  text: string,
+  previous?: PreparedSystemPrompt,
+): PreparedSystemPrompt {
+  if (previous?.text === text) {
+    return previous;
+  }
+  let stripped: string | undefined;
+  let instructions: string | undefined;
+  let relocation: PreparedSystemPrompt["relocation"];
+  return Object.freeze({
+    text,
+    get stripped() {
+      return (stripped ??= stripSystemPromptCacheBoundary(text));
+    },
+    get instructions() {
+      return (instructions ??= sanitizeSurrogates(this.stripped));
+    },
+    get relocation() {
+      if (relocation === undefined) {
+        const split = splitSystemPromptRelocatableBoundary(text);
+        relocation = split?.relocatable
+          ? Object.freeze({
+              remainingPrompt: sanitizeSurrogates(
+                stripSystemPromptCacheBoundary(split.remainingPrompt),
+              ),
+              relocatable: sanitizeSurrogates(stripSystemPromptCacheBoundary(split.relocatable)),
+            })
+          : null;
+      }
+      return relocation;
+    },
+  });
+}
+
 import { normalizeStructuredPromptSection } from "./prompt-cache-stability.js";
 
 export const SYSTEM_PROMPT_CACHE_BOUNDARY = "\n<!-- OPENCLAW_CACHE_BOUNDARY -->\n";

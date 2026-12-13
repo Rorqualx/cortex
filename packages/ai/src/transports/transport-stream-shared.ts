@@ -329,7 +329,7 @@ export function copyProviderAcceptanceObserver<T extends object>(source: unknown
   return observer ? writeProviderAcceptanceObserver(target, observer) : target;
 }
 
-async function awaitProviderLifecycleCallback(
+export async function awaitProviderLifecycleCallback(
   callback: (() => void | Promise<void>) | undefined,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -564,4 +564,20 @@ export function failTransportStream(params: {
   cleanup?.();
   stream.push({ type: "error", reason: projection.stopReason, error: output });
   stream.end();
+}
+
+// --- iterateSseFrames ported from upstream (sandbox experiment) ---
+export async function* iterateSseFrames(
+  read: () => Promise<ReadableStreamReadResult<Uint8Array>>,
+  limit?: Parameters<typeof decodeSseFrames>[1],
+): AsyncGenerator<{ frame: string; terminated: boolean }> {
+  const decoder = decodeSseFrames((frame, terminated) => ({ frame, terminated }), limit);
+  for (let next = decoder.next(); !next.done;) {
+    if (next.value === undefined) {
+      next = decoder.next(await read());
+    } else {
+      yield next.value;
+      next = decoder.next();
+    }
+  }
 }

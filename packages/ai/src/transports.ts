@@ -45,3 +45,12 @@ export {
   projectGoogleMessages,
   requiresGoogleToolCallId,
 } from "./providers/google-messages.js";
+
+// --- Missing export surface ported from upstream (sandbox experiment) ---
+export { prepareFinalModelRequestJson } from "./transports/model-request-body.js";
+export {
+  createGoogleVideoPlaceholder,
+  GOOGLE_VIDEO_SLOT_OMISSION,
+  materializeGoogleVideoSlots,
+  type GoogleVideoSlots,
+} from "./providers/google-video-slots.js";

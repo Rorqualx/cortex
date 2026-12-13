@@ -1,20 +1,14 @@
 import { parseLocalSchemaRefPointer } from "@openclaw/normalization-core/json-schema";
 import { parseStrictFiniteNumber } from "@openclaw/normalization-core/number-coercion";
-import { filterStringEntries } from "@openclaw/normalization-core/string-normalization";
 import { Compile } from "typebox/compile";
 import type { TLocalizedValidationError } from "typebox/error";
-import { CheckContext, CheckSchema, Pointer, Stack } from "typebox/schema";
-import { Convert, Errors } from "typebox/value";
-import { getRuntimeExecutionProfile } from "../../../standalone-runtime-profile.mjs";
+import { Pointer } from "typebox/schema";
 import type { Tool, ToolCall } from "./types.js";
 
-type ToolArgumentValidator = {
-  Check(value: unknown): boolean;
-  Convert(value: unknown): unknown;
-  Errors(value: unknown): TLocalizedValidationError[];
-};
+const validatorCache = new WeakMap<object, WeakMap<object, ReturnType<typeof Compile>>>();
 
-const validatorCache = new WeakMap<object, WeakMap<object, ToolArgumentValidator>>();
+/** Maximum string length accepted for schema-gated JSON coercion. */
+const MAX_JSON_COERCE_LENGTH = 64 * 1024;
 
 interface JsonSchemaObject {
   $ref?: string;
@@ -59,6 +53,7 @@ function resolveRootSchemaRef(
   }
   const table = tableName === "$defs" ? root.$defs : root.definitions;
   const target = table && Object.hasOwn(table, name) ? table[name] : undefined;
+  // Scoped documents stay on their existing path; never reinterpret their refs at the tool root.
   return isJsonSchemaObject(target) && !hasSchemaScope(target) ? target : undefined;
 }
 
@@ -76,7 +71,10 @@ function getSchemaTypes(initialSchema: JsonSchemaObject, root?: JsonSchemaObject
   if (typeof schema.type === "string") {
     return [schema.type];
   }
-  return filterStringEntries(schema.type);
+  if (Array.isArray(schema.type)) {
+    return schema.type.filter((type): type is string => typeof type === "string");
+  }
+  return [];
 }
 
 function matchesJsonType(value: unknown, type: string): boolean {
@@ -107,7 +105,7 @@ function isValidatorSchema(value: unknown): value is Tool["parameters"] {
 function getSubSchemaValidator(
   schema: JsonSchemaObject,
   root?: JsonSchemaObject,
-): ToolArgumentValidator | undefined {
+): ReturnType<typeof Compile> | undefined {
   if (!isValidatorSchema(schema)) {
     return undefined;
   }
@@ -156,13 +154,19 @@ function coercePrimitiveByType(value: unknown, type: string): unknown {
     }
     case "array":
     case "object": {
-      if (typeof value === "string" && value.trim() !== "") {
+      if (
+        typeof value === "string" &&
+        value.trim() !== "" &&
+        value.length <= MAX_JSON_COERCE_LENGTH
+      ) {
         try {
           const parsed: unknown = JSON.parse(value);
           if (matchesJsonType(parsed, type)) {
             return parsed;
           }
-        } catch {}
+        } catch {
+          // Not valid JSON; leave as-is for the validator to reject.
+        }
       }
       return value;
     }
@@ -177,12 +181,56 @@ function coercePrimitiveByType(value: unknown, type: string): unknown {
   }
 }
 
+function applySchemaObjectCoercion(
+  value: Record<string, unknown>,
+  schema: JsonSchemaObject,
+  root: JsonSchemaObject | undefined,
+): void {
+  const properties = schema.properties;
+  const propertyKeys = properties ? Object.keys(properties) : [];
+
+  if (properties) {
+    for (const [key, propertySchema] of Object.entries(properties)) {
+      if (key in value) {
+        value[key] = coerceWithJsonSchema(value[key], propertySchema, root);
+      }
+    }
+  }
+
+  if (schema.additionalProperties && isJsonSchemaObject(schema.additionalProperties)) {
+    const definedKeys = new Set<string>(propertyKeys);
+    for (const [key, propertyValue] of Object.entries(value)) {
+      if (!definedKeys.has(key)) {
+        value[key] = coerceWithJsonSchema(propertyValue, schema.additionalProperties, root);
+      }
+    }
+  }
+}
+
+function applySchemaArrayCoercion(
+  value: unknown[],
+  schema: JsonSchemaObject,
+  root: JsonSchemaObject | undefined,
+): void {
+  const items = schema.items;
+  if (!isJsonSchemaObject(items)) {
+    return;
+  }
+  for (let index = 0; index < value.length; index++) {
+    const itemSchema = Array.isArray(items) ? items[index] : items;
+    if (itemSchema) {
+      value[index] = coerceWithJsonSchema(value[index], itemSchema, root);
+    }
+  }
+}
+
 function coerceWithUnionSchema(
   value: unknown,
   schemas: JsonSchemaObject[],
   root: JsonSchemaObject | undefined,
   refs: ReadonlySet<JsonSchemaObject> | undefined,
 ): unknown {
+  // Preserve accepted values before trying a conversion to another union branch.
   for (const schema of schemas) {
     if (getSubSchemaValidator(schema, root)?.Check(value)) {
       return value;
@@ -190,6 +238,8 @@ function coerceWithUnionSchema(
   }
   for (const schema of schemas) {
     const types = getSchemaTypes(schema, root);
+    // A nullable alternative represents absence, not a fallback for invalid
+    // non-null values such as zero below an integer branch's minimum.
     if (value !== null && types.length === 1 && types[0] === "null") {
       continue;
     }
@@ -219,6 +269,8 @@ function coerceWithJsonSchema(
   let nextValue = value;
   const target = resolveRootSchemaRef(schema, root);
   if (target && !refs?.has(target)) {
+    // Keep the guard through compositions at this value, but reset it when descending into data.
+    // A recursive definition can legitimately occur again at each child object or array item.
     const nextRefs = new Set(refs);
     nextRefs.add(target);
     nextValue = coerceWithJsonSchema(nextValue, target, root, nextRefs);
@@ -258,65 +310,32 @@ function coerceWithJsonSchema(
     isObjectBackedRecord(nextValue) &&
     !Array.isArray(nextValue)
   ) {
-    const properties = schema.properties;
-    const propertyKeys = properties ? Object.keys(properties) : [];
-
-    if (properties) {
-      for (const [key, propertySchema] of Object.entries(properties)) {
-        if (key in nextValue) {
-          nextValue[key] = coerceWithJsonSchema(nextValue[key], propertySchema, root);
-        }
-      }
-    }
-
-    if (schema.additionalProperties && isJsonSchemaObject(schema.additionalProperties)) {
-      const definedKeys = new Set<string>(propertyKeys);
-      for (const [key, propertyValue] of Object.entries(nextValue)) {
-        if (!definedKeys.has(key)) {
-          nextValue[key] = coerceWithJsonSchema(propertyValue, schema.additionalProperties, root);
-        }
-      }
-    }
+    applySchemaObjectCoercion(nextValue, schema, root);
   }
 
   if (schemaTypes.includes("array") && Array.isArray(nextValue)) {
-    const items = schema.items;
-    if (!isJsonSchemaObject(items)) {
-      return nextValue;
-    }
-    for (let index = 0; index < nextValue.length; index++) {
-      const itemSchema = Array.isArray(items) ? items[index] : items;
-      if (itemSchema) {
-        nextValue[index] = coerceWithJsonSchema(nextValue[index], itemSchema, root);
-      }
-    }
+    applySchemaArrayCoercion(nextValue, schema, root);
   }
 
   return nextValue;
 }
 
-function getValidator(schema: Tool["parameters"], root?: JsonSchemaObject): ToolArgumentValidator {
+function getValidator(
+  schema: Tool["parameters"],
+  root?: JsonSchemaObject,
+): ReturnType<typeof Compile> {
   const scope = root ?? schema;
   let validators = validatorCache.get(scope);
   const cached = validators?.get(schema);
   if (cached) {
     return cached;
   }
-  const scopedSchema =
+  // Keep root refs and non-enumerable TypeBox refinements when checking union candidates.
+  const validator = Compile(
     root && root !== schema
       ? { $defs: root.$defs, definitions: root.definitions, allOf: [schema] }
-      : schema;
-  let validator: ToolArgumentValidator;
-  if (getRuntimeExecutionProfile() === "embedded-aot") {
-    const stack = Stack({}, scopedSchema);
-    validator = {
-      Check: (value) => CheckSchema(stack, new CheckContext(), scopedSchema, value),
-      Convert: (value) => Convert(scopedSchema, value),
-      Errors: (value) => Errors(scopedSchema, value),
-    };
-  } else {
-    validator = Compile(scopedSchema);
-  }
+      : schema,
+  );
   if (!validators) {
     validators = new WeakMap();
     validatorCache.set(scope, validators);
@@ -337,59 +356,13 @@ function formatValidationPath(error: TLocalizedValidationError): string {
   return path || "root";
 }
 
+/** Finds the target tool and validates/coerces a model-emitted tool call. */
 export function validateToolCall(tools: Tool[], toolCall: ToolCall): unknown {
   const tool = tools.find((t) => t.name === toolCall.name);
   if (!tool) {
     throw new Error(`Tool "${toolCall.name}" not found`);
   }
   return validateToolArguments(tool, toolCall);
-}
-
-function describeStringForContainer(args: unknown, error: TLocalizedValidationError): string {
-  if (error.keyword !== "type") {
-    return "";
-  }
-  const expected = error.params.type;
-  const expectedTypes = Array.isArray(expected) ? expected : [expected];
-  if (!expectedTypes.some((type) => type === "object" || type === "array")) {
-    return "";
-  }
-  const value: unknown = Pointer.Get(args, error.instancePath);
-  if (typeof value !== "string") {
-    return "";
-  }
-  try {
-    JSON.parse(value);
-    return " (received a JSON string; pass the value itself, not a string)";
-  } catch (parseError) {
-    return ` (received a string that is not valid JSON: ${String(parseError)}; pass the value itself, not a string)`;
-  }
-}
-
-function describeEnumChoices(schema: unknown, error: TLocalizedValidationError): string {
-  if (error.keyword !== "enum") {
-    return "";
-  }
-  const field: unknown = Pointer.Get(schema, error.schemaPath.replace(/^#/u, ""));
-  const description =
-    isObjectBackedRecord(field) && typeof field.description === "string"
-      ? ` ${field.description}`
-      : "";
-  return ` (${error.params.allowedValues.map((value) => JSON.stringify(value)).join(", ")}).${description}`;
-}
-
-export function formatToolArgumentErrors(
-  errors: Iterable<TLocalizedValidationError>,
-  args: unknown,
-  schema: unknown,
-): string {
-  return (
-    Array.from(
-      errors,
-      (error) =>
-        `  - ${formatValidationPath(error)}: ${error.message}${describeStringForContainer(args, error)}${describeEnumChoices(schema, error)}`,
-    ).join("\n") || "Unknown validation error"
-  );
 }
 
 function introducesNullValue(previous: unknown, converted: unknown): boolean {
@@ -404,11 +377,14 @@ function introducesNullValue(previous: unknown, converted: unknown): boolean {
   );
 }
 
+/** Validates tool arguments against TypeBox or plain JSON-schema parameters. */
 export function validateToolArguments(tool: Tool, toolCall: ToolCall): unknown {
   const args = structuredClone(toolCall.arguments);
   const validator = getValidator(tool.parameters);
 
   if (isJsonSchemaObject(tool.parameters)) {
+    // Apply nullable-union policy before TypeBox's more permissive conversion
+    // can replace invalid non-null values with null.
     const coerced = coerceWithJsonSchema(args, tool.parameters, tool.parameters);
     if (coerced !== args) {
       if (isObjectBackedRecord(args) && isObjectBackedRecord(coerced)) {
@@ -426,12 +402,20 @@ export function validateToolArguments(tool: Tool, toolCall: ToolCall): unknown {
     return args;
   }
 
+  // Retain TypeBox-specific recovery (for example numeric enums and records),
+  // but never turn a rejected value into a nullable placeholder to pass validation.
   const converted = validator.Convert(structuredClone(args));
   if (!introducesNullValue(args, converted) && validator.Check(converted)) {
     return converted;
   }
 
-  const errors = formatToolArgumentErrors(validator.Errors(args), args, tool.parameters);
+  const errors =
+    validator
+      .Errors(args)
+      .map((error) => `  - ${formatValidationPath(error)}: ${error.message}`)
+      .join("\n") || "Unknown validation error";
 
-  throw new Error(`Validation failed for tool "${toolCall.name}":\n${errors}`);
+  throw new Error(
+    `Validation failed for tool "${toolCall.name}":\n${errors}\n\nReceived arguments:\n${JSON.stringify(toolCall.arguments, null, 2)}`,
+  );
 }
