@@ -259,7 +259,7 @@ onDevicePairSetupChange((path) => {
 });
 
 /** Remove retained setup outcomes independently of status requests or later pairings. */
-async function pruneExpiredDevicePairSetupCompletions(
+export async function pruneExpiredDevicePairSetupCompletions (
   params: { nowMs?: number; baseDir?: string } = {},
 ): Promise<number> {
   return await withLock(async () => {

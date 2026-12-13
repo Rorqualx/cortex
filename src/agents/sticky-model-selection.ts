@@ -104,3 +104,8 @@ export function persistStickyModelSelectionBestEffort(params: {
   });
   return "requested";
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export type StickyModelSelectionTarget = ModelSelectionScope;

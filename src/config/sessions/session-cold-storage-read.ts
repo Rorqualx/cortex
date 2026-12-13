@@ -69,3 +69,6 @@ export async function readRestoredSessionTranscript<T>(
   options?.assertCurrent?.();
   return read();
 }
+
+// --- base-era re-export restored (sandbox auto-port) ---
+export { readHotSessionTranscriptSnapshot } from "./session-cold-storage-state.js";

@@ -8,3 +8,39 @@ export function captureMcpFormRequester(sessionKey?: string): McpAppRequesterIde
     : undefined;
   return profileId ? { kind: "gateway-profile", profileId } : undefined;
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function createMcpFormToolPreparer(
+  origin: Pick<
+    McpAppFormOrigin,
+    "runtime" | "serverName" | "agentId" | "requesterId" | "assertCurrent"
+  >,
+  getAllowedTools: () => ReadonlySet<string> | undefined,
+): McpAppPrepareToolCall {
+  return async (action) => {
+    const assertCurrent = () => {
+      origin.assertCurrent();
+      action.assertCurrent();
+      if (!getAllowedTools()?.has(action.toolName)) {
+        throw new Error("MCP form preview tool is not granted by the active run");
+      }
+    };
+    assertCurrent();
+    const { prepareModelCreatedAppToolCall } = await import("../gateway/mcp-app-operations.js");
+    return await prepareModelCreatedAppToolCall(
+      {
+        runtime: origin.runtime,
+        view: {
+          serverName: origin.serverName,
+          sessionId: origin.runtime.sessionId,
+          agentId: origin.agentId,
+          requesterId: origin.requesterId,
+          allowedAppToolNames: getAllowedTools(),
+        },
+      },
+      { ...action, assertCurrent },
+    );
+  };
+}

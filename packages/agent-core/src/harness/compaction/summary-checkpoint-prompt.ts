@@ -1,3 +1,4 @@
+import type { Model } from "@openclaw/llm-core";
 /** Shared checkpoint structure; each summarizer supplies its exact section instructions.
  *
  * Section order is truncation-load-bearing (QW-2, 2026-12-08): summaries are capped
@@ -33,4 +34,13 @@ export function buildSummaryCheckpointPrompt(sections: {
       : [`## Critical Context\n${sections.criticalContext}`]),
     "Keep each section concise. Preserve exact file paths, function names, and error messages.",
   ].join("\n\n");
+}
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export function compactionSummaryMaxTokens(model: Model, reserveTokens: number): number {
+  return Math.min(
+    Math.floor(0.8 * reserveTokens),
+    model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY,
+  );
 }

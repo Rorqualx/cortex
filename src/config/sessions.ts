@@ -30,3 +30,11 @@ export * from "./sessions/disk-budget.js";
 export * from "./sessions/targets.js";
 export * from "./sessions/cleanup-service.js";
 export * from "./sessions/context-token-provenance.js";
+
+
+// --- symbol restored (sandbox v5, home: src/config/sessions/session-work-start.ts) ---
+export function isRestartRecoveryTombstone(
+  entry: SessionWorkStartEntry | null | undefined,
+): boolean {
+  return entry?.mainRestartRecovery?.tombstone !== undefined;
+}

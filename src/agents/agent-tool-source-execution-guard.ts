@@ -124,3 +124,22 @@ export function runWithBoundAgentToolSourceExecutionScope<T>(
     return run();
   });
 }
+
+
+// --- symbol restored (sandbox r130) ---
+export function captureAgentToolSourceExecutionGuard(signal?: AbortSignal): SessionSourceAssertion {
+  // This host closure checks the exact delegated claim, even with audit disabled;
+  // neither diagnostic identity tokens nor their collection grant authority.
+  const authority = getGatewayToolCallerIdentity()?.receiptAuthority;
+  const assertBudgetCurrent = executionBudgetContext.getStore()?.assertCurrent;
+  const assertReceipt = Object.assign(() => {
+    if (authority?.() === false) {
+      throw new Error("tool invocation authority is no longer active");
+    }
+  }, authority);
+  return composeSessionSourceAssertion([assertReceipt], (assertSource) => {
+    signal?.throwIfAborted();
+    assertBudgetCurrent?.();
+    assertSource();
+  });
+}

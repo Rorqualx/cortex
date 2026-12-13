@@ -153,3 +153,46 @@ export function isHeartbeatAcknowledgementText(
 ): boolean {
   return stripHeartbeatToken(text, { mode: "heartbeat", maxAckChars, allowTruncated }).shouldSkip;
 }
+
+
+// --- symbol restored (sandbox r146) ---
+export const DEFAULT_HEARTBEAT_EVERY = "30m";
+
+
+// --- symbol restored (sandbox r178) ---
+export function resolveHeartbeatPromptCore(raw?: string): string {
+  return normalizeOptionalString(raw) || HEARTBEAT_PROMPT;
+}
+
+
+// --- symbol restored (sandbox r184) ---
+export function isHeartbeatContentEffectivelyEmpty(content: string | undefined | null): boolean {
+  if (typeof content !== "string") {
+    return false;
+  }
+
+  let inHtmlComment = false;
+  for (let line of content.split("\n")) {
+    while (inHtmlComment || line.trimStart().startsWith("<!--")) {
+      const searchText: string = inHtmlComment ? line : line.trimStart();
+      const commentEnd = searchText.indexOf("-->");
+      inHtmlComment = commentEnd === -1;
+      if (inHtmlComment) {
+        line = "";
+        break;
+      }
+      line = searchText.slice(commentEnd + 3);
+    }
+    const trimmed = line.trim();
+    if (
+      !trimmed ||
+      /^#+(\s|$)/.test(trimmed) ||
+      /^[-*+]\s*(\[[\sXx]?\]\s*)?$/.test(trimmed) ||
+      /^```[A-Za-z0-9_-]*$/.test(trimmed)
+    ) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}

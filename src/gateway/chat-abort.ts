@@ -685,3 +685,31 @@ export function abortChatRunsForProvider(
   });
   return { runIds };
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export type RestartRecoveryCandidate = {
+  runId: string;
+  sourceRunId?: string;
+  lifecycleGeneration: string;
+  sessionKey: string;
+  sessionId: string;
+  observedAt?: number;
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function isChatAbortControllerEntryAbortable(entry: ChatAbortControllerEntry): boolean {
+  if (entry.controller.signal.aborted) {
+    return false;
+  }
+  try {
+    return entry.isAbortable?.(entry) !== false;
+  } catch {
+    return false;
+  }
+}
+
+export { removeChatAbortControllerEntry } from "./chat-abort-lifecycle-internal.js";

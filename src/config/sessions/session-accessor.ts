@@ -301,3 +301,10 @@ export {
 } from "./session-accessor.sqlite-transcript-reports.js";
 export { listSessionParticipantsReadOnly } from "./session-accessor.sqlite-participant-read.js";
 export { readSessionEntriesFromStoreInWorker } from "./session-entry-read-runtime.js";
+
+export { resolveTranscriptSessionKeyBySessionIdAsync } from "./session-accessor.transcript.js";
+export { recoverSessionTranscriptProjection } from "./session-transcript-projection-recovery.js";
+
+export { listSessionTranscriptArchivesReadOnly } from "./session-history-read.js";
+
+export { listSessionTranscriptInstances } from "./session-history-read.js";

@@ -20,3 +20,4 @@ export type {
   EmbeddedAgentRunMeta,
   EmbeddedAgentRunResult,
 } from "./embedded-agent-runner/types.js";
+export { isEmbeddedAgentRunActive } from "./embedded-agent-runner/runs.js";

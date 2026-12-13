@@ -179,7 +179,7 @@ overrides:
   '@anthropic-ai/vertex-sdk@0.22.0>google-auth-library': 11.3.4
   '@opentelemetry/core': 2.12.0
   '@opentelemetry/propagator-jaeger': 2.12.0
-  '@aws-sdk/core': 3.979.1
+  '@aws-sdk/core': ^3.981.3
   '@aws-sdk/credential-provider-node': 3.972.92
   '@aws-sdk/xml-builder': 3.972.42
   '@hono/node-server': 2.1.11
@@ -3567,8 +3567,8 @@ packages:
     resolution: {integrity: sha512-iRZGMsJnYRrI98O+U6o5fHeLPQTP+Dc/w0mWLcBLQcEQ10DA06+XQj0WmdRiCM7vIso7QEtN1fsj9Vzo5/R3LQ==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/core@3.979.1':
-    resolution: {integrity: sha512-ayOlV1VhLNMiq8PW9ZkVobG4gkldnUoHjG69yy2b8j+VYFlhz/uAL7ZdYQAoQ+eShtGUdNDnnG5rxDg6yUJrOg==}
+  '@aws-sdk/core@3.981.3':
+    resolution: {integrity: sha512-lJO8Trx8KKaI6Q75Zl1tvi/HcCtVCJOse1OJ3pZJGu5U0Ud73ATw++5ZfExfBJTNlkhu0UspaF6jbkT9ueeTdQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/credential-provider-cognito-identity@3.972.71':
@@ -12004,7 +12004,7 @@ snapshots:
 
   '@aws-sdk/checksums@3.1002.8':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
       '@smithy/types': 4.21.0
@@ -12012,7 +12012,7 @@ snapshots:
 
   '@aws-sdk/client-bedrock-runtime@3.1161.0':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/credential-provider-node': 3.972.92
       '@aws-sdk/eventstream-handler-node': 3.972.44
       '@aws-sdk/middleware-eventstream': 3.972.40
@@ -12027,7 +12027,7 @@ snapshots:
 
   '@aws-sdk/client-bedrock@3.1161.0':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/credential-provider-node': 3.972.92
       '@aws-sdk/token-providers': 3.1161.0
       '@aws-sdk/types': 3.975.2
@@ -12040,7 +12040,7 @@ snapshots:
   '@aws-sdk/client-s3@3.1161.0':
     dependencies:
       '@aws-sdk/checksums': 3.1002.8
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/credential-provider-node': 3.972.92
       '@aws-sdk/middleware-sdk-s3': 3.972.93
       '@aws-sdk/signature-v4-multi-region': 3.996.53
@@ -12051,14 +12051,14 @@ snapshots:
       '@smithy/types': 4.19.0
       tslib: 2.8.1
 
-  '@aws-sdk/core@3.979.1':
+  '@aws-sdk/core@3.981.3':
     dependencies:
       '@aws-sdk/types': 3.975.2
       '@aws-sdk/xml-builder': 3.972.42
       '@aws/lambda-invoke-store': 0.3.0
       '@smithy/core': 3.42.0
       '@smithy/signature-v4': 5.7.6
-      '@smithy/types': 4.19.0
+      '@smithy/types': 4.21.0
       bowser: 2.14.1
       tslib: 2.8.1
 
@@ -12072,7 +12072,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-env@3.972.72':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/types': 3.974.6
       '@smithy/core': 3.35.1
       '@smithy/types': 4.19.0
@@ -12080,7 +12080,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-env@3.972.87':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
       '@smithy/types': 4.21.0
@@ -12088,7 +12088,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-http@3.972.74':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/types': 3.974.6
       '@smithy/core': 3.35.1
       '@smithy/fetch-http-handler': 5.8.0
@@ -12098,7 +12098,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-http@3.972.90':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
       '@smithy/fetch-http-handler': 5.8.1
@@ -12108,7 +12108,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-ini@3.973.17':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/credential-provider-env': 3.972.72
       '@aws-sdk/credential-provider-http': 3.972.74
       '@aws-sdk/credential-provider-login': 3.972.79
@@ -12124,7 +12124,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-ini@3.973.34':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/credential-provider-env': 3.972.87
       '@aws-sdk/credential-provider-http': 3.972.90
       '@aws-sdk/credential-provider-login': 3.972.95
@@ -12140,7 +12140,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-login@3.972.79':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/nested-clients': 3.997.46
       '@aws-sdk/types': 3.974.6
       '@smithy/core': 3.35.1
@@ -12149,7 +12149,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-login@3.972.95':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/nested-clients': 3.998.6
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
@@ -12166,13 +12166,13 @@ snapshots:
       '@aws-sdk/credential-provider-web-identity': 3.972.93
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
-      '@smithy/credential-provider-imds': 4.5.2
+      '@smithy/credential-provider-imds': 4.6.0
       '@smithy/types': 4.19.0
       tslib: 2.8.1
 
   '@aws-sdk/credential-provider-process@3.972.72':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/types': 3.974.6
       '@smithy/core': 3.35.1
       '@smithy/types': 4.19.0
@@ -12180,7 +12180,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-process@3.972.87':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
       '@smithy/types': 4.21.0
@@ -12188,7 +12188,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-sso@3.973.16':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/nested-clients': 3.997.46
       '@aws-sdk/token-providers': 3.1138.0
       '@aws-sdk/types': 3.974.6
@@ -12198,7 +12198,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-sso@3.973.31':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/nested-clients': 3.998.6
       '@aws-sdk/token-providers': 3.1185.0
       '@aws-sdk/types': 3.975.2
@@ -12208,7 +12208,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-web-identity@3.972.78':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/nested-clients': 3.997.46
       '@aws-sdk/types': 3.974.6
       '@smithy/core': 3.35.1
@@ -12217,7 +12217,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-web-identity@3.972.93':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/nested-clients': 3.998.6
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
@@ -12226,7 +12226,7 @@ snapshots:
 
   '@aws-sdk/credential-providers@3.1146.0':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/credential-provider-cognito-identity': 3.972.71
       '@aws-sdk/credential-provider-env': 3.972.72
       '@aws-sdk/credential-provider-http': 3.972.74
@@ -12259,7 +12259,7 @@ snapshots:
 
   '@aws-sdk/middleware-sdk-s3@3.972.93':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/signature-v4-multi-region': 3.996.53
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
@@ -12268,7 +12268,7 @@ snapshots:
 
   '@aws-sdk/middleware-websocket@3.972.69':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
       '@smithy/fetch-http-handler': 5.8.1
@@ -12278,7 +12278,7 @@ snapshots:
 
   '@aws-sdk/nested-clients@3.997.46':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/signature-v4-multi-region': 3.996.47
       '@aws-sdk/types': 3.974.6
       '@smithy/core': 3.35.1
@@ -12289,7 +12289,7 @@ snapshots:
 
   '@aws-sdk/nested-clients@3.998.6':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/signature-v4-multi-region': 3.996.53
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
@@ -12300,7 +12300,7 @@ snapshots:
 
   '@aws-sdk/s3-request-presigner@3.1161.0':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/signature-v4-multi-region': 3.996.53
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
@@ -12323,7 +12323,7 @@ snapshots:
 
   '@aws-sdk/token-providers@3.1138.0':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/nested-clients': 3.997.46
       '@aws-sdk/types': 3.974.6
       '@smithy/core': 3.35.1
@@ -12332,7 +12332,7 @@ snapshots:
 
   '@aws-sdk/token-providers@3.1161.0':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/nested-clients': 3.998.6
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
@@ -12341,7 +12341,7 @@ snapshots:
 
   '@aws-sdk/token-providers@3.1185.0':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       '@aws-sdk/nested-clients': 3.998.6
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
@@ -12360,7 +12360,7 @@ snapshots:
 
   '@aws-sdk/util-format-url@3.972.48':
     dependencies:
-      '@aws-sdk/core': 3.979.1
+      '@aws-sdk/core': 3.981.3
       tslib: 2.8.1
 
   '@aws-sdk/xml-builder@3.972.42':
@@ -14055,7 +14055,7 @@ snapshots:
   '@openclaw/crabline@0.2.0(patch_hash=87093d75728e71110a39bd4729df86642a7974ebbbd2155fec2e074ce9a90f3d)':
     dependencies:
       '@types/node': 22.20.5
-      commander: 15.0.0
+      commander: 15.1.0
       curve25519-js: 0.0.4
       libsignal: 6.0.0
       picocolors: 1.1.1
@@ -15150,7 +15150,7 @@ snapshots:
 
   '@shikijs/types@4.5.0':
     dependencies:
-      '@shikijs/vscode-textmate': 10.0.2
+      '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
 
   '@shikijs/types@4.6.0':
@@ -15307,7 +15307,7 @@ snapshots:
 
   '@smithy/hash-node@4.5.2':
     dependencies:
-      '@smithy/core': 3.35.1
+      '@smithy/core': 3.42.0
       tslib: 2.8.1
 
   '@smithy/invalid-dependency@4.5.2':
@@ -15339,7 +15339,7 @@ snapshots:
 
   '@smithy/signature-v4@5.7.4':
     dependencies:
-      '@smithy/core': 3.35.1
+      '@smithy/core': 3.42.0
       '@smithy/types': 4.19.0
       tslib: 2.8.1
 
@@ -16148,7 +16148,7 @@ snapshots:
     dependencies:
       '@agentclientprotocol/sdk': 1.9.0(zod@4.6.7)
       '@openclaw/fs-safe': 0.26.15
-      commander: 15.0.0
+      commander: 15.1.0
       skillflag: 0.2.1
       tsx: 4.23.15
       zod: 4.6.7

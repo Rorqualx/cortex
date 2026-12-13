@@ -628,3 +628,6 @@ export function buildKnownAgentRunFailureReplyPayload(params: {
       : {}),
   });
 }
+
+
+export { isNonDirectConversationContext } from "./agent-runner-failure-audience.js";

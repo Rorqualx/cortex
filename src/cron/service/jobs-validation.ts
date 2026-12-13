@@ -462,3 +462,84 @@ export function assertFailureDestinationSupport(
     failureDestination.to = target;
   }
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function assertMainSessionAgentId(
+  job: CronJob,
+  defaultAgentId: string | undefined,
+  patch?: CronJobPatch,
+) {
+  // A changed default must not strand stored jobs. Revalidate newly authored bindings and kinds.
+  if (
+    patch &&
+    !("agentId" in patch) &&
+    !("sessionTarget" in patch) &&
+    patch.payload?.kind === undefined
+  ) {
+    return;
+  }
+  if (job.sessionTarget !== "main") {
+    return;
+  }
+  if (!job.agentId) {
+    return;
+  }
+  if (
+    job.payload.kind === "script" ||
+    isSystemOwnedCronPayloadKind(job.payload.kind) ||
+    isHeartbeatTaskCronJob(job)
+  ) {
+    return;
+  }
+  const normalized = normalizeAgentId(job.agentId);
+  const normalizedDefault = normalizeAgentId(defaultAgentId);
+  if (normalized !== normalizedDefault) {
+    throw new Error(
+      `cron: sessionTarget "main" is only valid for the default agent. Use sessionTarget "isolated" with payload.kind "agentTurn" for non-default agents (agentId: ${job.agentId})`,
+    );
+  }
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function assertStreamScheduleSupport(
+  job: Pick<CronJob, "schedule" | "payload">,
+  opts?: { cronConfig?: CronConfig; requireEnabled?: boolean },
+) {
+  if (job.schedule.kind !== "stream") {
+    return;
+  }
+  if (opts?.requireEnabled && opts.cronConfig?.triggers?.enabled === false) {
+    throw new Error(
+      "cron stream schedules are disabled because the operator set cron.triggers.enabled: false; remove it or set it to true",
+    );
+  }
+  const { command, mode = "line", match } = job.schedule;
+  if (
+    !Array.isArray(command) ||
+    command.length === 0 ||
+    command.some((entry) => typeof entry !== "string" || entry.length === 0)
+  ) {
+    throw new Error("cron stream schedule requires a non-empty command argv array");
+  }
+  if (mode !== "line" && mode !== "match") {
+    throw new Error('cron stream mode must be "line" or "match"');
+  }
+  if (mode === "match") {
+    if (typeof match !== "string" || !match) {
+      throw new Error('cron stream match is required when mode="match"');
+    }
+    const compiled = compileSafeRegexDetailed(match);
+    if (!compiled.regex) {
+      throw new Error(`cron stream match is not a safe regular expression (${compiled.reason})`);
+    }
+  } else if (match !== undefined) {
+    throw new Error('cron stream match requires mode="match"');
+  }
+  if (job.payload.kind === "command") {
+    throw new Error("cron stream schedules cannot use command payloads");
+  }
+}

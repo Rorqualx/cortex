@@ -407,7 +407,7 @@ const THINKING_TAG_CLOSE_RE = new RegExp(
   String.raw`<\s*\/\s*${THINKING_TAG_NAME_PATTERN}\s*>`,
   "i",
 );
-const THINKING_TAG_SCAN_RE = new RegExp(
+export const THINKING_TAG_SCAN_RE = new RegExp(
   String.raw`<\s*(\/?)\s*${THINKING_TAG_NAME_PATTERN}\s*>`,
   "gi",
 );
@@ -583,3 +583,4 @@ export function extractThinkingFromTaggedStream(
   }
   return text.slice(state.lastTag.end).trim();
 }
+

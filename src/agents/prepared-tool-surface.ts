@@ -98,3 +98,20 @@ function isApplyPatchAllowedForModel(
     );
   });
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function projectAgentToolDefinition(tool: AnyAgentTool) {
+  const name = tool.name || "tool";
+  return {
+    name,
+    label: tool.label ?? name,
+    ...(tool.hideFromChannelProgress === true ? { hideFromChannelProgress: true as const } : {}),
+    ...(tool.resultContentSource ? { resultContentSource: tool.resultContentSource } : {}),
+    description: tool.description ?? "",
+    parameters: tool.parameters,
+    executionMode: tool.executionMode,
+    ...(tool.async === false ? { async: false as const } : {}),
+  };
+}

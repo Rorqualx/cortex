@@ -374,3 +374,8 @@ export function annotateInterSessionPromptText(
   const body = stripInterSessionPromptPrefixForDisplay(text);
   return `${prefix}\n${body}`;
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export const MAIN_SESSION_RESTART_RECOVERY_SOURCE_TOOL = "main_session_restart_recovery" as const;

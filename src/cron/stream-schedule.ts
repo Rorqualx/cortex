@@ -129,3 +129,10 @@ export function appendCronPayloadText(payload: CronPayload, text: string): CronP
   }
   return payload;
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function createCronStreamSourceIdentity(): string {
+  return randomUUID();
+}

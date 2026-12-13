@@ -103,7 +103,7 @@ function withAgentDeletionCommit<T>(run: (config: OpenClawConfig) => Promise<T>)
   );
 }
 
-async function agentOwnsSharedAuthStore(cfg: OpenClawConfig, agentId: string): Promise<boolean> {
+export async function agentOwnsSharedAuthStore(cfg: OpenClawConfig, agentId: string): Promise<boolean> {
   await prepareSharedAuthStoreOwnership();
   const agentDir = resolveAgentDir(cfg, agentId);
   return isSharedAuthStoreOwner({

@@ -323,3 +323,14 @@ export function isMessageSentEvent(event: InternalHookEvent): event is MessageSe
     hasBooleanContextField(context, "success")
   );
 }
+
+
+// --- symbol restored (sandbox r152) ---
+export function omitHookSessionOperatorSources<T>(entry: T): T {
+  if (!isRecord(entry) || !Object.hasOwn(entry, "operatorSources")) {
+    return entry;
+  }
+  const { operatorSources: _private, ...rest } = entry;
+  // SAFETY: removing one private key keeps every other field of the caller's entry shape.
+  return rest as T;
+}

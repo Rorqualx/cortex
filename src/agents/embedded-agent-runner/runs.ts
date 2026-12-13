@@ -1065,3 +1065,228 @@ if (process.env.VITEST || process.env.NODE_ENV === "test") {
       createEmbeddedRunsTestApi(detachActiveEmbeddedRun),
   });
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function formatEmbeddedAgentQueueFailureSummary(
+  outcome: EmbeddedAgentQueueMessageOutcome,
+): string | undefined {
+  if (outcome.queued) {
+    return undefined;
+  }
+  const errorPart = outcome.errorMessage ? ` error=${outcome.errorMessage}` : "";
+  return `queue_message_failed reason=${outcome.reason} sessionId=${outcome.sessionId} gatewayHealth=${outcome.gatewayHealth}${errorPart}`;
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export async function queueEmbeddedAgentMessageWithOutcomeAsync(
+  sessionId: string,
+  text: string,
+  options?: ReplyMessageInjectionOptions,
+): Promise<EmbeddedAgentQueueMessageOutcome> {
+  return queueEmbeddedAgentMessageAsync(sessionId, text, options);
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function isEmbeddedAgentSessionHeldByOtherRun(sessionId: string, runId: string): boolean {
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  return handle ? handle.runId !== runId : isReplyRunActiveForSessionId(sessionId);
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function resolveEmbeddedAgentSessionProgressState(
+  sessionId: string,
+  owner: SessionProgressOwner,
+): "queued" | "running" | undefined {
+  return resolveEmbeddedRunProgressState(sessionId, owner);
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function queueEmbeddedAgentMessageWithOutcome(
+  sessionId: string,
+  text: string,
+  options?: ReplyMessageInjectionOptions,
+): EmbeddedAgentQueueMessageOutcome {
+  const prepared = prepareEmbeddedAgentQueueMessage(sessionId, options);
+  if (prepared.kind === "complete") {
+    return prepared.outcome;
+  }
+  logActiveRunMessageAccepted(sessionId);
+  void prepared.queueMessage(text, prepared.options).catch((err: unknown) => {
+    const message = `queue message rejected after enqueue: sessionId=${sessionId} err=${formatErrorMessage(err)}`;
+    diag[err instanceof QuestionAnswerUnconfirmedError ? "warn" : "debug"](message);
+  });
+  return {
+    queued: true,
+    sessionId,
+    target: "embedded_run",
+    gatewayHealth: "live",
+    enqueuedAtMs: Date.now(),
+  };
+}
+
+export { isEmbeddedAgentRunActive } from "./active-run-projections.js";
+
+export { waitForEmbeddedAgentRunEnd } from "./active-run-projections.js";
+
+
+// --- symbol restored (sandbox r161) ---
+export function clearActiveEmbeddedRun(
+  sessionId: string,
+  handle: EmbeddedAgentQueueHandle,
+  sessionKey?: string,
+  sessionFile?: string,
+  reason = "run_completed",
+) {
+  const activeHandle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (activeHandle === handle) {
+    removeActiveEmbeddedRun({ sessionId, sessionKey, sessionFile }, handle, reason, {
+      retainFinalizing: true,
+    });
+    if (!sessionId.startsWith("probe-")) {
+      diag.debug(`run cleared: sessionId=${sessionId} totalActive=${ACTIVE_EMBEDDED_RUNS.size}`);
+    }
+  } else if (activeHandle !== undefined) {
+    diag.debug(`run clear skipped: sessionId=${sessionId} reason=handle_mismatch`);
+  }
+  EMBEDDED_RUN_FORCED_TERMINAL_SETTLEMENTS.delete(handle);
+  // Exact-handle waiters own teardown even after another run takes the session slot.
+  notifyEmbeddedRunEnded(sessionId, handle);
+}
+
+
+// --- symbol restored (sandbox r161) ---
+export function setActiveEmbeddedRun(
+  sessionId: string,
+  handle: EmbeddedAgentQueueHandle,
+  sessionKey?: string,
+  sessionFile?: string,
+  agentId?: string,
+) {
+  const sessionIdentity = { sessionId, sessionKey, sessionFile };
+  const incomingLifecycleGeneration = setActiveEmbeddedRunLifecycleGeneration(
+    handle,
+    getAgentEventLifecycleGeneration(),
+  );
+  // The immutable handle generation rejects delayed stale registration even
+  // when rotation left no replacement owner in the session slot.
+  if (!isAgentEventLifecycleGenerationCurrent(incomingLifecycleGeneration)) {
+    revokeCompletionClaim(sessionId, handle.runId);
+    try {
+      handle.abort("restart");
+    } catch (error) {
+      diag.warn(`stale run registration abort failed: sessionId=${sessionId} err=${String(error)}`);
+      throw error;
+    }
+    return;
+  }
+  if (handle.diagnosticOwner && isDiagnosticEmbeddedRunOwnerClosed(handle.diagnosticOwner)) {
+    revokeCompletionClaim(sessionId, handle.runId);
+    handle.abort("restart");
+    return;
+  }
+  const caller = getGatewayToolCallerIdentity();
+  const revokeClaimOnFailure = <T>(operation: () => T): T => {
+    try {
+      return operation();
+    } catch (error) {
+      revokeCompletionClaim(sessionId, handle.runId);
+      throw error;
+    }
+  };
+  const toolAuthority = revokeClaimOnFailure(() =>
+    caller?.embeddedRunToolAuthorityBinding?.({
+      ...sessionIdentity,
+      agentId,
+      handle,
+    }),
+  );
+  const previousHandle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (previousHandle) {
+    previousHandle.closeDiagnostics?.();
+    clearEmbeddedRunAbortability(previousHandle, { retainFinalizing: true });
+    EMBEDDED_RUN_FORCED_TERMINAL_SETTLEMENTS.delete(previousHandle);
+  }
+  revokeClaimOnFailure(() => toolAuthority?.assertActive());
+  clearEmbeddedRunAbandonment(sessionIdentity);
+  ACTIVE_EMBEDDED_RUNS.set(sessionId, handle);
+  // The dispatch scope carries the admitted instance across both core and
+  // plugin attempts. A handle's public runId alone cannot confer wait authority.
+  const operationalRunInstance = caller?.operationalRunInstance;
+  const runContext = handle.runId ? getAgentRunContext(handle.runId) : undefined;
+  ACTIVE_EMBEDDED_RUN_REGISTRATIONS.set(handle, {
+    projectSessionActive:
+      runContext?.lifecycleGeneration === incomingLifecycleGeneration
+        ? runContext.projectSessionActive
+        : undefined,
+    toolAuthority,
+    operationalRunInstance,
+    sessionId,
+    // Legacy SDK callers may omit this; a matching live binding proves the captured owner.
+    agentId: agentId ?? (toolAuthority ? caller?.agentId : undefined),
+    ...(sessionKey ? { sessionKey } : {}),
+    delegatedAuthority:
+      operationalRunInstance?.runId === handle.runId && operationalRunInstance
+        ? getActiveAgentRunDelegatedAuthority(operationalRunInstance)
+        : undefined,
+    onHumanInputResolved: () => {
+      const operation = resolveActiveReplyOperationForSessionId(sessionId);
+      if (operation && getAttachedBackend(operation) === handle) {
+        operation.recordActivity();
+      }
+      markDiagnosticRunProgress({ sessionId, sessionKey, reason: "human_input:resolved" });
+      // A real resolution resumes work and invalidates recovery queued before it.
+      // This does not refresh progress while waiting or extend any run deadline.
+      logSessionStateChange({
+        ...sessionIdentity,
+        state: "processing",
+        reason: "human_input_resolved",
+      });
+    },
+  });
+  const forcedTerminalSettlement = resolveSessionPlacementForcedTerminalSettlement();
+  if (forcedTerminalSettlement) {
+    EMBEDDED_RUN_FORCED_TERMINAL_SETTLEMENTS.set(handle, forcedTerminalSettlement);
+  }
+  if (handle.runId) {
+    ACTIVE_EMBEDDED_RUNS_BY_RUN_ID.set(handle.runId, handle);
+  }
+  setActiveEmbeddedRunSessionIndexes(sessionId, sessionKey, sessionFile);
+  notifyGatewayWorkMetricsChanged();
+  logSessionStateChange({
+    ...sessionIdentity,
+    state: "processing",
+    reason: previousHandle !== undefined ? "run_replaced" : "run_started",
+  });
+  markDiagnosticEmbeddedRunStarted({
+    sessionId,
+    sessionKey,
+    runId: handle.runId,
+    owner: handle.diagnosticOwner,
+  });
+  if (!sessionId.startsWith("probe-")) {
+    diag.debug(`run registered: sessionId=${sessionId} totalActive=${ACTIVE_EMBEDDED_RUNS.size}`);
+  }
+  const completionClaim = EMBEDDED_RUN_COMPLETION_CLAIMS.get(sessionId);
+  if (
+    completionClaim &&
+    completionClaim.runId === handle.runId &&
+    completionClaim.lifecycleGeneration === incomingLifecycleGeneration &&
+    (completionClaim.operationalRunInstance === undefined ||
+      completionClaim.operationalRunInstance === operationalRunInstance)
+  ) {
+    completionClaim.promoted = true;
+    completionClaim.settleRegistration(toolAuthority ? { toolAuthority } : undefined);
+  } else if (completionClaim) {
+    revokeCompletionClaim(sessionId);
+  }
+}

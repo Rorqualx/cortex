@@ -242,3 +242,15 @@ export function prepareOpenAISdkSseResponse(
 export function isProviderJsonContentType(contentType: string): boolean {
   return /\bapplication\/json\b/i.test(contentType) || /\+json\b/i.test(contentType);
 }
+
+
+// --- symbol restored (sandbox r121, depth-walker) ---
+export function findSseEventBoundary(
+  buffer: string,
+  startIndex = 0,
+): { index: number; length: number } | undefined {
+  const delimiter = /\r\n\r\n|\n\n|\r\r/g;
+  delimiter.lastIndex = startIndex;
+  const match = delimiter.exec(buffer);
+  return match ? { index: match.index, length: match[0].length } : undefined;
+}

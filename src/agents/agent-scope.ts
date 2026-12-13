@@ -700,3 +700,13 @@ export function resolveAgentIdByWorkspacePath(
     return matchedAgentId;
   });
 }
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export function isAgentToolRepeatGuardEnabled(cfg: OpenClawConfig | undefined, agentId?: string) {
+  const agentSetting =
+    cfg && agentId ? resolveAgentConfig(cfg, agentId)?.tools?.loopDetection?.enabled : undefined;
+  return (agentSetting ?? cfg?.tools?.loopDetection?.enabled) !== false;
+}
+
+export { resolveAgentVerboseDefault } from "./agent-scope-config.js";

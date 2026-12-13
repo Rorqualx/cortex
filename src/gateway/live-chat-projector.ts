@@ -32,7 +32,7 @@ import {
   SUPPRESSED_CONTROL_REPLY_TOKENS,
 } from "./control-reply-text.js";
 
-const MAX_LIVE_CHAT_BUFFER_CHARS = 500_000;
+export const MAX_LIVE_CHAT_BUFFER_CHARS = 500_000;
 
 /** Cap live display text without letting later snapshots resurrect the retired prefix. */
 export function capLiveAssistantText(snapshot: AssistantTextSnapshot): string {

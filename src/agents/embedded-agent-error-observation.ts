@@ -141,3 +141,14 @@ export function buildTextObservationFields(
     requestIdHash: observed.requestIdHash,
   };
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function shouldSuppressRawErrorConsoleSuffix(
+  providerRuntimeFailureKind?: ProviderRuntimeFailureKind,
+): boolean {
+  return providerRuntimeFailureKind
+    ? RAW_ERROR_CONSOLE_SUPPRESSED_FAILURE_KINDS.has(providerRuntimeFailureKind)
+    : false;
+}

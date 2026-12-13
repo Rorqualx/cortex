@@ -672,3 +672,24 @@ export async function consultRealtimeVoiceAgent(params: {
     sessionWorkAdmission.release();
   }
 }
+
+
+// --- symbol restored (sandbox r152) ---
+export function consultRealtimeVoiceAgentInSessionRuntime(params: ConsultRealtimeVoiceAgentParams) {
+  return consultRealtimeVoiceAgentInternal(params, true);
+}
+
+
+// --- symbol restored (sandbox r175) ---
+export async function assertRealtimeVoiceAgentConsultModelSelectionUnlockedAsync(
+  params: RealtimeVoiceAgentConsultModelLockParams,
+): Promise<void> {
+  for (const candidate of collectModelSelectionLockCandidates(params)) {
+    assertModelSelectionUnlocked(
+      await params.agentRuntime.session.getSessionEntryAsync({
+        ...candidate,
+        readConsistency: "latest",
+      }),
+    );
+  }
+}

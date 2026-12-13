@@ -484,3 +484,35 @@ export function resetCronActiveJobs() {
   notifyActiveCronJobWaitersIfEmpty(state);
   notifyGatewayWorkMetricsChanged();
 }
+
+// --- symbol restored (sandbox r178) ---
+export function hasActiveCronJobsExceptMarkers(markersToIgnore: readonly CronActiveJobMarker[]) {
+  const state = getCronActiveJobState();
+  const ignoredMarkers = new Set(markersToIgnore);
+  for (const marker of state.activeJobs.values()) {
+    if (!ignoredMarkers.has(marker) && isMarkerActiveInGeneration(marker, state.generation)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+
+// --- symbol restored (sandbox r179, word-boundary) ---
+export function hasActiveCronJobs() {
+  return getActiveCronJobCountForGeneration(getCronActiveJobState()) > 0;
+}
+
+
+// --- symbol restored (sandbox r180) ---
+export function listCronHeartbeatWaitOwners(): CronActiveJobMarker[] {
+  const state = getCronActiveJobState();
+  const activeJobMarkers: CronActiveJobMarker[] = [];
+  for (const marker of state.activeJobs.values()) {
+    if (!marker.heartbeatWait || !isMarkerActiveInGeneration(marker, state.generation)) {
+      continue;
+    }
+    activeJobMarkers.push(marker);
+  }
+  return activeJobMarkers;
+}

@@ -72,3 +72,15 @@ export function gateToolsByClientCaps(
         : tool,
     );
 }
+
+
+// --- symbol restored (sandbox r137) ---
+export function filterToolsByClientCaps(
+  tools: AnyAgentTool[],
+  declaredClientCaps: string[] | undefined,
+): AnyAgentTool[] {
+  const clientCaps = new Set(declaredClientCaps ?? []);
+  return tools.filter(
+    (tool) => !tool.requiredClientCaps?.some((requiredCap) => !clientCaps.has(requiredCap)),
+  );
+}

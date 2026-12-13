@@ -406,3 +406,8 @@ export function buildPrePromptContextBudgetStatus(params: {
     ...(params.sessionId ? { sessionId: params.sessionId } : {}),
   };
 }
+
+
+// --- symbol restored (sandbox r161) ---
+export const PREEMPTIVE_OVERFLOW_ERROR_TEXT =
+  "Context overflow: prompt too large for the model (precheck).";

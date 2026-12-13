@@ -668,3 +668,58 @@ export function renderRateLimitRetryExhaustion(
     ? `Automatic rate-limit recovery is disabled${scope} for this session (retry.provider.maxRetries: 0).`
     : `Rate-limit recovery stopped${scope} after ${retries} automatic ${retries === 1 ? "retry" : "retries"} without a completed model response. Check completed work before trying again.`;
 }
+
+
+// --- symbol restored (sandbox auto-final) ---
+export function renderRateLimitResetCopy(params: RateLimitResetContext): string | undefined {
+  const { nowMs = Date.now(), rateLimitAccounts: accounts } = params;
+  const resetAt = params.rateLimitResetAt ?? 0;
+  if (resetAt - nowMs <= 60_000 || !Number.isFinite(resetAt - nowMs)) {
+    return undefined;
+  }
+  const format = (at: number) => {
+    const remainingMs = at - nowMs;
+    const unit = remainingMs >= 86_400_000 ? "day" : remainingMs >= 3_600_000 ? "hour" : "minute";
+    const divisor = unit === "day" ? 86_400_000 : unit === "hour" ? 3_600_000 : 60_000;
+    const options: Intl.DateTimeFormatOptions = {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+      timeZone: params.timeZone,
+    };
+    try {
+      return `${new Intl.RelativeTimeFormat(params.locale).format(Math.ceil(remainingMs / divisor), unit)} (${new Intl.DateTimeFormat(params.locale, options).format(at)})`;
+    } catch {
+      // Invalid saved display preferences must not hide the provider's reset.
+      return `${new Intl.RelativeTimeFormat("en").format(Math.ceil(remainingMs / divisor), unit)} (${new Date(at).toISOString()})`;
+    }
+  };
+  const provider = params.provider?.trim() && resolveProviderDisplayName(params.provider.trim());
+  const model = params.model?.trim();
+  const route = provider && model ? `${provider} (${model})` : provider || model || "This model";
+  // The enforced reset stays the latest; account facts only add which account resets first.
+  if (accounts && accounts.earliest.at > nowMs) {
+    return `⚠️ Retry with account ${accounts.earliest.account} ${format(accounts.earliest.at)}. Account ${accounts.latest.account} resets ${format(accounts.latest.at)}. To try sooner, choose another model or set up fallbacks in Settings.`;
+  }
+  return `⚠️ ${route} is ${params.overloaded ? "overloaded" : "rate-limited"}. The provider says to retry ${format(resetAt)}. Choose another model in the model picker, or configure Model fallbacks in Settings (\`agents.defaults.model.fallbacks\`).`;
+}
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export const TEMPORARY_AUTHORIZATION_COPY = {
+  auth_unavailable: `OpenClaw couldn't check your sign-in. ${RETRY_SIGN_IN_CHECK}`,
+  refresh_contention: `Another sign-in is still in progress. ${RETRY_SIGN_IN_CHECK}`,
+};
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export const ACCESS_PROGRAM_UNAVAILABLE_USER_TEXT =
+  "This model can't use this chat's Daybreak setting. Turn Daybreak off for this chat, or choose another model.";
+
+
+// --- symbol restored (sandbox r130) ---
+export const TLS_CERTIFICATE_ERROR_USER_TEXT =
+  "Couldn't connect securely to the AI service. For details, open Settings → Logs in the OpenClaw app or run `openclaw logs --follow`.";

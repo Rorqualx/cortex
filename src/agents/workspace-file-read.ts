@@ -218,7 +218,7 @@ function projectForPrompt(filePath: string, content: string): string {
     : content;
 }
 
-function isTransientWorkspaceReadError(error: unknown): boolean {
+export function isTransientWorkspaceReadError(error: unknown): boolean {
   if (error && typeof error === "object") {
     if (
       "code" in error &&
@@ -308,4 +308,13 @@ export async function loadWorkspaceBootstrapFiles(
     }
   }
   return result;
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function workspaceFileSourceIdentitiesMatch(left: object, right: object): boolean {
+  const leftIdentity = workspaceFileSourceIdentities.get(left);
+  const rightIdentity = workspaceFileSourceIdentities.get(right);
+  return leftIdentity?.[2] === rightIdentity?.[2];
 }

@@ -379,3 +379,19 @@ export function resolveActiveErrorContext(params: {
 } {
   return resolveReportedModelRef(params);
 }
+
+
+// --- symbol restored (sandbox targeted) ---
+
+export function resolveFinalMessageRawText(
+  lastAssistant: AssistantHistoryMessage | undefined,
+): string | undefined {
+  if (
+    !lastAssistant ||
+    lastAssistant.stopReason === "toolUse" ||
+    lastAssistant.content.some(isRunnerToolCallBlock)
+  ) {
+    return undefined;
+  }
+  return resolveFinalAssistantRawText(lastAssistant);
+}

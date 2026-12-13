@@ -20,3 +20,26 @@ export function resolveRealpathOrAbsolute(value: string): string {
 // Boundary path resolution keeps alias expansion and realpath checks in one
 // shared contract before file IO happens.
 export { resolveRootPath, resolveRootPathSync } from "@openclaw/fs-safe/advanced";
+
+
+// --- symbol restored (sandbox r126) ---
+export function resolveIdentityPathViaExistingAncestorSync(targetPath: string): string {
+  const fallback = path.resolve(targetPath);
+  const missingSegments: string[] = [];
+  let cursor = fallback;
+
+  while (true) {
+    try {
+      // Identity aliases must converge even after an intermediate realpath failure,
+      // or ownership and lock callers can split one resource into separate identities.
+      return path.join(fs.realpathSync.native(cursor), ...missingSegments.toReversed());
+    } catch {
+      const parent = path.dirname(cursor);
+      if (parent === cursor) {
+        return fallback;
+      }
+      missingSegments.push(path.basename(cursor));
+      cursor = parent;
+    }
+  }
+}

@@ -20,7 +20,7 @@ export function fetchWithProviderHttpGuard(
 }
 
 /** Returns the current process-lifecycle provider dispatcher pool generation. */
-function getProviderTransportDispatcherPool(): PinnedDispatcherPool {
+export function getProviderTransportDispatcherPool(): PinnedDispatcherPool {
   if (!activePool) {
     activePool = new PinnedDispatcherPool();
     setProviderTransportDispatcherPoolActive(true);

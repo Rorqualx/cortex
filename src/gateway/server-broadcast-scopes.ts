@@ -198,3 +198,134 @@ export function hasEventScope(
         (ownRunQuestion && operatorScopeSatisfied("operator.sessions.write", scopes))))
   );
 }
+
+
+// --- symbol restored (sandbox r181) ---
+export function isPublicationTransportEventAllowed(
+  client: GatewayWsClient,
+  event: string,
+  payload: unknown,
+  stateVersion: unknown,
+): boolean {
+  if (
+    !client.internal?.publicationTransport &&
+    !client.connect.scopes?.some(isPublicationTransportScope)
+  ) {
+    return true;
+  }
+  const fields =
+    event === "tick" && isPlainEventPayload(payload)
+      ? Object.getOwnPropertyDescriptors(payload)
+      : undefined;
+  return Boolean(
+    fields &&
+    Reflect.ownKeys(fields).length === 1 &&
+    fields.ts &&
+    "value" in fields.ts &&
+    typeof fields.ts.value === "number" &&
+    Number.isFinite(fields.ts.value) &&
+    stateVersion === undefined,
+  );
+}
+
+
+// --- symbol restored (sandbox r182) ---
+export function isTargetedTranscriptionEvent(payload: unknown, targeted: boolean): boolean {
+  return (
+    targeted &&
+    isPlainEventPayload(payload) &&
+    typeof Object.getOwnPropertyDescriptor(payload, "transcriptionSessionId")?.value === "string"
+  );
+}
+
+
+// --- symbol restored (sandbox r182) ---
+export function metadataInvalidationFragment(
+  event: string,
+  payload: unknown,
+): string | null | undefined {
+  if (
+    event !== "chat.metadata.changed" &&
+    event !== GATEWAY_EVENT_CATALOG_ROUTES_CHANGED &&
+    event !== "plugins.controlUi.changed"
+  ) {
+    return undefined;
+  }
+  if (!isPlainEventPayload(payload)) {
+    return null;
+  }
+  const keys = Reflect.ownKeys(payload);
+  if (keys.length === 0) {
+    return ',"payload":{}';
+  }
+  if (event === "plugins.controlUi.changed") {
+    const field = Object.getOwnPropertyDescriptor(payload, "revision");
+    return keys.length === 1 &&
+      field?.enumerable &&
+      "value" in field &&
+      typeof field.value === "string" &&
+      /^[a-f0-9]{64}$/u.test(field.value)
+      ? `,"payload":{"revision":"${field.value}"}`
+      : null;
+  }
+  if (event === GATEWAY_EVENT_CATALOG_ROUTES_CHANGED) {
+    const field = Object.getOwnPropertyDescriptor(payload, "generation");
+    return keys.length === 1 &&
+      field?.enumerable &&
+      "value" in field &&
+      Number.isSafeInteger(field.value) &&
+      field.value >= 0
+      ? `,"payload":{"generation":${field.value}}`
+      : null;
+  }
+  const fields: Record<string, boolean> = {};
+  for (const key of keys) {
+    if (key !== "modelSelectionChanged" && key !== "modelCatalogChanged" && key !== "authChanged") {
+      return null;
+    }
+    const field = Object.getOwnPropertyDescriptor(payload, key);
+    if (
+      !field?.enumerable ||
+      !("value" in field) ||
+      typeof field.value !== "boolean" ||
+      (key === "modelSelectionChanged" && !field.value)
+    ) {
+      return null;
+    }
+    fields[key] = field.value;
+  }
+  return `,"payload":${JSON.stringify(fields)}`;
+}
+
+
+// --- symbol restored (sandbox r182) ---
+export function resolveBroadcastSessionScope(
+  payload: unknown,
+  explicit: readonly string[] | undefined,
+  explicitAgentId: string | undefined,
+): { sessionKeys: readonly string[]; agentId?: string } {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return {
+      sessionKeys: explicit ?? [],
+      ...(explicitAgentId ? { agentId: explicitAgentId } : {}),
+    };
+  }
+  // SAFETY: Internal event envelopes supply these optional fields; consumed values are checked below.
+  const record = payload as {
+    sessionKey?: unknown;
+    agentId?: unknown;
+    suggestion?: { sessionKey?: unknown; agentId?: unknown };
+    request?: { sessionKey?: unknown; agentId?: unknown };
+  };
+  const source = [record, record.suggestion, record.request].find(
+    (candidate) => typeof candidate?.sessionKey === "string" && candidate.sessionKey.trim(),
+  );
+  const sessionKey = typeof source?.sessionKey === "string" ? source.sessionKey.trim() : "";
+  const agentId =
+    explicitAgentId ??
+    (typeof source?.agentId === "string" ? source.agentId.trim() || undefined : undefined);
+  return {
+    sessionKeys: explicit?.length ? explicit : sessionKey ? [sessionKey] : [],
+    ...(agentId ? { agentId } : {}),
+  };
+}

@@ -462,3 +462,23 @@ function evictPriorLifecycleEmbeddedRuns(): void {
 }
 
 registerAgentEventLifecycleRotationHandler("embedded-agent-runs", evictPriorLifecycleEmbeddedRuns);
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export const ACTIVE_EMBEDDED_RUNS = embeddedRunState.activeRuns;
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export const ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY = embeddedRunState.sessionIdsByKey;
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export const ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_FILE = embeddedRunState.sessionIdsByFile;
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export const EMBEDDED_RUN_WAITERS = embeddedRunState.waiters;
+
+
+// --- symbol restored (sandbox r150) ---
+export const ACTIVE_EMBEDDED_RUN_REGISTRATIONS = embeddedRunState.activeRunRegistrations;

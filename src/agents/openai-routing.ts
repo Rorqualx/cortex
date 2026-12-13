@@ -177,3 +177,59 @@ export function modelSelectionShouldEnsureCodexPlugin(params: {
     }) === "codex"
   );
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function resolveOpenAIRuntimeProvider(params: {
+  provider: string;
+  harnessRuntime?: string;
+  agentHarnessId?: string;
+  authProfileProvider?: string;
+  authProfileId?: string;
+  config?: OpenClawConfig;
+  workspaceDir?: string;
+}): string {
+  return isOpenAIProvider(params.provider) ? OPENAI_PROVIDER_ID : params.provider;
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function listOpenAIAuthProfileProvidersForAgentRuntime(params: {
+  provider: string;
+  harnessRuntime?: string;
+  agentHarnessId?: string;
+  config?: OpenClawConfig;
+}): string[] {
+  if (!isOpenAIProvider(params.provider)) {
+    return [params.provider];
+  }
+  return [OPENAI_PROVIDER_ID];
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function resolveContextConfigProviderForRuntime(params: {
+  provider: string;
+  runtimeId?: string;
+  config?: OpenClawConfig;
+}): string {
+  return isOpenAIProvider(params.provider) ? OPENAI_PROVIDER_ID : params.provider;
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function resolveSelectedOpenAIRuntimeProvider(params: {
+  provider: string;
+  harnessRuntime?: string;
+  agentHarnessId?: string;
+  authProfileProvider?: string;
+  authProfileId?: string;
+  config?: OpenClawConfig;
+  workspaceDir?: string;
+}): string {
+  return isOpenAIProvider(params.provider) ? OPENAI_PROVIDER_ID : params.provider;
+}

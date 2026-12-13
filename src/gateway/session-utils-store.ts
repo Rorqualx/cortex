@@ -651,3 +651,64 @@ export async function listAgentsForGateway(
     agents,
   };
 }
+
+
+// --- symbols restored (sandbox r118) ---
+export function loadGatewaySessionEntry(
+  sessionKey: string,
+  opts?: Pick<SessionEntryReadScope, "agentId" | "clone" | "projection" | "env">,
+  cfg?: OpenClawConfig,
+) {
+  return loadSessionEntryWithMode(sessionKey, opts, false, cfg);
+}
+
+function loadSessionEntryWithMode(
+  sessionKey: string,
+  opts:
+    | (Pick<SessionEntryReadScope, "agentId" | "clone" | "projection" | "env"> & {
+        targetDiscoveryCache?: GatewaySessionStoreDiscoveryCache;
+      })
+    | undefined,
+  readOnly: boolean,
+  cfg: OpenClawConfig = getRuntimeConfig(),
+) {
+  const key = normalizeOptionalString(sessionKey) ?? "";
+  const target = resolveGatewaySessionStoreTargetWithStore({
+    cfg,
+    key,
+    exactRead: true,
+    readOnly,
+    projection: opts?.projection,
+    env: opts?.env,
+    targetDiscoveryCache: opts?.targetDiscoveryCache,
+    ...(opts?.clone === false ? { clone: false } : {}),
+    ...(opts?.agentId ? { agentId: opts.agentId } : {}),
+  });
+  const storePath = target.storePath;
+  const store = target.store;
+  if (!readOnly) {
+    omitInternalSessionEffectsEntries(store, target.storeKeys);
+  }
+  const canonicalMatch = findCanonicalStoreMatch(store, target.storeKeys);
+  const legacyKey = canonicalMatch?.key !== target.canonicalKey ? canonicalMatch?.key : undefined;
+  const entry =
+    readOnly && opts?.clone !== false && canonicalMatch?.entry
+      ? structuredClone(canonicalMatch.entry)
+      : canonicalMatch?.entry;
+  return {
+    cfg,
+    agentId: target.agentId,
+    storePath,
+    store,
+    ...(target.readSource ? { readSource: target.readSource } : {}),
+    ...(target.capturedReadSource ? { capturedReadSource: target.capturedReadSource } : {}),
+    ...(target.capturedReadSources ? { capturedReadSources: target.capturedReadSources } : {}),
+    ...(target.lifecycleTimestamps ? { lifecycleTimestamps: target.lifecycleTimestamps } : {}),
+    entry,
+    canonicalKey: target.canonicalKey,
+    storeKeys: target.storeKeys,
+    legacyKey,
+  };
+}
+
+export { loadGatewaySessionEntry as loadSessionEntry };

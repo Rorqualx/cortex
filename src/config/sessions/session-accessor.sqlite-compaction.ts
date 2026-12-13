@@ -164,3 +164,121 @@ export function persistCompactionBoundaryWithSessionEntryInWorker(
     { operationLabel: "session.compaction-boundary" },
   );
 }
+
+
+// --- base-era symbols restored (sandbox experiment) ---
+
+function persistCompactionBoundary(
+  scope: CompactionScope,
+  params: CompactionParams & { initialWriterRunId?: string },
+  worker?: CompactionWorkerContext,
+): CompactionBoundaryOperations["session.transcript.compactionBoundary"]["output"] {
+  const fencedScope = withOwnedSessionTranscriptWriterFence(scope);
+  const resolved = resolveSqliteTranscriptScope(fencedScope);
+  const preparedScope = withOwnedSessionTranscriptWriterFence(params.prepared.scope);
+  const preparedTarget = resolveSqliteTranscriptScope(preparedScope);
+  if (
+    preparedTarget.agentId !== resolved.agentId ||
+    preparedTarget.sessionId !== resolved.sessionId ||
+    preparedTarget.sessionKey !== resolved.sessionKey ||
+    resolveOpenClawAgentSqlitePath(toDatabaseOptions(preparedTarget)) !==
+      resolveOpenClawAgentSqlitePath(toDatabaseOptions(resolved))
+  ) {
+    throw new SessionTranscriptWriterClaimReboundError();
+  }
+  return runOpenClawAgentWriteTransaction(
+    (database) => {
+      if (worker && database.db !== worker.database) {
+        throw new Error("Session compaction lost its borrowed canonical connection");
+      }
+      worker?.admit("transaction");
+      assertOwnedTranscriptWriteCommit(fencedScope);
+      assertOwnedTranscriptWriteCommit(preparedScope);
+      let initialEntry: InitialSessionEntryCommit | undefined;
+      if (params.prepared.initializeEntry) {
+        const entry = { sessionId: resolved.sessionId, updatedAt: Date.now() };
+        if (worker) {
+          initialEntry = ensureSessionEntryInTransaction(
+            database,
+            preparedTarget,
+            preparedScope,
+            entry,
+            params.initialWriterRunId,
+          );
+          if (initialEntry.fence) {
+            Object.assign(fencedScope, initialEntry.fence);
+            Object.assign(preparedScope, initialEntry.fence);
+          }
+        }
+        if (!(worker ? initialEntry?.owned : ensureSessionEntrySync(preparedScope, entry))) {
+          throw new Error("Session transcript header was not persisted");
+        }
+        getOwnedSessionTranscriptInitialWriter({ sessionTarget: preparedScope })?.assertActive();
+      }
+      assertLockedTranscriptWriteAllowed(database, resolved, fencedScope);
+      assertLockedTranscriptWriteAllowed(database, resolved, preparedScope);
+      const event = {
+        ...params.prepared.event,
+        parentId: resolveTranscriptMessageAppendParent(database, resolved.sessionId, {
+          parentId: params.prepared.event.parentId,
+          appendIntent: params.prepared.appendIntent,
+        }),
+      };
+      let projectionNeedsReconcile = false;
+      const appended = appendTranscriptEventSnapshotSync(
+        preparedScope,
+        event,
+        { expectedMutationAt: params.prepared.expectedMutationAt },
+        worker
+          ? {
+              scheduleProjectionReconcile: false,
+              onProjectionReconcileNeeded: () => {
+                projectionNeedsReconcile = true;
+              },
+            }
+          : undefined,
+      );
+      const committed = requireTranscriptEventAppendSnapshot(
+        appended,
+        `Session transcript entry was not persisted: ${event.id}`,
+      );
+      assertOwnedTranscriptWriteCommit(fencedScope);
+      assertOwnedTranscriptWriteCommit(preparedScope);
+      const fresh = readSessionEntryRow(database, resolved.sessionKey)?.entry;
+      const refusal = resolveTranscriptAppendRefusal(fresh, resolved, fencedScope);
+      if (refusal) {
+        throw new SessionTranscriptWriterClaimReboundError(refusal);
+      }
+      const entry = projectCanonicalSessionEntryShape({
+        ...fresh!,
+        ...projectCompactionAccountingPatch(fresh!, {
+          compactionKind: "context-engine",
+          transcriptByteCompactionLatch: params.transcriptByteCompactionLatch,
+        }),
+      });
+      writeSessionEntry(database, resolved.sessionKey, entry, {
+        previousEntry: fresh,
+        canonicalPreviousEntry: fresh,
+      });
+      worker?.admit("commit");
+      return {
+        committed: {
+          result: event,
+          before: committed.before,
+          after: committed.after,
+        },
+        initialEntry,
+        projectionNeedsReconcile,
+      };
+    },
+    toDatabaseOptions(resolved),
+    { operationLabel: "session.compaction-boundary" },
+  );
+}
+
+export function persistCompactionBoundaryWithSessionEntrySync(
+  scope: CompactionScope,
+  params: CompactionParams,
+): CommittedCompactionAppend {
+  return persistCompactionBoundary(scope, params).committed;
+}

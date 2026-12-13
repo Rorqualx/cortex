@@ -71,3 +71,9 @@ export function prepareCompaction(
 }
 
 export { serializeConversation } from "./utils.js";
+
+
+// --- symbol restored (sandbox r143) ---
+export type CompactionSummaryPrompt =
+  | { kind: "turn-prefix" }
+  | { kind: "custom"; instructions: string };

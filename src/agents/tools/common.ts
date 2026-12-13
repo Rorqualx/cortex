@@ -412,3 +412,20 @@ export function parseAvailableTags(raw: unknown): AvailableTag[] | undefined {
   // Return undefined instead of empty array to avoid accidentally clearing all tags
   return result.length ? result : undefined;
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function payloadTextResult<TDetails>(payload: TDetails): AgentToolResult<TDetails> {
+  return textResult(stringifyToolPayload(payload), payload);
+}
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function failedTextResult<TDetails extends { status: "failed" }>(
+  text: string,
+  details: TDetails,
+): AgentToolResult<TDetails> {
+  return textResult(text, details);
+}

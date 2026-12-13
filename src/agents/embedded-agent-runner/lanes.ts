@@ -34,3 +34,13 @@ export function resolveGlobalLane(
   }
   return cleaned ? cleaned : CommandLane.Main;
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function resolveSessionLane(key: string) {
+  const cleaned = key.trim() || CommandLane.Main;
+  return cleaned.startsWith("session:") ? cleaned : `session:${cleaned}`;
+}
+
+export { resolveSessionLane as resolveEmbeddedSessionLane };

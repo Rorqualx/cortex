@@ -129,3 +129,9 @@ export function wrapPromptDataBlock(params: PromptDataBlockParams): string {
   }
   return [`${params.label}:`, "<prompt-data>", escaped, "</prompt-data>"].join("\n");
 }
+
+
+// --- symbol restored (sandbox r185) ---
+export function wrapUntrustedPromptDataBlock(params: PromptDataBlockParams): string {
+  return wrapPromptDataBlockWithTag({ ...params, tagName: "untrusted-text" });
+}

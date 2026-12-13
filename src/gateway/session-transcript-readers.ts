@@ -387,3 +387,5 @@ export async function readSessionConversationBindingAsync(
     params: { target, conversationRef },
   });
 }
+
+export { attachOpenClawTranscriptMeta } from "./session-transcript-entry-message.js";

@@ -22,3 +22,5 @@ export {
 export { getSessionDefaults } from "./session-utils-model.js";
 export { resolveGatewayModelSupportsImages } from "./session-utils-model.js";
 export { listProjectedSessions } from "./session-utils-list.js";
+
+export { loadSessionEntry } from "./session-utils-store.js";

@@ -594,3 +594,14 @@ export async function markSessionAbortTarget(params: {
     throw error;
   }
 }
+
+
+// --- base-era symbols restored (sandbox auto-port v2) ---
+
+export function cloneSessionEntries(
+  store: Record<string, SessionEntry>,
+): Record<string, SessionEntry> {
+  return Object.fromEntries(
+    Object.entries(store).map(([sessionKey, entry]) => [sessionKey, { ...entry }]),
+  );
+}

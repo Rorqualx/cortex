@@ -210,3 +210,10 @@ export function sessionHasAutomation(
       : undefined;
   return identity ? current.keys.has(identity) : false;
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function claimSessionAutomationEpoch(): number {
+  return ++epochCounter;
+}

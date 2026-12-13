@@ -403,3 +403,9 @@ export async function dropAbortedFollowups(
   queue.wake();
   return sources.length;
 }
+
+
+// --- symbol restored (sandbox r119) ---
+export function clearFollowupDrainCallback(key: string): void {
+  FOLLOWUP_RUN_CALLBACKS.delete(key);
+}

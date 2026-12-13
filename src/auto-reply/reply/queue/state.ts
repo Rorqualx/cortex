@@ -291,3 +291,7 @@ export function refreshQueuedFollowupSession(params: {
     rewriteRun(item.run);
   }
 }
+
+
+// --- symbol restored (sandbox r121, depth-walker) ---
+export const FOLLOWUP_QUEUES = resolveGlobalMap<string, FollowupQueueState>(FOLLOWUP_QUEUES_KEY);

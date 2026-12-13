@@ -720,3 +720,53 @@ export function completePromptCacheObservation(
       }
     : null;
 }
+
+
+// --- symbol restored (sandbox auto-final) ---
+export function declarePromptSystemPromptRebuild(params: PromptCacheIdentity): void {
+  markSessionTrackers(params, (tracker) => {
+    tracker.systemPromptRebuilt = true;
+  });
+}
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export function declarePromptToolPin(params: PromptCacheIdentity): void {
+  markSessionTrackers(params, (tracker) => {
+    tracker.toolPinChanged = true;
+  });
+}
+
+
+// --- symbol restored (sandbox r125) ---
+export function clearPromptCacheObservations(sessionId?: string): void {
+  if (sessionId === undefined) {
+    trackers.clear();
+    retainedHistoryBytes = 0;
+    return;
+  }
+  for (const [key, tracker] of trackers) {
+    if (tracker.sessionId === sessionId) {
+      trackers.delete(key);
+      retainedHistoryBytes -= tracker.historyBytes;
+    }
+  }
+}
+
+
+// --- symbol restored (sandbox r150) ---
+export function readLastPromptCacheKeyFact(sessionKey: string) {
+  const chat = sessionKey.trim();
+  let last: PromptCacheTracker | undefined;
+  // Insertion order is request order: each new request re-inserts its tracker.
+  for (const tracker of trackers.values()) {
+    if (tracker.sessionKey === chat) {
+      last = tracker;
+    }
+  }
+  if (last?.requestCacheKeyPresent === undefined) {
+    return undefined;
+  }
+  const { provider, modelId, modelApi } = last.snapshot;
+  return { provider, modelId, modelApi, cacheKeyPresent: last.requestCacheKeyPresent };
+}

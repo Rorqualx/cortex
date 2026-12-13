@@ -518,3 +518,20 @@ export async function patchSessionEntryWithKey(
   const entry = await patchSessionEntryCore(scope, update, options);
   return entry ? { sessionKey: normalizeStoreSessionKey(scope.sessionKey), entry } : null;
 }
+
+
+// --- base-era symbols restored (sandbox experiment) ---
+export function openSessionEntryReadView(
+  scope: Omit<SessionEntryListScope, "clone" | "readConsistency"> = {},
+): SessionEntryReadView {
+  return {
+    get: (sessionKey) =>
+      (isIncognitoSessionKey(sessionKey) ? loadExactSessionEntry : loadExactSessionEntryReadOnly)({
+        ...scope,
+        clone: false,
+        sessionKey,
+      })?.entry,
+    entries: () => listSessionEntriesReadOnly({ ...scope, clone: false }),
+  };
+}
+export { loadExactSessionEntryCandidatesReadOnlyBatch } from "./session-accessor.sqlite-exact-read.js";

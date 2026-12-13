@@ -121,3 +121,282 @@ export function compactNotifyOutput(value: string, maxChars = DEFAULT_NOTIFY_SNI
   const safe = Math.max(1, maxChars - 1);
   return `${truncateUtf16Safe(normalized, safe)}…`;
 }
+
+
+// --- upstream symbols restored into fork file (sandbox union) ---
+
+export function hasExitWake(session: ExitWakeFacts): boolean {
+  return (
+    session.notifyOnExit === true &&
+    // An explicit tools.exec.notifyOnExitEmptySuccess=false opt-out leaves silent success unannounced.
+    session.notifyOnExitEmptySuccess === true &&
+    session.notifySessionTarget !== undefined &&
+    (session.exitWakeAfterYield === true
+      ? session.processActivity?.deadlineAtMs !== undefined
+      : // A one-shot run's exit resumes it only through sessions_yield.
+        !isOneShotRunSessionKey(session.sessionKey))
+  );
+}
+
+
+// --- symbol restored (sandbox v5, home: src/agents/bash-tools.exec-runtime.ts) ---
+export function buildExecRuntimeErrorOutcome(params: {
+  error: unknown;
+  aggregated: string;
+  durationMs: number;
+}): ExecProcessOutcome {
+  return {
+    status: "failed",
+    exitCode: null,
+    exitSignal: null,
+    durationMs: params.durationMs,
+    aggregated: params.aggregated,
+    timedOut: false,
+    failureKind: "runtime-error",
+    reason: joinExecFailureOutput(params.aggregated, String(params.error)),
+  };
+}
+
+
+// --- symbol restored (sandbox v5, home: src/agents/bash-tools.exec-types.ts) ---
+export type ExecProcessOutcome =
+  | {
+      status: "completed";
+      exitCode: number;
+      exitSignal: NodeJS.Signals | number | null;
+      exitReason?: TerminationReason;
+      durationMs: number;
+      aggregated: string;
+      timedOut: false;
+      noOutputTimedOut?: boolean;
+    }
+  | {
+      status: "failed";
+      exitCode: number | null;
+      exitSignal: NodeJS.Signals | number | null;
+      exitReason?: TerminationReason;
+      durationMs: number;
+      aggregated: string;
+      timedOut: boolean;
+      noOutputTimedOut?: boolean;
+      failureKind: ExecProcessFailureKind;
+      oomScoreWrapperSelected?: boolean;
+      reason: string;
+    };
+
+/** Runtime defaults passed into exec/process tool factories. */
+export type ExecToolDefaults = {
+  hasCronTool?: boolean;
+  host?: ExecTarget;
+  mode?: ExecMode;
+  bypassHostApprovalFloors?: boolean;
+  security?: ExecSecurity;
+  ask?: ExecAsk;
+  trigger?: string;
+  continuesConversation?: boolean;
+  node?: string;
+  /** Default working directory for node-host execution only. */
+  nodeCwd?: string;
+  pathPrepend?: string[];
+  safeBins?: string[];
+  strictInlineEval?: boolean;
+  commandHighlighting?: boolean;
+  safeBinTrustedDirs?: string[];
+  safeBinProfiles?: Record<string, SafeBinProfileFixture>;
+  reviewer?: ExecReviewerConfig;
+  config?: OpenClawConfig;
+  /** Host-prepared non-secret environment and store projection exclusions. */
+  preparedRunEnvironment?: PreparedGitHubToolEnvironment;
+  /** An explicit snapshot, including an empty one, replaces local store access. */
+  preparedStoreEnvironment?: Readonly<SecretStoreExecEnvironment>;
+  autoReviewer?: ExecAutoReviewer;
+  /** Reads current attempt context only when a command needs review. */
+  reviewTranscript?: () => ExecAutoReviewTranscript | undefined;
+  agentId?: string;
+  backgroundMs?: number;
+  cleanupMs?: number;
+  timeoutSec?: number;
+  approvalWarningText?: string;
+  approvalFollowupText?: string;
+  approvalFollowup?: ExecApprovalFollowupFactory;
+  approvalFollowupMode?: "agent" | "direct";
+  approvalRunningNoticeMs?: number;
+  sandbox?: BashSandboxConfig;
+  /** Immutable session policy that forbids execution outside its provisioned sandbox. */
+  sandboxRequired?: boolean;
+  elevated?: ExecElevatedDefaults;
+  allowBackground?: boolean;
+  /** Final run-local availability of the process continuation tool. */
+  processToolAvailabilityRef?: { value?: boolean };
+  scopeKey?: string;
+  sessionKey?: string;
+  /** Executing session when tool policy is borrowed from a different session. */
+  runSessionKey?: string;
+  /** Stable agent run that owns any approval created by this tool. */
+  runId?: string;
+  /** Exact admitted execution instance that owns secret-egress proxy access. */
+  operationalRunInstance?: OperationalRunInstanceRef;
+  /** Durable session that receives detached exec completion events and approval followups. */
+  notifySessionKey?: string;
+  /** Ephemeral session UUID active when this exec tool was built. Regenerated
+   *  on `/new` and `/reset`, so it pins exec-approval followups to the original
+   *  session instance and lets stale followups drop after a session rebind. */
+  sessionId?: string;
+  /** `session.store` template from the runtime config. Lets the direct/denied
+   *  exec approval followup path resolve the session key's current sessionId and
+   *  drop the followup when the key was rebound by `/new` or `/reset`. */
+  sessionStore?: string;
+  /** @deprecated SDK declaration compatibility; coding-tool routing comes from config. */
+  mainKey?: string;
+  /** @deprecated SDK declaration compatibility; coding-tool routing comes from config. */
+  sessionScope?: "per-sender" | "global";
+  /** Start-time routing policy for detached exec system events. */
+  eventRouting?: EventSessionRoutingPolicy;
+  messageProvider?: string;
+  currentChannelId?: string;
+  currentThreadTs?: string;
+  /** Channel-owned sender/chat metadata. Exec subprocesses receive only sender/chat IDs. */
+  channelContext?: PluginHookChannelContext;
+  accountId?: string;
+  approvalReviewerDeviceId?: string;
+  /** Deny approval-requiring commands without creating operator approval events. */
+  nonInteractiveApproval?: boolean;
+  notifyOnExit?: boolean;
+  notifyOnExitEmptySuccess?: boolean;
+  cwd?: string;
+}
+
+
+// --- symbol restored (sandbox auto-final2) ---
+export const EXEC_WAIT_RECIPE =
+  "To wait for a condition or a time, run one command that loops until it holds, exits non-zero on failure states and prints the result. To wait on a change you caused, pin the expected state: for example, wait for the exact commit you pushed and exit non-zero if it moved.";
+
+
+// --- symbol restored (sandbox r130) ---
+export function renderExecDroppedOutputNote(session: ExecDroppedOutputFacts): string {
+  if (session.totalOutputChars <= session.output.length) {
+    return "";
+  }
+  const file = session.outputFile
+    ? renderExecOutputFile(session.outputFile)
+    : session.logPath && formatFullOutputFooter(session.logPath);
+  return file ? `[earlier output omitted here; ${file}]\n\n` : EXEC_RETENTION_CAP_NOTE;
+}
+
+
+// --- symbol restored (sandbox r137) ---
+export function describeExitWake(session: ExitWakeFacts): string | undefined {
+  if (!hasExitWake(session)) {
+    return undefined;
+  }
+  return session.exitWakeAfterYield
+    ? "This run resumes with its result when it exits, silent success included, if you call sessions_yield. If only waiting remains, call sessions_yield"
+    : "Its exit wakes this conversation with the result, silent success included. If only waiting remains, end this turn";
+}
+
+
+// --- symbol restored (sandbox r151) ---
+export function renderExecOutputFile(file: PrivateTempFileStream): string {
+  const limit = file.limitReached
+    ? `; output after the ${EXEC_OUTPUT_FILE_MAX_BYTES}-byte file limit was discarded`
+    : "";
+  return `${formatFullOutputFooter(file.path)} (${file.bytes} bytes${limit})`;
+}
+
+
+// --- symbol restored (sandbox r177) ---
+export function buildExecExitOutcome(params: {
+  exit: RunExit;
+  aggregated: string;
+  durationMs: number;
+  timeoutSec: number | null | undefined;
+  processContinuationAvailable: boolean;
+}): ExecProcessOutcome {
+  const exitCode = params.exit.exitCode ?? 0;
+  const isNormalExit = params.exit.reason === "exit";
+  const isShellFailure = exitCode === 126 || exitCode === 127;
+  const status: ExecProcessOutcome["status"] =
+    isNormalExit && !isShellFailure ? "completed" : "failed";
+  if (status === "completed") {
+    const exitMsg = exitCode !== 0 ? `\n\n(Command exited with code ${exitCode})` : "";
+    return {
+      status: "completed",
+      exitCode,
+      exitSignal: params.exit.exitSignal,
+      exitReason: params.exit.reason,
+      durationMs: params.durationMs,
+      aggregated: (exitMsg ? renderExecOutputText(params.aggregated) : params.aggregated) + exitMsg,
+      timedOut: false,
+      noOutputTimedOut: params.exit.noOutputTimedOut,
+    };
+  }
+  const failureKind: ExecExitFailureKind =
+    params.exit.reason === "memory-limit"
+      ? "memory-limit"
+      : isShellFailure
+        ? exitCode === 127
+          ? "shell-command-not-found"
+          : "shell-not-executable"
+        : params.exit.reason === "overall-timeout"
+          ? "overall-timeout"
+          : params.exit.reason === "no-output-timeout"
+            ? "no-output-timeout"
+            : params.exit.exitSignal != null
+              ? "signal"
+              : "aborted";
+  let reason: string;
+  switch (failureKind) {
+    case "memory-limit":
+      reason =
+        "Command killed for exceeding its host memory bound. Reduce concurrency or input size, or split the work.";
+      break;
+    case "shell-command-not-found":
+      reason = "Command not found";
+      break;
+    case "shell-not-executable":
+      reason = "Command not executable (permission denied)";
+      break;
+    case "overall-timeout": {
+      const timeoutText =
+        typeof params.timeoutSec === "number" && params.timeoutSec > 0
+          ? `Command timed out after ${params.timeoutSec} seconds.`
+          : "Command timed out.";
+      const retryGuidance = appendExecTimeoutRetryGuidance(timeoutText, failureKind);
+      reason = params.processContinuationAvailable
+        ? `${retryGuidance}\n\nIf it should keep running, start it with exec background=true or yieldMs so OpenClaw can register a pollable process session. Do not rely on shell backgrounding with a trailing &.`
+        : retryGuidance;
+      break;
+    }
+    case "no-output-timeout":
+      reason = appendExecTimeoutRetryGuidance("Command timed out waiting for output.", failureKind);
+      break;
+    case "signal":
+      reason = `Command aborted by signal ${params.exit.exitSignal}`;
+      break;
+    case "aborted":
+      reason = "Command aborted before exit code was captured";
+      break;
+    default:
+      throw new Error("Unsupported exec failure kind");
+  }
+  return {
+    status: "failed",
+    exitCode: params.exit.exitCode,
+    exitSignal: params.exit.exitSignal,
+    exitReason: params.exit.reason,
+    durationMs: params.durationMs,
+    aggregated: params.aggregated,
+    timedOut: params.exit.timedOut,
+    noOutputTimedOut: params.exit.noOutputTimedOut,
+    failureKind,
+    oomScoreWrapperSelected: params.exit.oomScoreWrapperSelected,
+    message: reason,
+    reason: joinExecFailureOutput(params.aggregated, reason),
+  };
+}
+
+
+// --- symbol restored (sandbox r181) ---
+export function joinExecFailureOutput(aggregated: string, reason: string) {
+  return aggregated ? `${aggregated}\n\n${reason}` : reason;
+}

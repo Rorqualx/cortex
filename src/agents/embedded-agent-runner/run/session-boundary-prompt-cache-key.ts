@@ -26,3 +26,25 @@ export function resolveSessionBoundaryPromptCacheKey(params: {
   ]);
   return `openclaw-${sha256HexPrefixCore(scope, 32)}`;
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function resolveWebchatPromptCacheKey(params: {
+  agentId: string;
+  model: string;
+  provider: string;
+  sessionKey: string;
+}): string {
+  const digest = sha256HexPrefixCore(
+    [
+      "v1",
+      params.provider.trim().toLowerCase(),
+      params.model.trim(),
+      normalizeAgentId(params.agentId),
+      params.sessionKey,
+    ].join("\0"),
+    32,
+  );
+  return `openclaw-webchat-${digest}`;
+}

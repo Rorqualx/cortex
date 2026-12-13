@@ -720,7 +720,7 @@ function listPluginDoctorSessionRouteStateOwners(
 }
 
 /** Resolve plugin-owned agent IDs whose core session stores need migration. */
-function listPluginDoctorSessionStoreAgentIds(
+export function listPluginDoctorSessionStoreAgentIds (
   params: PluginDoctorRegistryParams,
   entries: readonly PluginDoctorContractEntry[],
 ): string[] {
@@ -1040,6 +1040,63 @@ function resolveLiveDoctorInventoryFromRecords(
             migration.doctorOnly === true ? { doctorOnly: true as const } : {},
             migration.phase === "after-session-repair" ? { phase: migration.phase } : {},
           ),
+      ),
+    );
+  }
+
+  return {
+    records,
+    knownPluginIds: [...new Set([...bundledInventory.knownPluginIds, ...records.map((r) => r.id)])],
+    sessionStoreOwnerPluginIds: records
+      .filter((record) => record.doctorContract?.resolveSessionStoreAgentIds === true)
+      .map((record) => record.id),
+    descriptors,
+    unresolvedPluginIds: [],
+  };
+}
+
+
+// --- symbol restored (sandbox r153) ---
+export function resolveLivePluginDoctorStateMigrationInventory(params: {
+  config: OpenClawConfig;
+  env: NodeJS.ProcessEnv;
+}): PluginDoctorStateMigrationInventory {
+  const bundledInventory = listPluginDoctorStateMigrationInventory(params);
+  let records: PluginManifestRegistryRecord[];
+  try {
+    records = resolvePluginDoctorStateMigrationRecords({
+      ...params,
+      artifactPreservingReadOnly: true,
+    });
+  } catch (error) {
+    // Keep metadata for an early refusal, but never treat failed live discovery as
+    // a complete empty inventory. Preparation may refresh it after schema repair.
+    return {
+      ...bundledInventory,
+      unresolvedPluginIds: [],
+      resolutionFailure: {
+        code: "plugin-inventory-unavailable",
+        message: `Could not resolve live plugin migration inventory: ${formatErrorMessage(error)}`,
+      },
+    };
+  }
+
+  const descriptors: PluginDoctorStateMigrationInventory["descriptors"] = [];
+  for (const record of records) {
+    const declaration = record.doctorContract?.stateMigrations;
+    if (Array.isArray(declaration)) {
+      descriptors.push(
+        ...declaration.map((migration) => Object.assign({ pluginId: record.id }, migration)),
+      );
+      continue;
+    }
+    descriptors.push(
+      ...loadPluginDoctorStateMigrationEntries([record]).map(({ pluginId, migration }) =>
+        Object.assign(
+          { pluginId, id: migration.id },
+          migration.doctorOnly === true ? { doctorOnly: true as const } : {},
+          migration.phase === "after-session-repair" ? { phase: migration.phase } : {},
+        ),
       ),
     );
   }

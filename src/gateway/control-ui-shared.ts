@@ -86,3 +86,16 @@ export function resolveControlUiWebPushUrl(cfg: OpenClawConfig, relativePath: st
   const gatewayUrl = `${publicOrigin.replace(/^https:/u, "wss:").replace(/^http:/u, "ws:")}${basePath}`;
   return `${relativePath}#${new URLSearchParams({ gatewayUrl })}`;
 }
+
+
+// --- symbol restored (sandbox r181) ---
+export function resolveNotificationLinkUrl(
+  cfg: OpenClawConfig,
+  relativePath: string,
+): string | undefined {
+  const origin = resolveOpenClawIdLinkOrigin() ?? resolveGatewayPublicOrigin(cfg);
+  if (!origin) {
+    return undefined;
+  }
+  return `${origin}${normalizeControlUiBasePath(cfg.gateway?.controlUi?.basePath)}/${relativePath}`;
+}

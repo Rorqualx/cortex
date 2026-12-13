@@ -96,3 +96,22 @@ export function pluginLifecycleError(
     details ? { details } : undefined,
   );
 }
+
+
+// --- symbol restored (sandbox r125) ---
+export function captureGatewayPluginRuntimeApplications(
+  applyRuntime: PluginLifecycleRuntimeApply,
+  assertCurrent: () => void,
+) {
+  assertCurrent();
+  return capturePluginRuntimeApplications((change) => {
+    assertCurrent();
+    return applyRuntime({
+      ...change,
+      assertInvokerOwned: () => {
+        assertCurrent();
+        change.assertInvokerOwned?.();
+      },
+    });
+  });
+}

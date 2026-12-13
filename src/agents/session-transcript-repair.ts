@@ -133,7 +133,7 @@ type ToolUseResultPairingOptions = {
 
 export { stripToolResultDetails } from "../shared/model-context-message.js";
 
-function collectFollowingToolResults(
+export function collectFollowingToolResults(
   messages: AgentMessage[],
   index: number,
 ): { ids: Set<string>; displaced: boolean } {
@@ -474,3 +474,4 @@ export function repairToolUseResultPairing(
     moved: changed,
   };
 }
+

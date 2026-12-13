@@ -8,7 +8,7 @@ import type {
 import { pickDefined } from "./server-cron-completion.js";
 
 /** Map internal CronJob to the public plugin SDK shape. */
-function toPluginCronJob(job: CronJob): PluginHookGatewayCronJob {
+export function toPluginCronJob (job: CronJob): PluginHookGatewayCronJob {
   return {
     id: job.id,
     agentId: job.agentId,

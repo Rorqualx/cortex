@@ -109,3 +109,7 @@ export function isOpenClawSubagentCompletionMirrorAssistantMessage(message: unkn
       SUBAGENT_COMPLETION_DIRECT_DELIVERY_KIND
   );
 }
+
+
+// --- symbol restored (sandbox r137) ---
+export const SKILL_WORKSHOP_CHANGE_NOTICE_KIND = "skill-workshop-change" as const;

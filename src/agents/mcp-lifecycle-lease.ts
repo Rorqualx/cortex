@@ -30,3 +30,7 @@ export async function withMcpLifecycleLease<T>(
     run,
   );
 }
+
+
+// --- symbol restored (sandbox r151) ---
+export const withClawMcpLifecycleLease = withMcpLifecycleLease;

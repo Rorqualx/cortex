@@ -637,3 +637,18 @@ export async function assertNoAgentDatabaseLeasesAsync(
     input: { agentId: normalizeAgentId(agentId) },
   });
 }
+
+
+// --- symbol restored (sandbox r123) ---
+export function readAgentDeletionJournal(
+  agentId: string,
+  options: OpenClawStateDatabaseOptions = {},
+  purpose: AgentDeletionJournalPurpose = "maintenance",
+): AgentDeletionJournalEntry | undefined {
+  // Worker commit guards must read current authority without joining the worker's writer lock.
+  return withExistingOpenClawStateDatabaseCurrentReadOnly(
+    (database) => readAgentDeletionJournalInDatabase(database, agentId, purpose),
+    // Workers can read the live fence directly; repeated inspection children would block their actor.
+    purpose === "runtime" && !isMainThread ? { ...options, allowNativeRead: true } : options,
+  );
+}

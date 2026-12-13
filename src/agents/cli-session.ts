@@ -1,3 +1,4 @@
+import { readInterSessionPromptEnvelope } from "../sessions/input-provenance.js";
 /**
  * CLI session persistence helpers.
  * Keeps provider-keyed session bindings and reuse fingerprints in one
@@ -299,4 +300,25 @@ export function resolveCliSessionReuse(params: {
     };
   }
   return { mode: "reuse" as const, sessionId };
+}
+
+
+// --- base-era symbols restored (sandbox experiment) ---
+const CLI_SESSION_DRIFT_NOTES = [
+  buildCliSessionDriftNote(["system-prompt"]),
+  buildCliSessionDriftNote(["prompt-tools"]),
+  buildCliSessionDriftNote(["system-prompt", "prompt-tools"]),
+];
+
+
+export function stripCliSessionDriftNote(text: string): string {
+  const envelopeLength = readInterSessionPromptEnvelope(text)?.length ?? 0;
+  const separator = envelopeLength > 0 ? "\n" : "\n\n";
+  for (const note of CLI_SESSION_DRIFT_NOTES) {
+    const prefix = `${note}${separator}`;
+    if (text.startsWith(prefix, envelopeLength)) {
+      return text.slice(0, envelopeLength) + text.slice(envelopeLength + prefix.length);
+    }
+  }
+  return text;
 }

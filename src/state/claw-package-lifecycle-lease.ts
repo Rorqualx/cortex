@@ -115,3 +115,48 @@ export function withClawPackageLifecycleLease<T>(
     },
   );
 }
+
+
+// --- symbol restored (sandbox r141) ---
+export function withClawPackageDeletionLease<T>(
+  artifact: ClawPackageLifecycleArtifact,
+  deletion: AgentDeletionWorkerAuthority,
+  operation: (
+    lease: OpenClawStateAsyncLeaseContext,
+    assertCurrentHost: () => void,
+    assertCurrentFinal: () => void,
+  ) => Promise<T>,
+): Promise<T> {
+  const capturedArtifact = { ...artifact };
+  return deletion.withStateLease(
+    {
+      scope: CLAW_PACKAGE_LIFECYCLE_LEASE_SCOPE,
+      key: clawPackageLifecycleLeaseKey(capturedArtifact),
+      leaseMs: 5 * 60_000,
+      waitMs: 0,
+      leaseLabel: "Claw package lifecycle",
+      operationLabel: "claw.package.lifecycle",
+    },
+    (lease, assertCurrentHost, assertCurrentFinal) => {
+      artifacts.set(lease, capturedArtifact);
+      return operation(lease, assertCurrentHost, assertCurrentFinal);
+    },
+  );
+}
+
+
+// --- symbol restored (sandbox r142) ---
+export function assertClawPackageLifecycleWriteArtifact(
+  lease: OpenClawStateWorkerLeaseContext,
+  artifact: Pick<ClawPackageLifecycleArtifact, "kind" | "source" | "ref">,
+): void {
+  const original = artifacts.get(lease);
+  if (
+    !original ||
+    original.kind !== artifact.kind ||
+    original.source !== artifact.source ||
+    original.ref !== artifact.ref
+  ) {
+    throw new Error("Package write requires its original lifecycle owner.");
+  }
+}

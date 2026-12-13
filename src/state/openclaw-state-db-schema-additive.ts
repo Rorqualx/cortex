@@ -347,3 +347,11 @@ export function hasAdditiveStateSchemaRepairWork(db: DatabaseSync): boolean {
     )
   );
 }
+
+
+// --- symbol restored (sandbox r160) ---
+export function ensureDevicePairingBrowserRequestSchema(database: EngineConnection): void {
+  ensureTable(database, "device_pairing_browser_requests", {
+    errorMessage: "OpenClaw device pairing browser request schema marker is missing.",
+  });
+}

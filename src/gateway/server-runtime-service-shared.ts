@@ -6,3 +6,13 @@ export type GatewayRuntimeServiceLogger = {
   };
   error: (message: string) => void;
 };
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function createNoopHeartbeatRunner(): HeartbeatRunner {
+  return {
+    stop: () => {},
+    updateConfig: (_cfg: OpenClawConfig) => {},
+  };
+}

@@ -88,3 +88,10 @@ export function legacyAgentQuarantineNotices(
     }
   });
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function resolveLegacyStandaloneAgentDir(homedir: () => string = os.homedir): string {
+  return path.join(homedir(), ".openclaw", "agent");
+}

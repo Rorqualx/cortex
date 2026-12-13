@@ -4,7 +4,7 @@ import { addSafeTimeoutDelayGraceMs } from "../utils/timer-delay.js";
 import { resolveRequestedExecTarget } from "./bash-tools.exec-target.js";
 import type { ExecToolDefaults } from "./bash-tools.exec-types.js";
 
-function resolveExecDefaultTimeoutSec(timeoutSec?: number): number {
+export function resolveExecDefaultTimeoutSec(timeoutSec?: number): number {
   return timeoutSec && timeoutSec > 0 ? timeoutSec : 1800;
 }
 

@@ -133,3 +133,5 @@ export type {
   ThinkingLevel,
   ToolExecutionMode,
 } from "../../packages/agent-core/src/index.js";
+
+export { type CompactionSummaryPrompt } from "../../packages/agent-core/src/index.js";

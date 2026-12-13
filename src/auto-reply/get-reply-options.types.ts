@@ -503,3 +503,19 @@ export type QueuedFollowupReplyDelivery = ((
   onYielded?: (runId: string) => void;
   createSourceRetry?: () => QueuedFollowupReplyDelivery;
 };
+
+
+// --- symbol restored (sandbox v5, home: src/auto-reply/reply/queue/types.ts) ---
+export type FollowupQueueDisposition = "queue-cap" | "queue-cap-old" | "queue-cap-new";
+
+export type QueuedFollowupReplyBatch = {
+  kind: "queued-followup";
+  runId: string;
+  originatingChannel: string | undefined;
+  payloads: ReplyPayload[];
+  completion:
+    | { kind: "progress" }
+    | { kind: "completed"; stopReason?: string; allowCanvasOnly?: true }
+    | { kind: "failed"; error: string; stopReason?: string; errorKind?: "timeout" }
+    | { kind: "aborted"; stopReason?: string };
+}

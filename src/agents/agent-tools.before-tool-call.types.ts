@@ -126,3 +126,17 @@ export type HookOutcome =
       approvalResolution?: PluginApprovalResolution;
       deferredApproval?: DeferredPluginToolApproval;
     };
+
+
+// --- symbols restored (sandbox v5) ---
+
+export type ToolOutcomeObservation = {
+  toolName: string;
+  argsHash: string;
+  resultHash: string;
+  resultContentSource?: AgentTool["resultContentSource"];
+  /** Monotonic model-call order within the owning embedded run. */
+  toolCallOrdinal?: number;
+  terminalPresentation?: string;
+  presentationOnly?: boolean;
+}

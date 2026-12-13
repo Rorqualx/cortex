@@ -544,3 +544,16 @@ export function isAgentDeletionBlocked(
   }
   return getOrLoadAgentDeletionJournalStatus(statePath, agentId, () => undefined) !== "absent";
 }
+
+
+// --- symbol restored (sandbox r151) ---
+export function assertAgentDeletionAllowsMutation(
+  database: OpenClawStateDatabase,
+  agentId: string,
+): void {
+  const id = normalizeAgentId(agentId);
+  const journal = readAgentDeletionJournalInDatabase(database, id);
+  if (journal && !journal.cleanupCompleted) {
+    throw new Error(`Agent ${id} has pending deletion; retry after removal completes.`);
+  }
+}

@@ -348,3 +348,15 @@ export function createVisibleActiveSessionRunProjector(
     );
   return Object.assign(project, { candidateSessionIdsOrKeys });
 }
+
+
+// --- symbol restored (sandbox r133) ---
+export function createSessionMessageCutRunProjector(
+  resolveGatewayContext = getPluginRuntimeGatewayRequestScope()?.resolveGatewayContext,
+) {
+  return createVisibleActiveSessionRunProjector(
+    undefined,
+    listRpcSourceEntries().filter(([, source]) => !isRpcSourceWaitingForTurn(source)),
+    resolveGatewayContext,
+  );
+}

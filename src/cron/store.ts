@@ -396,3 +396,137 @@ export async function saveCronStore(
 ) {
   await saveCronJobsStore(storePath, store, opts);
 }
+
+// --- base-era symbol restored (sandbox auto-port v2, home: src/cron/store/paths.ts) ---
+export async function resolveCronJobsStorePathFromConfigAsync(
+  cfg: { cron?: unknown },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  const store = asOptionalRecord(cfg.cron)?.store;
+  const selected =
+    (typeof store === "string" ? store.trim() : undefined) ||
+    (await readCronStoreStatePathAsync(env));
+  return resolveSelectedCronJobsStorePath(selected, env);
+}
+
+// --- symbol restored (sandbox r152) ---
+export function publishCronJobsStoreMutation(storePath: string, db?: EngineConnection): void {
+  const storeKey = storePath;
+  const publish = () => {
+    noteCronJobsStoreCommit(storeKey);
+    for (const listener of cronMutationListeners.get(storeKey) ?? []) {
+      listener();
+    }
+  };
+  if (!db || !deferSqlitePostCommitPublication(db, publish)) {
+    publish();
+  }
+}
+
+export { resolveCronJobsStorePathAsync } from "./store/paths.js";
+
+// --- symbol restored (sandbox r158) ---
+export async function removeStaleCronJobFamilyRowsByKey(
+  storeKey: string,
+  family: CronJobFamilyIdentity,
+  opts?: { commitGuard?: () => void },
+): Promise<number> {
+  const context = captureOpenClawStateWorkerContext();
+  let removed = 0;
+  await runCronRuntimeMutation({
+    context,
+    type: "cron.removeStaleFamily",
+    input: { storeKey, family: { ...family } },
+    assertCurrent: () => opts?.commitGuard?.(),
+    snapshot: {},
+    publish: (outcome) => {
+      removed = outcome.removed;
+      if (removed > 0) {
+        invalidateCronJobNames();
+      }
+    },
+    onSettled(outcome) {
+      if (outcome === "unknown") {
+        invalidateCronJobNames();
+      }
+    },
+  });
+  return removed;
+}
+
+// --- symbol restored (sandbox r158) ---
+export async function loadCronJobsStoreWithConfigJobsByKey(
+  storeKey: string | undefined,
+  opts?: { includeConfigRevisions?: boolean },
+): Promise<LoadedCronStore & { configRevisions: Map<string, CronJobConfigRevisionResult> }> {
+  const context = captureOpenClawStateWorkerContext();
+  const input =
+    storeKey === undefined
+      ? { defaultStorePath: resolveDefaultCronStorePath(process.env) }
+      : { storeKey };
+  let received = false;
+  try {
+    return await runOpenClawStateWorkerOperation(context, async (scope) => {
+      const result = await scope.execute({
+        type: "cron.loadMutable",
+        input: { ...input, ...opts },
+      });
+      received = true;
+      for (let index = 0; index < result.repairCommits; index += 1) {
+        noteCronJobsStoreCommit(result.storeKey);
+      }
+      if (!result.ok) {
+        // Coordinator cleanup can fail after COMMIT but before a repair is reported.
+        if (result.repairCommits === 0) {
+          noteCronJobsStoreCommit(result.storeKey);
+        }
+        throw restoreCronLoadError(result.error);
+      }
+      return result.loaded;
+    });
+  } catch (error) {
+    // An unavailable result cannot certify that no repair committed.
+    if (!received) {
+      noteCronJobsStoreCommit(storeKey);
+    }
+    throw error;
+  }
+}
+
+// --- symbol restored (sandbox r158) ---
+export async function saveCronJobsStoreWithRevisionByKey(
+  storeKey: string,
+  store: CronStoreFile,
+  opts?: SaveCronJobsStoreOptions,
+): Promise<CronStoreCommit<undefined>> {
+  if (opts?.transactionHooks) {
+    return saveCronJobsStoreWithRevisionNative(storeKey, store, opts);
+  }
+  if (!isCronRuntimeOnlySave(opts)) {
+    assertCronStoreCanPersist(store);
+  }
+  const { transactionHooks: _hooks, ...options } = opts ?? {};
+  const input = structuredClone({ storeKey, store, options });
+  return await saveCronStoreWithWorker(storeKey, (scope) =>
+    scope.execute({ type: "cron.save", input }),
+  );
+}
+
+
+// --- symbol restored (sandbox r159, eq-aware) ---
+export function subscribeCronJobsStoreMutations(
+  storePath: string,
+  listener: () => void,
+): () => void {
+  const storeKey = storePath;
+  const listeners = cronMutationListeners.get(storeKey) ?? new Set<() => void>();
+  cronMutationListeners.set(storeKey, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      cronMutationListeners.delete(storeKey);
+    }
+  };
+}
+export { resolveCronJobsStorePathAsync as resolveCronStorePathAsync } from "./store/paths.js";

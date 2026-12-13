@@ -420,3 +420,34 @@ export function createTranscriptEntryAnchor(params: {
     ...(idempotencyKey ? { idempotencyKey } : {}),
   });
 }
+
+
+// --- base-era symbol restored (sandbox, balanced) ---
+export function readActiveTranscriptEntryAnchor(params: {
+  agentId?: string;
+  sessionId: string;
+  sessionKey: string;
+  storePath?: string;
+  entryId: string;
+}): TranscriptEntryAnchor | undefined {
+  const resolved = resolveSqliteTranscriptScope(params);
+  const database = openOpenClawAgentDatabase(toDatabaseOptions(resolved));
+  return readActiveTranscriptEntryAnchorInTransaction({
+    database,
+    resolved,
+    entryId: params.entryId,
+  });
+}
+
+
+// --- base-era symbols restored (sandbox auto-port v2) ---
+
+export function readActivePathEntryRelationFromProjection(
+  projection: CurrentTranscriptProjection,
+  entryId: string | null,
+): "exact" | "ancestor" | "off-path" {
+  if (projection.state.leafEventId === entryId || entryId === null) {
+    return projection.state.leafEventId === entryId ? "exact" : "off-path";
+  }
+  return readActiveTranscriptEntryIdentityInSnapshot(projection, entryId) ? "ancestor" : "off-path";
+}

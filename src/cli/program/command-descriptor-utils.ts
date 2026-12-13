@@ -94,3 +94,67 @@ export function addCommandDescriptorsToProgram(
   }
   return existingCommands;
 }
+
+
+// --- symbol restored (sandbox r119, column-0 extraction) ---
+export function normalizePluginCliRegistrationMetadata(
+  opts:
+    | {
+        parentPath?: readonly string[];
+        commands?: readonly string[];
+        descriptors?: readonly PluginCliRegistrationDescriptor[];
+      }
+    | undefined,
+  reportError: (message: string) => void,
+):
+  | {
+      parentPath: string[];
+      commands: string[];
+      descriptors: PluginCliRegistrationDescriptor[];
+    }
+  | undefined {
+  const normalizeCommandRoot = (raw: string, source: "command" | "descriptor") => {
+    const normalized = normalizeCommandDescriptorName(raw);
+    if (!normalized) {
+      reportError(`invalid cli ${source} name: ${JSON.stringify(raw.trim())}`);
+    }
+    return normalized;
+  };
+  const parentPath = (opts?.parentPath ?? []).map((segment) =>
+    normalizeCommandRoot(segment, "command"),
+  );
+  if (!parentPath.every((segment) => segment !== null)) {
+    return undefined;
+  }
+  const rootRegistration = parentPath.length === 0;
+  const inputDescriptors = opts?.descriptors ?? [];
+  const descriptors = inputDescriptors
+    .map((descriptor) => {
+      const name = normalizeCommandRoot(descriptor.name, "descriptor");
+      const description = sanitizeCommandDescriptorDescription(descriptor.description);
+      const machineOutput = rootRegistration ? descriptor.machineOutput : undefined;
+      if (!name || !description) {
+        return null;
+      }
+      const normalized: PluginCliRegistrationDescriptor = {
+        name,
+        description,
+        hasSubcommands: descriptor.hasSubcommands,
+      };
+      if (machineOutput) {
+        normalized.machineOutput = machineOutput;
+      }
+      return normalized;
+    })
+    .filter((descriptor): descriptor is PluginCliRegistrationDescriptor => descriptor !== null);
+  const commands = uniqueStrings(
+    [...(opts?.commands ?? []), ...descriptors.map((descriptor) => descriptor.name)]
+      .map((command) => normalizeCommandRoot(command, "command"))
+      .filter((command): command is string => command !== null),
+  );
+  if (commands.length === 0) {
+    reportError("cli registration missing explicit commands metadata");
+    return undefined;
+  }
+  return { parentPath, commands, descriptors };
+}

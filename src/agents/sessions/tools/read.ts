@@ -648,3 +648,13 @@ export function createReadTool(
 ): AgentTool<typeof readToolInputSchema> {
   return wrapToolDefinition(createReadToolDefinition(cwd, options));
 }
+
+
+// --- symbol restored (sandbox r141) ---
+export function createSkillRootReadTool(
+  cwd: string,
+  options: ReadToolOptions,
+  resolveSkillRoot: (absolutePath: string) => SkillReadPath | undefined,
+): AgentTool<typeof readToolInputSchema, ReadToolDetails> {
+  return wrapToolDefinition(createReadToolDefinitionInternal(cwd, options, resolveSkillRoot));
+}

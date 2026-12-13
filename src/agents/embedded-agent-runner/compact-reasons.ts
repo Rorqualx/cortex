@@ -139,3 +139,17 @@ export function isBenignCompactionSkipResult(result: {
     (result.ok && classifyCompactionReason(result.reason) === "no_compactable_entries")
   );
 }
+
+
+// --- symbol restored (sandbox r157) ---
+export function formatUnknownCompactionReasonDetail(reason?: string): string | undefined {
+  const sanitized = sanitizeForLog((reason ?? "").replace(/\s+/g, " "))
+    .trim()
+    .replace(/[^A-Za-z0-9._:@/+~-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!sanitized) {
+    return undefined;
+  }
+  return sanitized.slice(0, MAX_COMPACTION_REASON_DETAIL_CHARS);
+}

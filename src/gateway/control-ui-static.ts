@@ -84,7 +84,7 @@ export function resolveControlUiAssetEncodings(params: {
   );
 }
 
-function resolveControlUiRepresentation(
+export function resolveControlUiRepresentation (
   asset: ControlUiRootAsset,
   encodings: readonly ControlUiRepresentationEncoding[],
 ): ControlUiRepresentation | null {
@@ -141,7 +141,7 @@ function setControlUiFileHeaders(
 }
 
 /** Revalidate no-cache static assets without generating entity tags. */
-function isControlUiFileUnmodified(
+export function isControlUiFileUnmodified (
   req: IncomingMessage,
   lastModifiedMs: number,
   nowMs = Date.now(),
@@ -157,7 +157,7 @@ function isControlUiFileUnmodified(
   return matchesHttpIfModifiedSince(req, lastModifiedMs, nowMs);
 }
 
-function respondControlUiNotModified(
+export function respondControlUiNotModified (
   res: ServerResponse,
   options: { immutable?: boolean; cacheControl?: string; lastModifiedMs: number },
 ) {
@@ -192,7 +192,7 @@ export function respondHeadForControlUiFile(
   res.end();
 }
 
-function serveControlUiAsset(
+export function serveControlUiAsset (
   res: ServerResponse,
   filePath: string,
   body: Buffer,

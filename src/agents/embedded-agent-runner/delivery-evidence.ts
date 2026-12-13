@@ -343,3 +343,26 @@ export function getAgentCommandDeliveryFailure(result: AgentDeliveryEvidence): s
   }
   return status === "partial_failed" ? "agent delivery partially failed" : "agent delivery failed";
 }
+
+
+// --- symbol restored (sandbox r157) ---
+export function collectDeliveredMediaUrls(result: AgentDeliveryEvidence): string[] {
+  return Array.from(
+    new Set([
+      ...collectPayloadMediaUrls(result.payloads),
+      ...collectMessagingToolDeliveredMediaUrls(result),
+    ]),
+  );
+}
+
+
+// --- symbol restored (sandbox r157) ---
+export function collectMessagingToolDeliveredMediaUrls(
+  result: Pick<AgentDeliveryEvidence, "messagingToolSentMediaUrls" | "messagingToolSentTargets">,
+): string[] {
+  const urls = new Set(normalizeSingleOrTrimmedStringList(result.messagingToolSentMediaUrls));
+  for (const url of collectPayloadMediaUrls(result.messagingToolSentTargets)) {
+    urls.add(url);
+  }
+  return Array.from(urls);
+}

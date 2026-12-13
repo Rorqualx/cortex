@@ -206,3 +206,25 @@ export type SessionMcpRuntimeManager = {
   /** Sum of active leases across every runtime key for this session. */
   totalActiveLeasesForSession: (sessionId: string) => number;
 };
+
+
+// --- symbols restored (sandbox v5) ---
+
+export type McpCatalogTool = {
+  serverName: string;
+  safeServerName: string;
+  toolName: string;
+  title?: string;
+  description?: string;
+  inputSchema: TSchema;
+  fallbackDescription: string;
+  appExtensions?: McpAppToolExtensions;
+  uiResourceUri?: string;
+  uiVisibility?: Array<"app" | "model">;
+  /** Listed by the server but excluded from OpenClaw's callable tool catalog. */
+  excludedFromOpenClawCatalog?: true;
+  deniedBySession?: true;
+  codexAnnotations?: McpCodexToolAnnotations;
+  /** Trusted requester OAuth sign-in bootstrap; never dispatches into the server's tools. */
+  oauthConnectBootstrap?: true;
+}

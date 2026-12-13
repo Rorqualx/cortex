@@ -806,3 +806,12 @@ export function createUserTurnTranscriptRecorder(
   inheritUserTurnPromptReactionSource(recorder, params.pendingInputSources);
   return recorder;
 }
+
+
+// --- symbol restored (sandbox r140) ---
+export function bindDeferredUserTurnAdmission(
+  recorder: UserTurnTranscriptRecorder,
+  admission: DeferredUserTurnAdmission = {},
+): void {
+  deferredAdmissionBinders.get(recorder)?.(admission);
+}

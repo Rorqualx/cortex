@@ -158,3 +158,20 @@ export function mergeAgentRunTerminalReplySnapshot(
   }
   return incoming.disposition === "empty" ? existing : incoming;
 }
+
+
+// --- symbol restored (sandbox r120, depth-walker) ---
+export function buildAgentRunTerminalReplySnapshot(params: {
+  visibleText?: string;
+  rawText?: string;
+  terminalReplyKind?: "silent-empty";
+}): AgentRunTerminalReplySnapshot {
+  if (
+    params.terminalReplyKind === "silent-empty" ||
+    isSilentReplyText(params.rawText ?? params.visibleText, SILENT_REPLY_TOKEN)
+  ) {
+    return { disposition: "silent" };
+  }
+  const text = sanitizeAgentRunTerminalReplyText(params.visibleText ?? "");
+  return text ? { disposition: "visible", text } : { disposition: "empty" };
+}

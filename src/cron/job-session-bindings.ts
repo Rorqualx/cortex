@@ -184,3 +184,51 @@ export async function disableCronJobsBoundToSessions(params: {
   }
   return disabledBySession;
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function resolveCronJobBoundSessionKeys(
+  job: CronJobSessionBinding,
+  opts: { cfg: OpenClawConfig; defaultAgentId?: string },
+): Set<string> {
+  const keys = new Set<string>();
+  const agentId = tryResolveCronJobEffectiveAgentId(job, opts.defaultAgentId);
+  if (!agentId) {
+    return keys;
+  }
+  const add = (sessionKey: string | undefined) => {
+    const trimmed = sessionKey?.trim();
+    if (!trimmed) {
+      return;
+    }
+    keys.add(
+      resolveCronAgentSessionKey({
+        sessionKey: trimmed,
+        agentId,
+        mainKey: opts.cfg.session?.mainKey,
+        cfg: opts.cfg,
+      }),
+    );
+  };
+  try {
+    if (job.sessionTarget === "main") {
+      add("main");
+    } else if (job.sessionTarget === "isolated" || job.sessionTarget === "current") {
+      // Gateway execution runs isolated jobs — and stale persisted "current"
+      // targets, which patches can store un-resolved — in the deterministic
+      // cron:<jobId> session (server-cron.ts falls back to it for non-session
+      // targets); job.sessionKey is only a delivery/wake lane, added below.
+      add(`cron:${job.id}`);
+    } else {
+      add(resolveCronSessionTargetSessionKey(job.sessionTarget));
+    }
+    add(job.sessionKey);
+    add(job.sourceConversation?.sessionKey);
+  } catch {
+    // Malformed persisted targets are quarantined by the store loader; a job
+    // that slips through must not break session listing, so bind nothing.
+    keys.clear();
+  }
+  return keys;
+}

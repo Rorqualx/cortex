@@ -179,3 +179,33 @@ export function runTranscriptWriteSnapshotSync<T>(
   }
   return result;
 }
+
+
+// --- base-era symbol restored (sandbox, generic-aware) ---
+export async function withTranscriptWriteTransaction<T>(
+  scope: SessionTranscriptWriteScope,
+  run: (context: SessionTranscriptWriteTransactionContext) => T,
+): Promise<T> {
+  const resolved = resolveSqliteTranscriptScope(scope);
+  const { restoreSessionColdTranscript } = await import("./session-cold-storage.js");
+  await restoreSessionColdTranscript({ ...scope, sessionId: resolved.sessionId });
+  return await runExclusiveSqliteSessionWrite(
+    resolved,
+    async () =>
+      runOpenClawAgentWriteTransaction(
+        () =>
+          run({
+            agentId: resolved.agentId,
+            sessionId: resolved.sessionId,
+            sessionKey: resolved.sessionKey,
+            storePath:
+              resolved.path ??
+              scope.storePath ??
+              resolveOpenClawAgentSqlitePath({ agentId: resolved.agentId, env: resolved.env }),
+          }),
+        toDatabaseOptions(resolved),
+        { operationLabel: "session.transcript.batch" },
+      ),
+    "session.transcript.batch",
+  );
+}

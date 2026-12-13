@@ -24,3 +24,10 @@ export function resolveBootstrapMode(params: {
   }
   return params.hasBootstrapFileAccess && params.isCanonicalWorkspace ? "full" : "limited";
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function isHeartbeatLifecycleRunKind(runKind: BootstrapContextRunKind | undefined): boolean {
+  return runKind === "heartbeat";
+}

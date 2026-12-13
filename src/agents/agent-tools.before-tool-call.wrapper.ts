@@ -761,3 +761,14 @@ function pruneTrackedToolCallIds(ids: Set<string>): void {
     ids.delete(oldest);
   }
 }
+
+// --- symbols restored (sandbox v5) ---
+
+export function isPreExecutionBlockedToolResult(result: unknown): boolean {
+  return (
+    result !== null && typeof result === "object" && preExecutionBlockedToolResults.has(result)
+  );
+}
+
+
+export { recordAdjustedParamsForToolCall } from "./agent-tools.before-tool-call.state.js";

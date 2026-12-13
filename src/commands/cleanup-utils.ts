@@ -644,3 +644,49 @@ export async function removeAgentSessions(
     await lock?.release();
   }
 }
+
+
+// --- symbol restored (sandbox r181) ---
+export async function removeConfigCredentialsAndSessions(
+  cleanup: AgentSessionCleanup & Pick<CleanupResolvedPaths, "oauthDir">,
+  runtime: RuntimeEnv,
+  { dryRun, skipped = [] }: { dryRun: boolean; skipped?: readonly IncompatibleOpenClawDatabase[] },
+): Promise<boolean> {
+  return withStateCleanupOwnership(cleanup, dryRun, async (lock) => {
+    const lockPaths = lock ? await resolveStateCleanupLockPaths(lock) : [];
+    let removed = true;
+    const skippedPaths = skipped.map((db) => db.path);
+    if (!skipped.some((db) => db.kind === "state")) {
+      try {
+        await removeAgentSessionStores(cleanup.cfg, runtime, dryRun, skippedPaths);
+      } catch (error) {
+        runtime.error(`Failed to reset session history: ${String(error)}`);
+        removed = false;
+      }
+    }
+    for (const target of [cleanup.configPath, cleanup.oauthDir]) {
+      let entry = target;
+      if (lock) {
+        try {
+          // Keep an explicitly configured path from deleting the lock itself.
+          entry = (await resolveLinkedCleanupPath(target, lockPaths)) ?? target;
+          if (
+            skippedPaths.some((db) =>
+              isPathInside(entry, resolveIdentityPathViaExistingAncestorSync(db)),
+            )
+          ) {
+            throw new Error("The path contains a database selected to be kept.");
+          }
+        } catch (error) {
+          runtime.error(`Failed to remove ${shortenHomeInString(target)}: ${String(error)}`);
+          removed = false;
+          continue;
+        }
+        lock.assertCurrent();
+      }
+      const result = await removePath(entry, runtime, { dryRun, label: target });
+      removed &&= result.ok;
+    }
+    return removed;
+  });
+}

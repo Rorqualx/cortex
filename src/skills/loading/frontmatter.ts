@@ -161,3 +161,10 @@ export function resolveSkillInvocationPolicy(
     ),
   };
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function resolveSkillKey(entry: SkillEntry): string {
+  return entry.metadata?.skillKey ?? entry.skill.name;
+}

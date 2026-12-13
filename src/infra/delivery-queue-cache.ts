@@ -53,3 +53,8 @@ export function isDeliveryQueueTombstonePruneDue(
 ): boolean {
   return expiry === undefined || (expiry !== null && expiry.enqueuedAt < now - expiry.maxAgeMs);
 }
+
+
+// --- symbol restored (sandbox r176) ---
+export const onOutboundDeliveryEnqueued = (listener: (stateDir: string) => void) =>
+  registerListener(enqueued, listener);

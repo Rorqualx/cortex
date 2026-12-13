@@ -38,3 +38,22 @@ export function readSessionTranscriptMetadataInDatabase(
     ...readTranscriptMutationStateInTransaction(database, sessionId),
   };
 }
+
+
+// --- base-era symbols restored (sandbox experiment) ---
+import type { SessionTranscriptReadScope } from "./session-accessor.sqlite-contract.js";
+import { openOpenClawAgentDatabase } from "../../state/openclaw-agent-db.js";
+export function hasSessionTranscriptEventsSync(scope: SessionTranscriptReadScope): boolean {
+  const resolved = resolveSqliteTranscriptReadScope(scope);
+  const database = openOpenClawAgentDatabase(toDatabaseOptions(resolved));
+  return Boolean(transcriptPresenceQuery(database.db)(resolved.sessionId));
+}
+
+
+// --- base-era symbols restored (sandbox experiment) ---
+
+export function readTranscriptMutationStateSync(scope: SessionTranscriptReadScope) {
+  const resolved = resolveSqliteTranscriptReadScope(scope);
+  const database = openOpenClawAgentDatabase(toDatabaseOptions(resolved));
+  return readTranscriptMutationStateInTransaction(database, resolved.sessionId);
+}

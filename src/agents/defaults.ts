@@ -84,3 +84,8 @@ export function resolveNativeOwnedRuntimeModel(params: {
     ...(entry.mediaInput ? { mediaInput: entry.mediaInput } : {}),
   };
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export const DEFAULT_MODEL = "gpt-6-astra";

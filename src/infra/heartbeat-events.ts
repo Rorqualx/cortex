@@ -96,3 +96,22 @@ export function resetHeartbeatEventsForTest(): void {
   state.lastHeartbeat = null;
   state.notifications.onEvent = () => {};
 }
+
+
+// --- symbol restored (sandbox r177) ---
+export function resolveIndicatorType(
+  status: HeartbeatEventPayload["status"],
+): HeartbeatIndicatorType | undefined {
+  switch (status) {
+    case "ok-empty":
+    case "ok-token":
+      return "ok";
+    case "sent":
+      return "alert";
+    case "failed":
+      return "error";
+    case "skipped":
+      return undefined;
+  }
+  throw new Error("Unsupported heartbeat status");
+}

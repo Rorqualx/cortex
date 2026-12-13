@@ -543,3 +543,15 @@ export async function buildEmbeddedRunExecutionParams(params: {
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
   };
 }
+
+
+// --- symbol restored (sandbox r147) ---
+export function resolveQueuedReplyRuntimeConfig(config: OpenClawConfig): OpenClawConfig {
+  return (
+    selectApplicableRuntimeConfig({
+      inputConfig: config,
+      runtimeConfig: getRuntimeConfigSnapshot(),
+      runtimeSourceConfig: getRuntimeConfigSourceSnapshot(),
+    }) ?? config
+  );
+}

@@ -222,3 +222,41 @@ export const NO_RUN_GRANTED_TOOLS = `${RUN_GRANTED_TOOLS_HEADING}\nnone (earlier
 
 export const RUN_GRANTED_TOOLS_HEADING =
   "Granted deferred tools, current until a later list replaces this one (use them like the deferred tools in the system prompt):";
+
+
+// --- symbol restored (sandbox auto-final) ---
+export function buildRunGrantedToolDirectory(catalogRef: ToolSearchCatalogRef | undefined): string {
+  const entries = catalogRef?.current?.entries ?? [];
+  const nameCounts = new Map<string, number>();
+  for (const entry of entries) {
+    nameCounts.set(entry.name, (nameCounts.get(entry.name) ?? 0) + 1);
+  }
+  const rows = entries
+    .filter(
+      (entry) =>
+        !entry.directVisible &&
+        isRunGrantedDirectoryEntry(entry) &&
+        isAgentToolExecutionAvailable(entry.tool),
+    )
+    .map((entry) => {
+      const row = prepareToolDirectoryRow(entry);
+      // A bare name that collides or needs an exact id would fail lookup; list the id.
+      if (!row || (!entry.requiresExactId && nameCounts.get(entry.name) === 1)) {
+        return row;
+      }
+      const id = formatToolDirectoryIdentifier(entry.id);
+      if (!id) {
+        return undefined;
+      }
+      row.label = `- ${id}`;
+      return row;
+    })
+    .filter((row): row is NativeToolDirectoryRow => row !== undefined)
+    .toSorted((left, right) => (left.label < right.label ? -1 : 1));
+  if (rows.length === 0) {
+    return NO_RUN_GRANTED_TOOLS;
+  }
+  return [RUN_GRANTED_TOOLS_HEADING, ...rows.map((row) => formatToolDirectoryRow(row, 180))].join(
+    "\n",
+  );
+}

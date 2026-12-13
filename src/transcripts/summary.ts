@@ -212,3 +212,31 @@ export async function generateSummaryEmbedding(params: {
   params.summary.embedding = embedding;
   return embedding;
 }
+
+
+// --- symbol restored (sandbox r140) ---
+export function summarizeTranscriptTurns(
+  session: TranscriptSessionDescriptor,
+  utterances: TranscriptDisplayTurn[],
+  utteranceCount: number,
+): TranscriptsSummary {
+  const title = sanitizeTerminalText(session.title ?? "").trim() || "Transcripts";
+  const overview =
+    firstSentences(utterances, 4) ||
+    (session.stoppedAt ? "No usable speech was captured." : "No transcript captured yet.");
+  return {
+    sessionId: session.sessionId,
+    title,
+    generatedAt: new Date().toISOString(),
+    overview,
+    participants: normalizeUniqueStringEntries(
+      utterances.map((utterance) => utterance.speakerLabel),
+    ),
+    source: "heuristic",
+    transcript: utterances.map(formatTranscriptTurn),
+    decisions: collectMatches(utterances, DECISION_PATTERNS),
+    actionItems: collectMatches(utterances, ACTION_PATTERNS),
+    risks: collectMatches(utterances, RISK_PATTERNS),
+    utteranceCount,
+  };
+}

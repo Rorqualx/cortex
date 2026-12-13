@@ -232,3 +232,24 @@ export function resolveEventSessionKeyForPolicy(
   }
   return resolveMainScopedEventSessionKey({ sessionKey, policy }) ?? sessionKey;
 }
+
+
+// --- symbol restored (sandbox r150) ---
+export function scopedHeartbeatWakeOptionsForPolicy<T extends object>(
+  sessionKey: string,
+  wakeOptions: T,
+  policy?: EventSessionRoutingPolicy,
+): T | (T & { sessionKey: string }) | (T & { agentId: string }) {
+  const cronScoped = resolveEventSessionKey(sessionKey, policy?.mainKey, policy?.sessionScope);
+  if (cronScoped === sessionKey) {
+    const mainScoped = resolveMainScopedEventSessionKey({ sessionKey, policy });
+    if (mainScoped) {
+      if (mainScoped === "global") {
+        const agentId = parseAgentSessionKey(sessionKey)?.agentId;
+        return agentId ? { ...wakeOptions, agentId } : wakeOptions;
+      }
+      return { ...wakeOptions, sessionKey: mainScoped };
+    }
+  }
+  return scopedHeartbeatWakeOptions(sessionKey, wakeOptions, policy?.mainKey, policy?.sessionScope);
+}

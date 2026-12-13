@@ -112,3 +112,19 @@ export function isIntermediateAssistantTranscriptMessage(message: unknown): bool
   // become the final answer and must never bypass restart completion checks.
   return fallback?.source === "segment" && hasNonEmptyString(fallback.itemId);
 }
+
+
+// --- symbol restored (sandbox r157) ---
+export function hasIntentionalSilentAgentPayload(result: { payloads?: unknown }): boolean {
+  const payloads = Array.isArray(result.payloads) ? result.payloads : [];
+  return payloads.some((payload) => {
+    const record = asOptionalRecord(payload);
+    if (!record) {
+      return false;
+    }
+    return (
+      isSilentAgentReplyText(record.text, "payload") &&
+      !hasVisibleAgentPayload({ payloads: [{ ...record, text: undefined }] })
+    );
+  });
+}

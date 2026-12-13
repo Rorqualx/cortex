@@ -619,3 +619,15 @@ export function readTranscriptEventId(event: TranscriptEvent): string | undefine
 export function readEventTimestamp(event: unknown): number | undefined {
   return parseDateFirstTimestampMs(asOptionalRecord(event)?.timestamp);
 }
+
+
+// --- base-era symbols restored (sandbox experiment) ---
+import { loadTranscriptEventRowsAfterSeqInDatabase } from "./session-accessor.sqlite-transcript-incremental-read.js";
+export function loadTranscriptEventRowsAfterSeqSync(
+  scope: SessionTranscriptReadScope,
+  afterSeq: number,
+): SessionTranscriptEventRow[] {
+  const resolved = resolveSqliteTranscriptReadScope(scope);
+  const database = openOpenClawAgentDatabase(toDatabaseOptions(resolved));
+  return loadTranscriptEventRowsAfterSeqInDatabase(database, resolved.sessionId, afterSeq);
+}

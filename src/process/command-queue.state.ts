@@ -85,7 +85,7 @@ function createQueueFifo(): QueueFifo {
   return { head: undefined, tail: undefined };
 }
 
-function createLaneQueue(): LaneQueue {
+export function createLaneQueue(): LaneQueue {
   return {
     background: createQueueFifo(),
     normal: createQueueFifo(),

@@ -4,3 +4,5 @@ export function isGoogleModelApi(api?: string | null): boolean {
     api === "google-gemini-cli" || api === "google-generative-ai" || api === "google-interactions"
   );
 }
+
+export { sanitizeGoogleTurnOrdering } from "./bootstrap.js";

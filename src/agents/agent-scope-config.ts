@@ -631,3 +631,28 @@ export function resolveDefaultAgentDir(
 ): string {
   return resolveAgentDir(cfg, resolveAmbientOwnerAgentId(cfg), env);
 }
+
+
+// --- upstream symbols restored into fork file (sandbox union) ---
+
+export const resolveSessionAgentIds = resolveSessionAgentIdsStrict;
+
+export function readAgentConfigEntry(
+  cfg: OpenClawConfig,
+  agentId: string,
+): Readonly<AgentEntry> | undefined {
+  const id = normalizeAgentId(agentId);
+  const facts = readAgentRosterFacts(cfg);
+  const entry = facts
+    ? (facts.entryByNormalizedId ??= buildAgentEntryIndex(cfg)).get(id)?.entry
+    : resolveAgentEntry(cfg, id);
+  return (
+    entry ?? (!hasAgentRosterProperty(cfg) && id === LEGACY_IMPLICIT_AGENT_ID ? { id } : undefined)
+  );
+}
+
+
+// --- symbol restored (sandbox r139) ---
+export function resolveAgentVerboseDefault(cfg: OpenClawConfig, agentId: string) {
+  return resolveAgentConfig(cfg, agentId)?.verboseDefault ?? cfg.agents?.defaults?.verboseDefault;
+}

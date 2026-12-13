@@ -19,3 +19,19 @@ export function normalizeSessionIdentities(
       .sort()
   );
 }
+
+
+// --- symbol restored (sandbox r138) ---
+export function collectSessionIdentityTargets(
+  identities: Iterable<string>,
+): Map<string, Set<string>> {
+  const targets = new Map<string, Set<string>>();
+  for (const identity of identities) {
+    // The lifecycle owner indexes only keys produced by normalizeSessionIdentities.
+    const [scope, sessionIdentity]: [string, string] = JSON.parse(identity);
+    const scoped = targets.get(scope) ?? new Set<string>();
+    scoped.add(sessionIdentity);
+    targets.set(scope, scoped);
+  }
+  return targets;
+}

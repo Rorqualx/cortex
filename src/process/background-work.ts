@@ -66,3 +66,65 @@ export function getBackgroundWorkSnapshot(): CommandLaneSnapshot {
   }
   return snapshot;
 }
+
+
+// --- symbol restored (sandbox r137) ---
+export function createBackgroundWorkOwner(params: { owner: string; maxConcurrent: number }) {
+  const owner = params.owner.trim();
+  if (!owner) {
+    throw new Error("Background work requires a stable owner key");
+  }
+  if (
+    !Number.isInteger(params.maxConcurrent) ||
+    params.maxConcurrent < 1 ||
+    params.maxConcurrent > BACKGROUND_WORK_MAX_CONCURRENT
+  ) {
+    throw new Error(
+      `Background owner concurrency must be between 1 and ${BACKGROUND_WORK_MAX_CONCURRENT}`,
+    );
+  }
+  const lane = `${CommandLane.Background}:${owner}`;
+  const register = () => {
+    if (getLaneGroup(lane)) {
+      if ((getQueueState().lanes.get(lane)?.maxConcurrent ?? 1) !== params.maxConcurrent) {
+        throw new Error(
+          `Background owner ${owner} is already registered with different concurrency`,
+        );
+      }
+    } else {
+      const group = getQueueState().laneGroups.get(BACKGROUND_WORK_GROUP);
+      publishLaneConfiguration({
+        lanes: { [lane]: params.maxConcurrent },
+        groups: {
+          [BACKGROUND_WORK_GROUP]: {
+            budget: BACKGROUND_WORK_MAX_CONCURRENT,
+            members: [...(group?.members ?? []), lane],
+          },
+        },
+      });
+    }
+    return lane;
+  };
+  return {
+    get lane() {
+      return register();
+    },
+    enqueue<T>(
+      task: (signal: AbortSignal) => Promise<T>,
+      options?: CommandQueueEnqueueOptions,
+    ): Promise<T> {
+      const restartSignal = getGatewayRestartDrainSignal();
+      const signal = options?.abortSignal
+        ? AbortSignal.any([restartSignal, options.abortSignal])
+        : restartSignal;
+      return enqueueCommandInLane(
+        register(),
+        () => {
+          signal.throwIfAborted();
+          return task(signal);
+        },
+        { ...options, priority: "background", abortSignal: signal },
+      );
+    },
+  };
+}

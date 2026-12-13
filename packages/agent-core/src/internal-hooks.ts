@@ -1,3 +1,6 @@
+import type { ToolLoopWarning } from "./types.js";
+type InternalReadyToolCall = { toolCallId: string; args: unknown };
+import type { AfterToolOutcomeContext, InternalBeforeToolBatchResult, ToolLoopIntervention, ToolLoopRecoveryState } from "./types.js";
 import type {
   AgentLoopConfig,
   AgentMessage,
@@ -265,3 +268,64 @@ export function getInternalBeforeToolBatch(agent: object): InternalBeforeToolBat
 
 export type InternalBeforeToolBatchHook = NonNullable<AgentLoopConfig["beforeToolBatch"]>;
 const beforeToolBatchByAgent = new WeakMap<object, InternalBeforeToolBatchHook>();
+
+
+// --- symbols restored (sandbox r126) ---
+export type InternalToolBatchLifecycle = {
+  /**
+   * Commit admitted calls in assistant order as they launch: prepared calls just
+   * before their implementations start, argument-validation rejections when the
+   * launch reaches them. May throw before launch.
+   */
+  commitReadyCalls?: (calls: readonly InternalReadyToolCall[]) => void;
+  /** Release admission state for admitted calls, prepared or rejected, that will not launch. */
+  releaseSkippedCalls?: (toolCallIds: readonly string[]) => void;
+  /** Observe settled outcomes in assistant order, before warning text changes their identity. */
+  observeOutcome?: (
+    outcome: Pick<AfterToolOutcomeContext, "toolCall" | "args" | "result" | "isError">,
+    state: ToolLoopRecoveryState,
+  ) => ToolLoopIntervention | undefined;
+}
+
+export function setInternalBeforeToolBatch(
+  agent: object,
+  hook: InternalBeforeToolBatchHook | undefined,
+): void {
+  if (hook) {
+    beforeToolBatchByAgent.set(agent, hook);
+  } else {
+    beforeToolBatchByAgent.delete(agent);
+  }
+}
+
+export function attachInternalToolBatchLifecycle(
+  result: InternalBeforeToolBatchResult,
+  lifecycle: InternalToolBatchLifecycle,
+): InternalBeforeToolBatchResult {
+  toolBatchLifecycleByResult.set(result, lifecycle);
+  return result;
+}
+
+const toolBatchLifecycleByResult = new WeakMap<
+  InternalBeforeToolBatchResult,
+  InternalToolBatchLifecycle
+>();
+
+
+// --- symbol restored (sandbox r134, generic-aware) ---
+export function appendToolLoopWarning<T extends AgentToolResult<unknown>>(
+  result: T,
+  warning: ToolLoopWarning,
+): T {
+  return copyInternalToolResultState(result, {
+    ...result,
+    content: [
+      // Match transcript normalization for tools that omit display content.
+      ...(result.content ?? []),
+      {
+        type: "text",
+        text: `[System note: Tool-loop warning after ${warning.count} repeated calls. Change your approach or stop if you are not making progress.]`,
+      },
+    ],
+  });
+}

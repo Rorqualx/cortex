@@ -41,7 +41,7 @@ function deepMergeSettings(base: Settings, overrides: Settings): Settings {
   return mergeDeep(base, overrides) as Settings;
 }
 
-function requireSupportedSettings(value: unknown, scope: SettingsScope): Settings {
+export function requireSupportedSettings (value: unknown, scope: SettingsScope): Settings {
   if (!isRecord(value)) {
     throw new TypeError("Session settings must be an object");
   }

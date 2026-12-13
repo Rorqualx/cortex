@@ -153,3 +153,9 @@ export type MessageSentHookContext = Pick<
 export type MessageTranscribedHookContext = MessageEnrichedBodyHookContext & {
   transcript: string;
 };
+
+
+// --- symbol restored (sandbox v5, home: src/hooks/internal-hooks.ts) ---
+export function isGatewayStartupEvent(event: InternalHookEvent): event is GatewayStartupHookEvent {
+  return hasHookEventContext(event, "gateway", "startup");
+}

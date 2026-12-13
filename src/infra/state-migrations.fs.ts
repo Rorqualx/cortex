@@ -38,3 +38,10 @@ export function parseSessionStoreJson5(raw: string): {
   }
   return { store: {}, ok: false };
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function migrationFileExists(p: string): boolean {
+  return safeStatSync(p)?.isFile() ?? false;
+}

@@ -93,3 +93,15 @@ export function buildCollectPrompt<T>(params: {
   });
   return blocks.join("\n\n");
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function removeQueuedItemsByRef<T>(items: T[], processed: readonly T[]): void {
+  for (const item of processed) {
+    const idx = items.indexOf(item);
+    if (idx !== -1) {
+      items.splice(idx, 1);
+    }
+  }
+}

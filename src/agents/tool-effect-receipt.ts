@@ -162,3 +162,5 @@ export function buildToolEffectReceipt(params: {
       params.mutatingAction && params.outcome === "success" ? "mutation_committed" : "uncertain",
   };
 }
+
+export { markToolExecutionNotStarted as registerTrustedToolNoStartError };

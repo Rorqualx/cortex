@@ -45,3 +45,13 @@ export function resolvePluginControlPlaneFingerprint(
       : {}),
   });
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export type ResolvePluginControlPlaneContextParams = ResolvePluginDiscoveryContextParams & {
+  activationFingerprint?: string;
+  index?: InstalledPluginIndex;
+  inventoryFingerprint?: string;
+  policyHash?: string;
+}

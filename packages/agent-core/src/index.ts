@@ -43,3 +43,4 @@ export {
   type ContextUsageEstimate,
 } from "./harness/compaction/compaction.js";
 export * from "./harness/utils/truncate.js";
+export type { CompactionSummaryPrompt } from "./harness/compaction/compaction.js";

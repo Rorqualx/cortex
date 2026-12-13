@@ -189,3 +189,34 @@ export function resolveProtectedSessionVisibilityError(
   }
   return undefined;
 }
+
+
+// --- symbols restored (sandbox v5) ---
+
+export function loadAccessorSessionEntryForGatewayTarget(params: {
+  key: string;
+  cfg: OpenClawConfig;
+  agentId?: string;
+  clone?: boolean;
+  projection?: SessionEntryReadScope["projection"];
+}) {
+  const target = resolveGatewaySessionStoreTargetWithStore({
+    cfg: params.cfg,
+    key: params.key,
+    exactRead: true,
+    projection: params.projection,
+    ...(params.clone === false ? { clone: false } : {}),
+    ...(params.agentId ? { agentId: params.agentId } : {}),
+  });
+  return {
+    target,
+    storePath: target.storePath,
+    store: target.store,
+    // Exact probes include internal-effects rows that operator inventory reads hide.
+    entry: isInternalSessionEffectsKey(target.canonicalKey)
+      ? undefined
+      : resolveCanonicalSessionEntryFromStoreKeys(target.store, target.storeKeys),
+    canonicalKey: target.canonicalKey,
+    sessionStoreKey: target.canonicalKey,
+  };
+}

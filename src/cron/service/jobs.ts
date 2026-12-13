@@ -732,3 +732,29 @@ function mergeCronFailureAlert(
 
   return next;
 }
+
+
+// --- symbol restored (sandbox r157) ---
+export function acceptsCronScriptPayload(
+  job: CronStoredJob,
+  script: string,
+  opts: { cronConfig?: CronConfig; defaultAgentId?: string; hostExecutionDisabled?: boolean },
+): boolean {
+  // The headless script executor cannot inherit a child's workspace, sandbox or lifetime.
+  // This limits equivalence offers, not scripts an operator explicitly authors.
+  const principal = resolveScheduledPrincipal(job, { trigger: "cron", agentId: job.agentId ?? "" });
+  if ("error" in principal || principal.kind === "parent") {
+    return false;
+  }
+  const candidate = cloneCronJobForMutation(job);
+  try {
+    applyJobPatch(
+      candidate,
+      { payload: buildCronScriptSwitchPayload(job.payload, script) },
+      { cronConfig: opts.cronConfig, defaultAgentId: opts.defaultAgentId },
+    );
+  } catch {
+    return false;
+  }
+  return !describeCronHostExecutionRestriction(candidate, opts.hostExecutionDisabled);
+}

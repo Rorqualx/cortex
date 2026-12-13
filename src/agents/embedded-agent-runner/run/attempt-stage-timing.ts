@@ -53,7 +53,24 @@ export function logEmbeddedRunStageSummary(
   }
 }
 
-function formatEmbeddedRunStageSummary(prefix: string, summary: StageTimingSummary): string {
+export function formatEmbeddedRunStageSummary (prefix: string, summary: StageTimingSummary): string {
   const stages = formatStageTimings(summary.stages);
   return `${prefix} pid=${process.pid} threadId=${threadId} isMainThread=${isMainThread} totalMs=${summary.totalMs} stages=${stages}`;
+}
+
+
+// --- symbol restored (sandbox r148) ---
+export function shouldWarnEmbeddedRunStageSummary(
+  summary: StageTimingSummary,
+  options?: {
+    totalThresholdMs?: number;
+    stageThresholdMs?: number;
+  },
+): boolean {
+  const totalThresholdMs = options?.totalThresholdMs ?? EMBEDDED_RUN_STAGE_WARN_TOTAL_MS;
+  const stageThresholdMs = options?.stageThresholdMs ?? EMBEDDED_RUN_STAGE_WARN_STAGE_MS;
+  return (
+    summary.totalMs >= totalThresholdMs ||
+    summary.stages.some((stage) => stage.durationMs >= stageThresholdMs)
+  );
 }

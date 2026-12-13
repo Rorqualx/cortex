@@ -16,3 +16,7 @@ export { setSessionRuntimeModel } from "../../config/sessions/types.js";
 export { logWarn } from "../../logger.js";
 export { normalizeAgentId } from "../../routing/session-key.js";
 export { resolveHookExternalContentSource } from "../../security/external-content-source.js";
+
+export { isExternalHookSession } from "../../security/external-content-source.js";
+
+export { mapHookExternalContentSource } from "../../security/external-content-source.js";

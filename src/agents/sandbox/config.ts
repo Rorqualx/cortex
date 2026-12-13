@@ -290,3 +290,42 @@ export function resolveSandboxConfigForAgent(
     }),
   };
 }
+
+
+// --- upstream symbols restored into fork file (sandbox union) ---
+
+export function resolveSandboxRuntimeSettings(
+  globalSandbox?: AgentSandboxConfig,
+  agentSandbox?: AgentSandboxConfig,
+) {
+  const scope = resolveSandboxScope({ scope: agentSandbox?.scope ?? globalSandbox?.scope });
+  const scopedAgentSandbox = scope === "shared" ? undefined : agentSandbox;
+  return {
+    scope,
+    mode: agentSandbox?.mode ?? globalSandbox?.mode ?? "off",
+    workspaceAccess: agentSandbox?.workspaceAccess ?? globalSandbox?.workspaceAccess ?? "none",
+    // Preserve the classification boundary's rejection of invalid SSH roots.
+    sshWorkspaceRoot: normalizeRemoteRoot(
+      scopedAgentSandbox?.ssh?.workspaceRoot ?? globalSandbox?.ssh?.workspaceRoot,
+      DEFAULT_SANDBOX_SSH_WORKSPACE_ROOT,
+    ),
+  };
+}
+
+
+// --- symbol restored (sandbox r138) ---
+export function isLocalSandboxWorkspaceBackend(backend: SandboxConfig["backend"]): boolean {
+  return backend === "docker" || backend === "podman";
+}
+
+
+// --- symbol restored (sandbox r150) ---
+export function captureSandboxConfig(config: SandboxConfig): SandboxConfig {
+  const captured = structuredClone(config);
+  const defaultAllow = config.tools[SANDBOX_DEFAULT_TOOL_ALLOW];
+  if (defaultAllow) {
+    captured.tools[SANDBOX_DEFAULT_TOOL_ALLOW] =
+      defaultAllow === config.tools.allow ? captured.tools.allow : [...defaultAllow];
+  }
+  return captured;
+}

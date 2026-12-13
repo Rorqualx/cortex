@@ -617,3 +617,9 @@ export function toClientToolDefinitions(
     return attachAdapterExecutionPreparer(definition);
   });
 }
+
+
+// --- symbol restored (sandbox auto-final) ---
+export function getToolDefinitionSource(definition: ToolDefinition): AnyAgentTool | undefined {
+  return toolDefinitionSources.get(definition);
+}

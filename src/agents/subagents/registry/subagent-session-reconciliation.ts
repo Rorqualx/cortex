@@ -177,3 +177,68 @@ export async function resolveSubagentSessionStartedAt(params: {
       : undefined,
   );
 }
+
+
+// --- symbol restored (sandbox r120, depth-walker) ---
+export function resolveSubagentRunOrphanReason(params: {
+  entry: SubagentRunRecord;
+  includeStaleUnended?: boolean;
+  now?: number;
+  cfg?: OpenClawConfig;
+}):
+  | SubagentRunOrphanReason
+  | null
+  | {
+      read: (assertCurrent: () => void) => Promise<{
+        orphanReason: SubagentRunOrphanReason | null;
+        sessionEntry: SessionEntry | undefined;
+      }>;
+    } {
+  const { entry } = params;
+  // Execution, recovery, and completion obligations outlive individual turns.
+  // Missing session metadata must not steal those owners or manufacture success.
+  if (
+    entry.execution.outcome ||
+    entry.collectorCompletion ||
+    entry.requesterSettleWake ||
+    hasRetainedRequiredCompletionDelivery(entry) ||
+    entry.pauseReason ||
+    entry.killIntent ||
+    entry.killReconciliation ||
+    entry.execution.restartRecovery ||
+    entry.terminalOwner === "interrupted-recovery" ||
+    entry.suppressAnnounceReason === "steer-restart" ||
+    entry.execution.status === "queued" ||
+    getAgentRunContext(entry.runId)
+  ) {
+    return null;
+  }
+  const childSessionKey = params.entry.childSessionKey?.trim();
+  if (!childSessionKey) {
+    return "missing-session-entry";
+  }
+  return {
+    async read(assertCurrent) {
+      const sessionEntry = await loadSubagentSessionEntry({
+        childSessionKey,
+        childAgentId: entry.childAgentId,
+        cfg: params.cfg,
+        assertCurrent,
+      });
+      let orphanReason: SubagentRunOrphanReason | null = null;
+      if (!sessionEntry) {
+        orphanReason = "missing-session-entry";
+      } else if (typeof sessionEntry.sessionId !== "string" || !sessionEntry.sessionId.trim()) {
+        orphanReason = "missing-session-id";
+      } else if (
+        params.includeStaleUnended === true &&
+        sessionEntry.abortedLastRun !== true &&
+        entry.execution.status !== "interrupted" &&
+        isStaleUnendedSubagentRun(entry, params.now)
+      ) {
+        orphanReason = "stale-unended-run";
+      }
+      return { orphanReason, sessionEntry };
+    },
+  };
+}

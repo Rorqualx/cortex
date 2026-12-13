@@ -116,3 +116,9 @@ export function recordReplyPreRunRejection(
     state.preRunRejection ??= rejection;
   }
 }
+
+
+// --- symbol restored (sandbox r177) ---
+export function resolveReplyOperationAgentTurn(state: ReplyOperationRunState | undefined) {
+  return isReplyOperationSuperseded(state?.agentTurnOwner) ? "superseded" : state?.agentTurn;
+}
