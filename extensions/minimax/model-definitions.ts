@@ -40,6 +40,12 @@ const MINIMAX_M25_API_HIGHSPEED_COST = {
   cacheRead: 0.03,
   cacheWrite: 0.375,
 };
+const MINIMAX_M4_API_COST = {
+  input: 0.8,
+  output: 3.1,
+  cacheRead: 0.05,
+  cacheWrite: 0,
+};
 export const MINIMAX_HOSTED_COST = {
   input: 0,
   output: 0,
@@ -64,9 +70,11 @@ function resolveMinimaxApiCost(modelId: string): ModelDefinitionConfig["cost"] {
     return MINIMAX_HOSTED_COST;
   }
   if (modelId === "MiniMax-M4" || modelId === "MiniMax-M4-highspeed") {
-    // QW-5 (2026-12-07): M4 is a probe candidate — pricing unpublished,
-    // same situation as the M3.1 Flash preview (Token Plan-only assumption).
-    return MINIMAX_HOSTED_COST;
+    // QW-1 (2026-12-08): M4 pricing published — $0.80/M input, $3.10/M output,
+    // $0.05/M cached input (cacheRead is the cached-input tier, cf. MINIMAX_API_COST).
+    // cacheWrite unpublished → 0, same precedent as MINIMAX_API_COST. M4-highspeed
+    // shares the published M4 per-token pricing.
+    return MINIMAX_M4_API_COST;
   }
   if (modelId === "MiniMax-M2.7") {
     return MINIMAX_M27_API_COST;

@@ -409,6 +409,10 @@ async function main() {
       pass: 1,
       factCount: facts.length,
       typedCount: typedFacts.length,
+      // Persist the fact-pool snapshot (QW-5 2026-12-08): evidence-survival-audit.mjs
+      // measures answer-critical-evidence preservation against these pools.
+      factPool: facts.map((f) => f.text),
+      typedPool: typedFacts.map((t) => ({ slot: t.slot, value: t.value })),
       ...evalResult,
     });
   }
@@ -425,7 +429,14 @@ async function main() {
       console.log(`\n--- Evaluating recall at pass ${pass} ---`);
       const evalResult = await evaluateRecall({ apiKey, questions, facts, typedFacts });
       console.log(`  Recall: ${evalResult.hits}/${evalResult.total} (${evalResult.pct}%)`);
-      results.push({ pass, factCount: facts.length, typedCount: typedFacts.length, ...evalResult });
+      results.push({
+        pass,
+        factCount: facts.length,
+        typedCount: typedFacts.length,
+        factPool: facts.map((f) => f.text),
+        typedPool: typedFacts.map((t) => ({ slot: t.slot, value: t.value })),
+        ...evalResult,
+      });
     }
   }
 
