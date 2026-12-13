@@ -35,6 +35,15 @@ export type RepetitionCandidate = {
    * clean. See extractFailureExcerpts().
    */
   failureExcerpts?: string[];
+  /**
+   * Verbatim protocol constraint lines carried by this candidate (QW-3,
+   * 2026-12-13). The crossover operator unions both parents' lines so a
+   * merged candidate never sheds a parent's constraints (the RGSP
+   * principle-forgetting failure mode); downstream, the constraint-fidelity
+   * gate verifies preservation against the promoted version at promotion.
+   * Absent when the candidate carries no constraints.
+   */
+  constraintLines?: string[];
 };
 
 export type ErrorRecoveryCandidate = {

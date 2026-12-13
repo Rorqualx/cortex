@@ -5,6 +5,11 @@ import {
   writeCapabilityScanSidecar,
   type CapabilityScanResult,
 } from "./capability-scan.js";
+import {
+  judgeConstraintFidelity,
+  writeConstraintFidelitySidecar,
+  type ConstraintFidelityOutcome,
+} from "./constraint-fidelity.js";
 import { evaluateGate, REPLAY_GATE_ROBUSTNESS_THRESHOLD, type GateVerdict } from "./gate.js";
 import { stampSkillLifecycleInFrontmatter } from "./lifecycle.js";
 import {
@@ -66,6 +71,12 @@ export type PromotionResult =
        * 2026-12-12). Recorded as a sidecar next to SKILL.md.
        */
       replayGate?: LlmReplayGateResult;
+      /**
+       * Constraint-fidelity diff outcome (QW-3, 2026-12-13), when the check
+       * ran (a prior promoted version existed). Recorded as a sidecar next
+       * to SKILL.md.
+       */
+      constraintFidelity?: ConstraintFidelityOutcome;
     }
   | {
       status: "rejected";
@@ -73,6 +84,9 @@ export type PromotionResult =
       verdict: GateVerdict;
       /** Replay verdict that failed the gate, when the rejection came from it. */
       replayGate?: LlmReplayGateResult;
+      /** Constraint-fidelity outcome that blocked promotion, when the
+       * rejection came from it (QW-3, 2026-12-13). */
+      constraintFidelity?: ConstraintFidelityOutcome;
     };
 
 /** Stamp the lifecycle marker into a skill directory's SKILL.md (best-effort). */
@@ -116,6 +130,27 @@ export async function promoteStagedSkill(params: {
     };
   }
   const stagedDir = resolveSkillForgeStagedSkillDir({ name: params.name, env });
+  // Constraint-fidelity diff gate (QW-3, 2026-12-13): a regenerated/merged
+  // candidate may not silently drop the currently promoted version's
+  // protocol constraints (RGSP principle-forgetting) — blocking even when
+  // gate scores improve. Deterministic (no LLM, no runtime config): new
+  // skills (no prior promoted version) skip; unreadable staged files fail
+  // open. Runs BEFORE the staged→promoted rename so the diff compares
+  // against the current promoted text.
+  const constraintFidelity = await judgeConstraintFidelity({
+    stagedDir,
+    promotedDir: resolveSkillForgePromotedSkillDir({ name: params.name, env }),
+    now: params.now,
+  });
+  if (constraintFidelity.status === "ran" && constraintFidelity.droppedConstraints.length > 0) {
+    return rejectViaConstraintFidelity({
+      name: params.name,
+      stagedDir,
+      outcome: constraintFidelity,
+      env,
+      now: params.now,
+    });
+  }
   // Replay-gate wiring (2026-12-12): thread the judge verdict into the
   // robustness facet. The threshold applies ONLY when the judge actually
   // produced a verdict AND mode is "gate" — a skipped/failed judge stays
@@ -156,7 +191,15 @@ export async function promoteStagedSkill(params: {
         env,
       });
     }
-    return { status: "rejected", name: params.name, verdict };
+    // Thread the constraint-fidelity outcome (QW-3, 2026-12-13) so a run
+    // with 0 dropped constraints stays observable on non-constraint
+    // rejections too.
+    return {
+      status: "rejected",
+      name: params.name,
+      verdict,
+      ...(constraintFidelity.status === "ran" ? { constraintFidelity } : {}),
+    };
   }
   const promotedDir = resolveSkillForgePromotedSkillDir({ name: params.name, env });
   await fsp.mkdir(path.dirname(promotedDir), { recursive: true });
@@ -229,6 +272,15 @@ export async function promoteStagedSkill(params: {
       result: replayVerdict,
     });
   }
+  // Constraint-fidelity sidecar (QW-3, 2026-12-13): record-mode mirror of
+  // the judge sidecars — best-effort, never retro-fails a completed
+  // promotion. Forward-substrate for replace-flows: a same-name candidate
+  // with a promoted predecessor currently stops at the pre-existing
+  // name-collision gate, so this fires only once a replace/regenerate flow
+  // lands; the blocking decision already happened above.
+  if (constraintFidelity.status === "ran") {
+    await writeConstraintFidelitySidecar(promotedDir, constraintFidelity).catch(() => {});
+  }
   return {
     status: "promoted",
     name: params.name,
@@ -237,6 +289,54 @@ export async function promoteStagedSkill(params: {
     ...(securityJudge ? { securityJudge } : {}),
     ...(capabilityScan ? { capabilityScan } : {}),
     ...(replayVerdict ? { replayGate: replayVerdict } : {}),
+    ...(constraintFidelity.status === "ran" ? { constraintFidelity } : {}),
+  };
+}
+
+/**
+ * Hard-reject a staged skill whose candidate dropped constraint lines from
+ * the currently promoted version (QW-3, 2026-12-13): move staging →
+ * skills/_rejected/<name>/ with the constraint-fidelity sidecar (mirrors the
+ * replay-gate rejection flow) and record the rejection in telemetry. The
+ * rejected dir is a name-collision target, so later batches skip
+ * re-distilling the same capability; escape hatch = delete the
+ * _rejected/<name> dir to retry.
+ */
+async function rejectViaConstraintFidelity(params: {
+  name: string;
+  stagedDir: string;
+  outcome: Extract<ConstraintFidelityOutcome, { status: "ran" }>;
+  env?: NodeJS.ProcessEnv;
+  now?: Date;
+}): Promise<PromotionResult> {
+  const env = params.env ?? process.env;
+  const rejectedDir = resolveSkillForgeRejectedSkillDir({ name: params.name, env });
+  await fsp.mkdir(path.dirname(rejectedDir), { recursive: true });
+  await fsp.rename(params.stagedDir, rejectedDir);
+  await writeConstraintFidelitySidecar(rejectedDir, params.outcome, "blocking").catch(() => {
+    // Advisory record only — the telemetry entry carries the reason.
+  });
+  const dropped = params.outcome.droppedConstraints;
+  const sample = dropped
+    .slice(0, 3)
+    .map((line) => `"${line}"`)
+    .join("; ");
+  await recordSkillRejection({
+    name: params.name,
+    reason: `constraint fidelity: dropped ${dropped.length} constraint line(s) vs the currently promoted version: ${sample}`,
+    now: params.now,
+    env,
+  });
+  return {
+    status: "rejected",
+    name: params.name,
+    verdict: {
+      status: "fail",
+      reasons: [
+        `constraint-fidelity: ${dropped.length} constraint line(s) dropped from the currently promoted version (RGSP principle-forgetting guard)`,
+      ],
+    },
+    constraintFidelity: params.outcome,
   };
 }
 

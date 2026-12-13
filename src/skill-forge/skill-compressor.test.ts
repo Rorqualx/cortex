@@ -133,4 +133,39 @@ describe("compressSkillMarkdown", () => {
     const occurrences = result.compressed.match(/This is a common warning line\./gu)?.length ?? 0;
     expect(occurrences).toBe(1);
   });
+
+  it("preserves constraint lines through compression (QW-3 2026-12-13)", () => {
+    const body = [
+      "## Overview",
+      "",
+      "Never run rm -rf on the live tree.",
+      "Always run scoped tests only.",
+      "Always run scoped tests only.",
+      "",
+      "## Constraints",
+      "",
+      "- trash > rm",
+      "- trash > rm",
+      "",
+      "## Workflow",
+      "",
+      "1. Read the file",
+    ].join("\n");
+    const result = compressSkillMarkdown(body);
+    expect(result.coveragePreserved).toBe(true);
+    expect(result.missingConstraints).toEqual([]);
+    // Dedup removed the duplicate prose constraint; one survivor keeps it.
+    expect(result.compressed).toContain("Never run rm -rf on the live tree.");
+    expect(result.compressed.match(/Always run scoped tests only\./gu)).toHaveLength(1);
+    // List-marker constraint lines are structural (never deduped) — both
+    // occurrences survive, which only strengthens constraint preservation.
+    expect(result.compressed.match(/- trash > rm/gu)).toHaveLength(2);
+  });
+
+  it("constraint-free bodies report an empty missingConstraints axis (QW-3 2026-12-13)", () => {
+    const body = "## Overview\n\nThis is unique content.\n\n## Workflow\n\n1. Step one";
+    const result = compressSkillMarkdown(body);
+    expect(result.missingConstraints).toEqual([]);
+    expect(result.coveragePreserved).toBe(true);
+  });
 });

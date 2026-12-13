@@ -277,6 +277,132 @@ describe("promoteStagedSkill — replay gate (2026-12-12)", () => {
   });
 });
 
+describe("promoteStagedSkill — constraint-fidelity gate (QW-3 2026-12-13)", () => {
+  let stateDir: string;
+  const env = (): NodeJS.ProcessEnv => ({
+    OPENCLAW_STATE_DIR: stateDir,
+    OPENCLAW_TEST_FAST: "1",
+  });
+
+  const CONSTRAINT_LINES = "- trash > rm\nNever open PRs on Mugiwara-Kaizoku; push to main.\n";
+
+  function skillWithConstraints(name: string): string {
+    return `${validSkill(name)}\n## Constraints\n\n${CONSTRAINT_LINES}`;
+  }
+
+  beforeEach(async () => {
+    stateDir = await fsp.mkdtemp(path.join(os.tmpdir(), "forge-promote-cf-"));
+  });
+
+  afterEach(async () => {
+    await fsp.rm(stateDir, { recursive: true, force: true });
+  });
+
+  it("blocks promotion when the candidate drops a promoted constraint line: staged → _rejected + sidecar + telemetry", async () => {
+    // v1: promoted with two constraint lines.
+    await writeStagedSkill(stateDir, "cf-skill", skillWithConstraints("cf-skill"));
+    const first = await promoteStagedSkill({ name: "cf-skill", env: env() });
+    expect(first.status).toBe("promoted");
+
+    // v2: regenerated candidate silently drops both constraints — gate
+    // scores may improve, the constraint diff still blocks.
+    await writeStagedSkill(stateDir, "cf-skill", validSkill("cf-skill"));
+    const second = await promoteStagedSkill({ name: "cf-skill", env: env() });
+    expect(second.status).toBe("rejected");
+    if (second.status !== "rejected") {
+      throw new Error("unreachable");
+    }
+    expect(second.constraintFidelity?.status).toBe("ran");
+    if (second.constraintFidelity?.status !== "ran") {
+      throw new Error("unreachable");
+    }
+    expect(second.constraintFidelity.droppedConstraints).toEqual([
+      // Keyword-scan matches run before the Constraints/Rules section scan,
+      // so the "Never…" line lands first in extraction order.
+      "Never open PRs on Mugiwara-Kaizoku; push to main.",
+      "- trash > rm",
+    ]);
+    expect(second.verdict.reasons[0]).toContain("constraint-fidelity");
+    // Staged dir is gone; the candidate moved to _rejected with the sidecar.
+    const stagedExists = await fsp
+      .stat(resolveSkillForgeStagedSkillDir({ name: "cf-skill", env: env() }))
+      .then(() => true)
+      .catch(() => false);
+    expect(stagedExists).toBe(false);
+    const rejectedDir = resolveSkillForgeRejectedSkillDir({ name: "cf-skill", env: env() });
+    const sidecar = JSON.parse(
+      await fsp.readFile(path.join(rejectedDir, "constraint-fidelity.json"), "utf8"),
+    ) as { mode: string; droppedConstraints: string[] };
+    expect(sidecar.mode).toBe("blocking");
+    expect(sidecar.droppedConstraints).toHaveLength(2);
+    // The currently promoted version stays untouched (v1 constraints intact).
+    const promotedMd = await fsp.readFile(
+      path.join(resolveSkillForgePromotedSkillDir({ name: "cf-skill", env: env() }), "SKILL.md"),
+      "utf8",
+    );
+    expect(promotedMd).toContain("- trash > rm");
+    // Telemetry records the rejection.
+    const entry = await readTelemetry({ name: "cf-skill", env: env() });
+    expect(entry?.status).toBe("rejected");
+    expect(entry?.rejectedReason).toContain("constraint fidelity");
+  });
+
+  it("preserved constraints pass the constraint gate; the pre-existing collision gate owns the same-name rejection", async () => {
+    await writeStagedSkill(stateDir, "cf-keep", skillWithConstraints("cf-keep"));
+    const first = await promoteStagedSkill({ name: "cf-keep", env: env() });
+    expect(first.status).toBe("promoted");
+
+    // v2 keeps both constraint lines (moved into a Rules section — re-added
+    // anywhere counts as preserved) and adds fresh prose.
+    const v2 = `${validSkill("cf-keep")}\n## Rules\n\n${CONSTRAINT_LINES}\nRegenerated body with the constraints carried forward.\n`;
+    await writeStagedSkill(stateDir, "cf-keep", v2);
+    const second = await promoteStagedSkill({ name: "cf-keep", env: env() });
+    expect(second.status).toBe("rejected");
+    if (second.status !== "rejected") {
+      throw new Error("unreachable");
+    }
+    // The constraint diff ran and found nothing dropped — the constraint
+    // gate did NOT block (no _rejected move, no constraint reasons).
+    expect(second.constraintFidelity?.status).toBe("ran");
+    if (second.constraintFidelity?.status !== "ran") {
+      throw new Error("unreachable");
+    }
+    expect(second.constraintFidelity.droppedConstraints).toEqual([]);
+    // ...so the rejection came from the pre-existing name-collision gate:
+    // same-name re-promotion is blocked while the old version is promoted.
+    expect(second.verdict.reasons.some((r) => r.includes("collides with existing promoted"))).toBe(
+      true,
+    );
+    // The staged candidate stays in staging (plain gate-fail semantics).
+    const stagedStillExists = await fsp
+      .stat(resolveSkillForgeStagedSkillDir({ name: "cf-keep", env: env() }))
+      .then(() => true)
+      .catch(() => false);
+    expect(stagedStillExists).toBe(true);
+    // The currently promoted version stays untouched.
+    const promotedMd = await fsp.readFile(
+      path.join(resolveSkillForgePromotedSkillDir({ name: "cf-keep", env: env() }), "SKILL.md"),
+      "utf8",
+    );
+    expect(promotedMd).toContain("- trash > rm");
+  });
+
+  it("skips the diff for new skills (no prior promoted version)", async () => {
+    await writeStagedSkill(stateDir, "cf-new", skillWithConstraints("cf-new"));
+    const result = await promoteStagedSkill({ name: "cf-new", env: env() });
+    expect(result.status).toBe("promoted");
+    if (result.status !== "promoted") {
+      throw new Error("unreachable");
+    }
+    expect(result.constraintFidelity).toBeUndefined();
+    const sidecarExists = await fsp
+      .stat(path.join(result.promotedDir, "constraint-fidelity.json"))
+      .then(() => true)
+      .catch(() => false);
+    expect(sidecarExists).toBe(false);
+  });
+});
+
 describe("demoteSkill", () => {
   let stateDir: string;
   const env = (): NodeJS.ProcessEnv => ({

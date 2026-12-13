@@ -171,4 +171,43 @@ describe("generateCrossoverCandidates", () => {
     const real = makeRepCandidate("real", ["read", "write"], 0.8);
     expect(generateCrossoverCandidates([empty, real])).toEqual([]);
   });
+
+  it("carries the union of both parents' constraint lines (QW-3 2026-12-13)", () => {
+    const a = {
+      ...makeRepCandidate("a", ["read", "write", "exec"], 0.9),
+      constraintLines: ["Never push to main on other repos.", "Always run scoped tests."],
+    };
+    const b = {
+      ...makeRepCandidate("b", ["read", "edit", "exec"], 0.8),
+      constraintLines: ["Always run scoped tests.", "trash > rm"],
+    };
+    const [result] = generateCrossoverCandidates([a, b]);
+    expect(result).toBeDefined();
+    // Union in first-appearance order — a merge that sheds a parent's
+    // constraint is the RGSP principle-forgetting failure mode.
+    expect(result!.constraintLines).toEqual([
+      "Never push to main on other repos.",
+      "Always run scoped tests.",
+      "trash > rm",
+    ]);
+  });
+
+  it("carries one parent's constraints when only it has any (QW-3 2026-12-13)", () => {
+    const a = {
+      ...makeRepCandidate("a", ["read", "write", "exec"], 0.9),
+      constraintLines: ["Never X"],
+    };
+    const b = makeRepCandidate("b", ["read", "edit", "exec"], 0.8);
+    const [result] = generateCrossoverCandidates([a, b]);
+    expect(result).toBeDefined();
+    expect(result!.constraintLines).toEqual(["Never X"]);
+  });
+
+  it("omits constraintLines when neither parent carries any (QW-3 2026-12-13)", () => {
+    const a = makeRepCandidate("a", ["read", "write", "exec"], 0.9);
+    const b = makeRepCandidate("b", ["read", "edit", "exec"], 0.8);
+    const [result] = generateCrossoverCandidates([a, b]);
+    expect(result).toBeDefined();
+    expect(result!.constraintLines).toBeUndefined();
+  });
 });

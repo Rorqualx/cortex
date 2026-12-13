@@ -62,6 +62,31 @@ function candidateOccurrences(candidate: Candidate): number {
 }
 
 /**
+ * Verbatim protocol constraint lines a parent contributes to a merge (QW-3,
+ * 2026-12-13). Only tool-shape candidates carry the field today; other lanes
+ * have none to contribute.
+ */
+function candidateConstraintLines(candidate: Candidate): string[] {
+  return candidate.lane === "tool-shape" ? (candidate.constraintLines ?? []) : [];
+}
+
+/**
+ * QW-3 (2026-12-13): a merged candidate is only eligible when it preserves
+ * every parent constraint line (verbatim set-inclusion). By construction the
+ * uncapped union satisfies this; the explicit check keeps the contract
+ * enforced against future edits — e.g. someone reintroducing a cap on the
+ * merged list would make the pair ineligible instead of silently shedding a
+ * parent's protocol constraint (the RGSP principle-forgetting failure mode).
+ */
+function preservesParentConstraints(
+  parent: Candidate,
+  mergedConstraintLines: readonly string[],
+): boolean {
+  const merged = new Set(mergedConstraintLines);
+  return candidateConstraintLines(parent).every((line) => merged.has(line));
+}
+
+/**
  * Merge two tool sequences into a single deduplicated, order-preserving list.
  * Tools from parent A come first, then any novel tools from parent B.
  */
@@ -142,6 +167,20 @@ export function generateCrossoverCandidates(
       const mergedFailureExcerpts = [
         ...new Set([...(a.failureExcerpts ?? []), ...(b.failureExcerpts ?? [])]),
       ].slice(0, MAX_FAILURE_EXCERPTS_PER_CANDIDATE);
+      // Constraint-fidelity (QW-3, 2026-12-13): the merged candidate carries
+      // the UNION of both parents' verbatim constraint lines — unbounded by
+      // design (a cap could drop a constraint and make the pair ineligible).
+      // The distiller threads these into the draft; the constraint-fidelity
+      // gate verifies preservation at promotion.
+      const mergedConstraintLines = [
+        ...new Set([...candidateConstraintLines(a), ...candidateConstraintLines(b)]),
+      ];
+      if (
+        !preservesParentConstraints(a, mergedConstraintLines) ||
+        !preservesParentConstraints(b, mergedConstraintLines)
+      ) {
+        continue;
+      }
 
       const hash = crypto
         .createHash("sha256")
@@ -159,6 +198,7 @@ export function generateCrossoverCandidates(
         // Average of parents with a small boost for combining complementary capabilities.
         successScore: Math.min(1, ((a.successScore + b.successScore) / 2) * 1.1),
         ...(mergedFailureExcerpts.length > 0 ? { failureExcerpts: mergedFailureExcerpts } : {}),
+        ...(mergedConstraintLines.length > 0 ? { constraintLines: mergedConstraintLines } : {}),
       });
     }
   }

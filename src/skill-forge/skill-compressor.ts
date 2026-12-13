@@ -16,7 +16,12 @@
  *
  * Coverage validation ensures all tool references, trigger keywords, and
  * workflow steps from the original are preserved in the compressed output.
+ * Constraint lines (QW-3, 2026-12-13): verbatim protocol constraints
+ * ("Never…", "Always…", Constraints/Rules sections) join the coverage set —
+ * a compression that drops one keeps the original body unchanged.
  */
+
+import { findDroppedConstraintLines } from "./constraint-fidelity.js";
 
 /** Result of compressing a skill markdown body. */
 export type CompressionResult = {
@@ -30,6 +35,8 @@ export type CompressionResult = {
   missingTools: string[];
   /** Trigger keywords found in the original but missing from compressed. */
   missingTriggers: string[];
+  /** Constraint lines found in the original but missing from compressed (QW-3 2026-12-13). */
+  missingConstraints: string[];
 };
 
 /** Extract `toolName` references from backtick-quoted tool calls. */
@@ -73,7 +80,7 @@ function extractTriggers(text: string): Set<string> {
 
 /**
  * Validate that compression preserved all coverage markers.
- * Returns the missing tools and triggers if any.
+ * Returns the missing tools, triggers, and constraints if any.
  */
 function validateCoverage(
   original: string,
@@ -82,6 +89,7 @@ function validateCoverage(
   preserved: boolean;
   missingTools: string[];
   missingTriggers: string[];
+  missingConstraints: string[];
 } {
   const origTools = extractToolRefs(original);
   const compTools = extractToolRefs(compressed);
@@ -90,11 +98,16 @@ function validateCoverage(
 
   const missingTools = [...origTools].filter((t) => !compTools.has(t));
   const missingTriggers = [...origTriggers].filter((t) => !compTriggers.has(t));
+  // QW-3 (2026-12-13): verbatim constraint-line membership against every line
+  // of the compressed output — a constraint re-added anywhere passes.
+  const missingConstraints = findDroppedConstraintLines(original, compressed);
 
   return {
-    preserved: missingTools.length === 0 && missingTriggers.length === 0,
+    preserved:
+      missingTools.length === 0 && missingTriggers.length === 0 && missingConstraints.length === 0,
     missingTools,
     missingTriggers,
+    missingConstraints,
   };
 }
 
@@ -177,6 +190,7 @@ export function compressSkillMarkdown(body: string): CompressionResult {
       coveragePreserved: false,
       missingTools: coverage.missingTools,
       missingTriggers: coverage.missingTriggers,
+      missingConstraints: coverage.missingConstraints,
     };
   }
 
@@ -186,6 +200,7 @@ export function compressSkillMarkdown(body: string): CompressionResult {
     coveragePreserved: true,
     missingTools: [],
     missingTriggers: [],
+    missingConstraints: [],
   };
 }
 
