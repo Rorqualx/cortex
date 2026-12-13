@@ -1,13 +1,6 @@
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { SCHEMA_MAP_KEYS, SCHEMA_NESTED_KEYS } from "./schema-walk.js";
-import {
-  inheritToolSchemaTruncation,
-  reportToolSchemaTruncation,
-  truncateToolSchemaDepth,
-  wasToolSchemaTruncated,
-} from "./tool-schema-depth.js";
-import { getPublishedRuntimeToolInputSchema } from "./tool-schema-json-projection.js";
-import { createToolSchemaNormalizationCache } from "./tool-schema-normalization-cache.js";
+import { inheritToolSchemaTruncation, truncateToolSchemaDepth } from "./tool-schema-depth.js";
 import {
   copySchemaMeta,
   SCHEMA_MAP_KEYS as OPENAPI_MAP_KEYS,
@@ -41,6 +34,9 @@ function isNullSchemaLike(schema: unknown): boolean {
   return Array.isArray(schema.enum) && schema.enum.includes(null);
 }
 
+// Annotation-only keywords whose null values can be dropped without changing
+// what the schema accepts; null constraint keywords must stay so projection
+// quarantines the tool instead of widening it.
 const OPENAI_NULLABLE_ANNOTATION_KEYS = new Set([
   "default",
   "description",
@@ -49,51 +45,19 @@ const OPENAI_NULLABLE_ANNOTATION_KEYS = new Set([
   "title",
 ]);
 
-function inferUnionBranchType(schema: Record<string, unknown>): string | undefined {
-  const types = new Set<string>();
-  const values = "const" in schema ? [schema.const] : schema.enum;
-  if (Array.isArray(values)) {
-    for (const value of values) {
-      types.add(value === null ? "null" : Array.isArray(value) ? "array" : typeof value);
-    }
-  }
-  for (const [type, keywords] of [
-    ["number", ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"]],
-    ["string", ["minLength", "maxLength", "pattern", "format"]],
-    ["object", ["properties", "required"]],
-    ["array", ["items"]],
-  ] as const) {
-    if (keywords.some((key) => key in schema)) {
-      types.add(type);
-    }
-  }
-  return types.size === 1 ? types.values().next().value : undefined;
-}
-
-type SchemaProfile = "compat" | "openapi" | "moonshot";
-const publishedNormalizations = createToolSchemaNormalizationCache<unknown>();
-
+// Profiles retain their schema-slot scope, map-name handling and root promotion.
 function normalizeToolSchemaRecursive(
   schema: unknown,
-  profile: SchemaProfile | `${SchemaProfile}-map`,
+  profile: "strict" | "strict-map" | "compat" | "compat-map" | "openapi" | "openapi-map",
   depth = 0,
-  inferBranchType = false,
 ): unknown {
-  const mapProfile =
-    profile === "compat-map"
-      ? "compat"
-      : profile === "openapi-map"
-        ? "openapi"
-        : profile === "moonshot-map"
-          ? "moonshot"
-          : undefined;
   if (Array.isArray(schema)) {
-    if (mapProfile) {
+    if (profile === "strict-map" || profile === "compat-map" || profile === "openapi-map") {
       return schema;
     }
     let changed = false;
     const normalized = schema.map((entry) => {
-      const next = normalizeToolSchemaRecursive(entry, profile, 1, inferBranchType);
+      const next = normalizeToolSchemaRecursive(entry, profile, profile === "strict" ? depth : 1);
       changed ||= next !== entry;
       return next;
     });
@@ -109,6 +73,8 @@ function normalizeToolSchemaRecursive(
   const nullable = profile === "openapi" && record.nullable === true;
   const entries: Array<[string, unknown]> = [];
   for (const [key, value] of Object.entries(record)) {
+    // Repair only null-valued entries that carry no constraint semantics.
+    // Null constraints stay invalid so projection quarantines the tool.
     if (
       profile === "compat" &&
       value === null &&
@@ -134,6 +100,7 @@ function normalizeToolSchemaRecursive(
         next = normalizeToolSchemaRecursive(value, profile, 1);
       } else if (OPENAPI_ARRAY_KEYS.has(key) && Array.isArray(value)) {
         const nextEntries = value.map((entry) => normalizeToolSchemaRecursive(entry, profile, 1));
+        // A changed sibling exposes copies even when this array's entries are unchanged.
         changed ||= nextEntries.some((entry, index) => entry !== value[index]);
         entries.push([key, nextEntries]);
         continue;
@@ -143,39 +110,30 @@ function normalizeToolSchemaRecursive(
       continue;
     }
     let next = value;
-    if (mapProfile) {
-      next = normalizeToolSchemaRecursive(value, mapProfile, 1);
+    if (profile === "strict") {
+      if (SCHEMA_MAP_KEYS.has(key)) {
+        next = normalizeToolSchemaRecursive(value, "strict-map", depth);
+      } else if (SCHEMA_NESTED_KEYS.has(key)) {
+        next = normalizeToolSchemaRecursive(value, profile, depth + 1);
+      }
+    } else if (profile === "strict-map" || profile === "compat-map" || profile === "openapi-map") {
+      next = normalizeToolSchemaRecursive(
+        value,
+        profile === "strict-map" ? "strict" : profile === "compat-map" ? "compat" : "openapi",
+        profile === "strict-map" ? depth + 1 : 1,
+      );
     } else if (SCHEMA_MAP_KEYS.has(key)) {
-      next = normalizeToolSchemaRecursive(
-        value,
-        profile === "moonshot" ? "moonshot-map" : "compat-map",
-        1,
-      );
+      next = normalizeToolSchemaRecursive(value, "compat-map", 1);
     } else if (SCHEMA_NESTED_KEYS.has(key)) {
-      next = normalizeToolSchemaRecursive(
-        value,
-        profile === "moonshot" ? "moonshot" : "compat",
-        1,
-        profile === "moonshot" && (key === "anyOf" || key === "oneOf"),
-      );
+      next = normalizeToolSchemaRecursive(value, "compat", 1);
     }
     changed ||= next !== value;
     entries.push([key, next]);
   }
+  // Schema names are literal data; indexed writes would invoke __proto__'s setter.
   const normalized = Object.fromEntries<unknown>(entries);
 
-  if (mapProfile) {
-    return changed ? normalized : schema;
-  }
-
-  if (profile === "moonshot") {
-    if (inferBranchType && !("type" in normalized)) {
-      const type = inferUnionBranchType(normalized);
-      if (type) {
-        normalized.type = type;
-        changed = true;
-      }
-    }
+  if (profile === "strict-map" || profile === "compat-map" || profile === "openapi-map") {
     return changed ? normalized : schema;
   }
 
@@ -223,6 +181,8 @@ function normalizeToolSchemaRecursive(
       normalized.type = hasObjectShapeHints ? "object" : "array";
       changed = true;
     } else if (hadNullType && !("type" in normalized)) {
+      // Without an unambiguous shape, retain the invalid type so projection
+      // rejects the tool instead of widening it to an unconstrained schema.
       normalized.type = null;
     }
     if (normalized.type === "object" && !("properties" in normalized)) {
@@ -240,7 +200,7 @@ function normalizeToolSchemaRecursive(
   }
   if (
     normalized.type === "object" &&
-    hasEmptyProperties &&
+    (profile === "strict" ? depth === 0 : hasEmptyProperties) &&
     !("additionalProperties" in normalized)
   ) {
     normalized.additionalProperties = false;
@@ -251,37 +211,9 @@ function normalizeToolSchemaRecursive(
 }
 
 export function normalizeToolSchema(
-  schema: Record<string, unknown>,
-  profile: "moonshot",
-  toolName?: string,
-): Record<string, unknown>;
-export function normalizeToolSchema(
   schema: unknown,
-  profile: "compat" | "openapi",
-  toolName?: string,
-): unknown;
-export function normalizeToolSchema(
-  schema: unknown,
-  profile: SchemaProfile,
-  toolName?: string,
+  profile: "strict" | "compat" | "openapi",
 ): unknown {
-  const source =
-    schema && typeof schema === "object" && getPublishedRuntimeToolInputSchema(schema)
-      ? schema
-      : undefined;
-  if (source) {
-    if (wasToolSchemaTruncated(source)) {
-      reportToolSchemaTruncation(source, toolName);
-    }
-    const cached = publishedNormalizations.get(source, profile);
-    if (cached !== undefined) {
-      return cached;
-    }
-  }
-  const bounded = source ?? truncateToolSchemaDepth(schema, toolName);
-  const normalized = inheritToolSchemaTruncation(
-    bounded,
-    normalizeToolSchemaRecursive(bounded, profile),
-  );
-  return source ? publishedNormalizations.remember(source, profile, normalized) : normalized;
+  const bounded = truncateToolSchemaDepth(schema);
+  return inheritToolSchemaTruncation(bounded, normalizeToolSchemaRecursive(bounded, profile));
 }

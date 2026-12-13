@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { createDeferred, nextEventLoopTurn, withinTest } from "../../../../test/helpers/promise.js";
 import { configureAiTransportHost, getAiTransportHost } from "../host.js";
 import type { BaseOpenAIStreamOptions } from "../provider-options.js";
 import { streamAzureOpenAIResponses } from "../providers/azure-openai-responses.js";
@@ -9,20 +8,24 @@ import {
   streamOpenAICodexResponses,
 } from "../providers/openai-chatgpt-responses.js";
 import { streamOpenAIResponses } from "../providers/openai-responses.js";
-import { makeProviderModel } from "../providers/provider-model.test-support.js";
 import type { AssistantMessageEventStreamLike, Context, Model, StreamFn } from "../types.js";
 import {
   createAzureOpenAIResponsesTransportStreamFn,
   createOpenAIResponsesTransportStreamFn,
 } from "./openai-responses-client.js";
-import { collectEventTypes } from "./openai-stream-cases.test-support.js";
 
-const openAIModel = makeProviderModel("openai-responses", "openai", "gpt-5.6-luna", {
+const openAIModel = {
+  id: "gpt-5.6-luna",
   name: "Responses hook lifecycle",
+  api: "openai-responses",
+  provider: "openai",
   baseUrl: "https://api.openai.com/v1",
   reasoning: false,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 128_000,
   maxTokens: 4_096,
-});
+} satisfies Model<"openai-responses">;
 
 const azureModel = {
   ...openAIModel,
@@ -213,6 +216,20 @@ const fixtures = {
   },
 };
 
+async function settleWithin<T>(promise: Promise<T>, timeoutMs = 500): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("response hook lifecycle timed out")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let previousHost: ReturnType<typeof getAiTransportHost>;
 
 beforeEach(() => {
@@ -227,37 +244,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
-
-it.each([
-  { baseUrl: openAIModel.baseUrl, supportsTopP: false, expected: undefined },
-  { baseUrl: "", supportsTopP: false, expected: undefined },
-  { baseUrl: "https://compatible.example/v1", supportsTopP: false, expected: 0.5 },
-  { baseUrl: openAIModel.baseUrl, supportsTopP: true, expected: 0.5 },
-])(
-  "respects top_p compatibility on $baseUrl (supportsTopP: $supportsTopP)",
-  async ({ baseUrl, supportsTopP, expected }) => {
-    vi.stubEnv("OPENAI_BASE_URL", undefined);
-    const fetchMock = vi.fn<typeof fetch>(async () => completedResponse());
-    configureAiTransportHost({ buildModelFetch: () => fetchMock });
-    const stream = createManagedFixtureStream(
-      managedOpenAIStream,
-      { ...openAIModel, id: "gpt-6.3-astra", baseUrl, compat: { supportsTopP } },
-      { topP: 0.5 },
-    );
-    await stream.result();
-    const call = fetchMock.mock.calls[0];
-    if (!call) {
-      throw new Error("missing request");
-    }
-    const body: unknown = await new Request(...call).json();
-    expect(body).toMatchObject({ model: "gpt-6.3-astra" });
-    if (expected === undefined) {
-      expect(body).not.toHaveProperty("top_p");
-    } else {
-      expect(body).toHaveProperty("top_p", expected);
-    }
-  },
-);
 
 it.each([{ id: "gpt-6-sol", api: "azure-openai-responses" }] as const)(
   "preserves $id sampling on the managed $api route",
@@ -281,21 +267,45 @@ it.each([{ id: "gpt-6-sol", api: "azure-openai-responses" }] as const)(
   },
 );
 
-it("preserves the turn encoding over environment headers on the final OpenAI SDK request", async () => {
-  vi.stubEnv("OPENAI_CUSTOM_HEADERS", "Accept-Encoding: deflate");
-  const fetchMock = vi.fn<typeof fetch>(async () => completedResponse());
-  configureAiTransportHost({
-    buildModelFetch: () => fetchMock,
-    plugin: {
-      ...previousHost.plugin,
-      resolveTransportTurnState: () => ({ headers: { "Accept-Encoding": "gzip, br" } }),
+describe.each([
+  {
+    name: "OpenAI",
+    model: openAIModel,
+    createStream: managedOpenAIStream,
+    defaultEncoding: "identity",
+  },
+])("$name Responses encoding", ({ model, createStream, defaultEncoding }) => {
+  it.each([{ source: "turn", key: "Accept-Encoding", expected: "gzip, br" }])(
+    "preserves the $source encoding on the final SDK request",
+    async ({ source, key, expected }) => {
+      vi.stubEnv(
+        "OPENAI_CUSTOM_HEADERS",
+        source === "default"
+          ? undefined
+          : `${key}: ${source === "environment" ? expected : "deflate"}`,
+      );
+      const fetchMock = vi.fn<typeof fetch>(async () => completedResponse());
+      configureAiTransportHost({
+        buildModelFetch: () => fetchMock,
+        plugin: {
+          ...previousHost.plugin,
+          resolveTransportTurnState: () =>
+            source === "turn" ? { headers: { [key]: expected } } : undefined,
+        },
+      });
+      const stream = createManagedFixtureStream(
+        createStream,
+        { ...model, ...(source === "model" ? { headers: { [key]: expected } } : {}) },
+        source === "caller" ? { headers: { [key]: expected } } : undefined,
+      );
+      expect((await stream.result()).stopReason).toBe("stop");
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+      expect(headers.get("accept-encoding")).toBe(
+        source === "default" ? defaultEncoding : expected,
+      );
     },
-  });
-  const stream = createManagedFixtureStream(managedOpenAIStream, openAIModel);
-  expect((await stream.result()).stopReason).toBe("stop");
-  expect(fetchMock).toHaveBeenCalledOnce();
-  const headers = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
-  expect(headers.get("accept-encoding")).toBe("gzip, br");
+  );
 });
 
 describe.each([fixtures.azure, fixtures.chatgpt])(
@@ -304,14 +314,21 @@ describe.each([fixtures.azure, fixtures.chatgpt])(
     it("awaits response metadata before exposing the first stream event", async () => {
       installResponse();
       const order: string[] = [];
-      const hookCompleted = createDeferred();
+      let continueHook!: () => void;
+      const hookCompleted = new Promise<void>((resolve) => {
+        continueHook = resolve;
+      });
       const onResponse = vi.fn(async () => {
         order.push("hook:start");
-        await hookCompleted.promise;
+        await hookCompleted;
         order.push("hook:end");
       });
       const stream = createStream({ onResponse });
-      const consume = collectEventTypes(stream, order);
+      const consume = (async () => {
+        for await (const event of stream) {
+          order.push(event.type);
+        }
+      })();
 
       await vi.waitFor(() => expect(onResponse).toHaveBeenCalledOnce());
       expect(order).toEqual(["hook:start"]);
@@ -327,7 +344,7 @@ describe.each([fixtures.azure, fixtures.chatgpt])(
         model,
       );
 
-      hookCompleted.resolve();
+      continueHook();
       await consume;
       expect((await stream.result()).stopReason).toBe("stop");
       expect(order.slice(0, 3)).toEqual(["hook:start", "hook:end", "start"]);
@@ -335,56 +352,70 @@ describe.each([fixtures.azure, fixtures.chatgpt])(
   },
 );
 
-describe.each([fixtures.openai, fixtures.shared])(
-  "$name first-event deadline",
-  ({ createStream, installResponse }) => {
-    it("applies the first-event timeout while the hook is pending", async ({ signal }) => {
-      const lifecycle = installResponse();
-      const onFirstEventTimeout = vi.fn();
-      const onResponse = vi.fn(() => new Promise<void>(() => {}));
-      const stream = createStream({
-        firstEventTimeoutMs: 20,
-        onFirstEventTimeout,
-        onResponse,
-      });
-      const eventTypes: string[] = [];
-      const consume = collectEventTypes(stream, eventTypes);
-      const result = await withinTest(stream.result(), signal);
-      await consume;
-
-      expect(onResponse).toHaveBeenCalledOnce();
-      expect(result.stopReason).toBe("error");
-      expect(result.errorMessage).toMatch(
-        /responses HTTP stream opened but did not deliver a first SSE event within 20ms/,
-      );
-      expect(onFirstEventTimeout).toHaveBeenCalledWith(expect.any(Error));
-      expect(eventTypes).toEqual(["error"]);
-      expect(lifecycle.requestAborted).toHaveBeenCalledOnce();
-      lifecycle.assertListenersRemoved();
+describe.each([fixtures.shared])("$name response hook", ({ createStream, installResponse }) => {
+  it("applies the first-event timeout while the hook is pending", async () => {
+    const lifecycle = installResponse();
+    const onFirstEventTimeout = vi.fn();
+    const onResponse = vi.fn(() => new Promise<void>(() => {}));
+    const stream = createStream({
+      firstEventTimeoutMs: 20,
+      onFirstEventTimeout,
+      onResponse,
     });
-  },
-);
+    const eventTypes: string[] = [];
+    const consume = (async () => {
+      for await (const event of stream) {
+        eventTypes.push(event.type);
+      }
+    })();
+    const result = await settleWithin(stream.result());
+    await consume;
+
+    expect(onResponse).toHaveBeenCalledOnce();
+    expect(result.stopReason).toBe("error");
+    expect(result.errorMessage).toMatch(
+      /responses HTTP stream opened but did not deliver a first SSE event within 20ms/,
+    );
+    expect(onFirstEventTimeout).toHaveBeenCalledWith(expect.any(Error));
+    expect(eventTypes).toEqual(["error"]);
+    expect(lifecycle.requestAborted).toHaveBeenCalledOnce();
+    lifecycle.assertListenersRemoved();
+  });
+});
 
 describe.each([fixtures.openai, fixtures.chatgpt])(
   "$name response hook",
   ({ createStream, installResponse }) => {
-    it.for(["resolve", "reject"] as const)(
+    it.each(["resolve", "reject"] as const)(
       "keeps caller cancellation terminal after a late hook %s",
-      async (settlement, { signal }) => {
+      async (settlement) => {
         const lifecycle = installResponse();
         const controller = new AbortController();
-        const pendingHook = createDeferred();
-        const onResponse = vi.fn(() => pendingHook.promise);
+        let settleHook!: () => void;
+        const pendingHook = new Promise<void>((resolve, reject) => {
+          settleHook = () => {
+            if (settlement === "resolve") {
+              resolve();
+            } else {
+              reject(new Error("late response hook rejection"));
+            }
+          };
+        });
+        const onResponse = vi.fn(() => pendingHook);
         const stream = createStream({ signal: controller.signal, onResponse });
         const eventTypes: string[] = [];
-        const consume = collectEventTypes(stream, eventTypes);
+        const consume = (async () => {
+          for await (const event of stream) {
+            eventTypes.push(event.type);
+          }
+        })();
 
         await vi.waitFor(() => expect(onResponse).toHaveBeenCalledOnce());
         const abortReason = Object.assign(new Error("caller canceled the provider response"), {
           code: "CALLER_ABORTED",
         });
         controller.abort(abortReason);
-        const result = await withinTest(stream.result(), signal);
+        const result = await settleWithin(stream.result());
         await consume;
         expect(result).toMatchObject({
           stopReason: "aborted",
@@ -394,12 +425,10 @@ describe.each([fixtures.openai, fixtures.chatgpt])(
         expect(eventTypes).toEqual(["error"]);
         expect(lifecycle.requestAborted).toHaveBeenCalledOnce();
 
-        if (settlement === "resolve") {
-          pendingHook.resolve();
-        } else {
-          pendingHook.reject(new Error("late response hook rejection"));
-        }
-        await nextEventLoopTurn();
+        settleHook();
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
         expect(eventTypes).toEqual(["error"]);
         lifecycle.assertListenersRemoved();
       },
@@ -418,6 +447,24 @@ describe("managed ChatGPT OAuth response model", () => {
     const result = await createManagedFixtureStream(managedOpenAIStream, chatGptModel).result();
 
     expect(result.responseModel).toBe(responseModel);
+  });
+
+  it("fails closed when managed HTTP and SSE model attestations conflict", async () => {
+    const tracked = trackedFetch(() =>
+      completedResponse(
+        { headers: { "openai-model": "gpt-5.6-sol" } },
+        { "x-openai-model": "gpt-5.6-terra-2026-08-01" },
+      ),
+    );
+    configureAiTransportHost({ buildModelFetch: () => tracked.fetch });
+
+    const result = await createManagedFixtureStream(managedOpenAIStream, chatGptModel).result();
+
+    expect(result).toMatchObject({
+      stopReason: "error",
+      errorMessage: "Conflicting OpenAI response model attestations",
+    });
+    expect(result.responseModel).toBeUndefined();
   });
 
   it("fails closed when one managed SSE event has conflicting model attestations", async () => {
@@ -456,6 +503,8 @@ describe("managed ChatGPT OAuth response model", () => {
 
 describe.each(Object.values(fixtures))("$name non-success response hooks", ({ createStream }) => {
   it("reports the rejection before body consumption while another request completes", async () => {
+    // The embedded runner owns transient retries; the transport must expose
+    // the first non-success response to the hook and then fail the stream.
     const response = new Response("overloaded", {
       status: 503,
       headers: { "retry-after-ms": "0" },
@@ -495,7 +544,7 @@ describe.each(Object.values(fixtures))("$name non-success response hooks", ({ cr
 });
 
 describe("native ChatGPT SSE non-success response hooks", () => {
-  it("times out a stalled non-success hook and cancels its body", async ({ signal }) => {
+  it("times out a stalled non-success hook and cancels its body", async () => {
     const bodyCancelled = vi.fn();
     const body = new ReadableStream<Uint8Array>({
       pull() {},
@@ -507,7 +556,7 @@ describe("native ChatGPT SSE non-success response hooks", () => {
     );
     const onFirstEventTimeout = vi.fn();
 
-    const result = await withinTest(
+    const result = await settleWithin(
       streamOpenAICodexResponses(chatGptModel, context, {
         apiKey: chatGptToken,
         transport: "sse",
@@ -515,7 +564,6 @@ describe("native ChatGPT SSE non-success response hooks", () => {
         onFirstEventTimeout,
         onResponse: () => new Promise<void>(() => {}),
       }).result(),
-      signal,
     );
 
     expect(result.stopReason).toBe("error");

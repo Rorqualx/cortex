@@ -1,10 +1,13 @@
 export { supportsNativeOpenAIResponsesEndpoint } from "../transports/openai-responses-endpoint.js";
 export { OPENAI_RESPONSES_APIS } from "../transports/openai-responses-contracts.js";
 export {
-  isOpenAIResponsesApi,
+  readOpenAIResponsesCompactionWindow,
+  type OpenAIResponsesCompactionOutput,
+} from "../transports/openai-responses-compaction-window.js";
+export {
   normalizeOpenAIServiceTier,
   type OpenAIServiceTier,
   resolveOpenAIResponsesPayloadPolicy,
   resolveOpenAIResponsesRequestContextTokens,
-  resolveOpenAIResponsesRequestServiceTier,
+  resolveOpenAIResponsesServerCompactionPlan,
 } from "../transports/openai-responses-payload-policy.js";

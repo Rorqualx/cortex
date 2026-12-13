@@ -1,5 +1,5 @@
 import { asNonNegativeFiniteNumber } from "@openclaw/normalization-core/number-coercion";
-import type { AnthropicMessagesCompat, Usage } from "../types.js";
+import type { Usage } from "../types.js";
 
 type AnthropicUsagePayload = {
   input_tokens?: unknown;
@@ -36,18 +36,10 @@ type AnthropicBilledUsage = {
   output: number;
   cacheRead: number;
   cacheWrite: number;
-  cacheWrite1h?: number;
-  cacheWrite5m?: number;
+  cacheWrite1h: number;
 };
 
-const BILLED_USAGE_KEYS = [
-  "input",
-  "output",
-  "cacheRead",
-  "cacheWrite",
-  "cacheWrite1h",
-  "cacheWrite5m",
-] as const;
+const BILLED_USAGE_KEYS = ["input", "output", "cacheRead", "cacheWrite", "cacheWrite1h"] as const;
 
 function readAnthropicBilledUsage(
   usage: AnthropicUsagePayload,
@@ -60,7 +52,7 @@ function readAnthropicBilledUsage(
     cacheWrite: readAnthropicUsageTokenCount(
       usage.cache_creation_input_tokens ?? missingCacheTokens,
     ),
-    ...readAnthropicCacheWriteUsage(usage),
+    cacheWrite1h: readAnthropicCacheWriteUsage(usage).cacheWrite1h,
   };
 }
 
@@ -78,8 +70,7 @@ function readAnthropicIterationUsage(value: unknown): AnthropicBilledUsage | und
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
-  const { input, output, cacheRead, cacheWrite, cacheWrite1h, cacheWrite5m } =
-    readAnthropicBilledUsage(value);
+  const { input, output, cacheRead, cacheWrite, cacheWrite1h } = readAnthropicBilledUsage(value);
   if (
     input === undefined ||
     output === undefined ||
@@ -88,14 +79,7 @@ function readAnthropicIterationUsage(value: unknown): AnthropicBilledUsage | und
   ) {
     return undefined;
   }
-  return {
-    input,
-    output,
-    cacheRead,
-    cacheWrite,
-    cacheWrite1h,
-    cacheWrite5m,
-  };
+  return { input, output, cacheRead, cacheWrite, cacheWrite1h: cacheWrite1h ?? 0 };
 }
 
 export function readAnthropicUsageTokenCount(value: unknown): number | undefined {
@@ -144,6 +128,8 @@ export function readLastAnthropicIterationUsage(
   if (!Array.isArray(usage.iterations) || usage.iterations.length === 0) {
     return { state: "invalid" };
   }
+  // Anthropic documents the final iteration as the true context window.
+  // Top-level cache fields remain cumulative billing totals across iterations.
   const iteration = readAnthropicIterationUsage(usage.iterations.at(-1));
   if (!iteration) {
     return { state: "invalid" };
@@ -158,26 +144,36 @@ export function readLastAnthropicIterationUsage(
   };
 }
 
-function excludeCacheReadFromInput(
-  target: Usage,
-  usage: AnthropicUsagePayload,
-): AnthropicUsagePayload {
-  const input = readAnthropicUsageTokenCount(usage.input_tokens);
-  if (input === undefined) {
-    return usage;
+function readAnthropicCompactionBilledUsage(iterations: unknown): AnthropicBilledUsage | undefined {
+  if (!Array.isArray(iterations) || iterations.length === 0) {
+    return undefined;
   }
-  const cacheRead = readAnthropicUsageTokenCount(usage.cache_read_input_tokens) ?? target.cacheRead;
-  return { ...usage, input_tokens: Math.max(0, input - cacheRead) };
+  let sawCompaction = false;
+  const billed: AnthropicBilledUsage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    cacheWrite1h: 0,
+  };
+  for (const iteration of iterations) {
+    const resolved = readAnthropicIterationUsage(iteration);
+    if (!resolved) {
+      return undefined;
+    }
+    sawCompaction ||= iteration.type === "compaction";
+    for (const key of BILLED_USAGE_KEYS) {
+      billed[key] += resolved[key];
+    }
+  }
+  return sawCompaction ? billed : undefined;
 }
 
+/** Record independent billing buckets without treating zero placeholders as context proof. */
 export function applyAnthropicMessageStartUsage(
   target: Usage,
-  reportedPayload: AnthropicUsagePayload,
-  model?: { compat?: AnthropicMessagesCompat },
+  payload: AnthropicUsagePayload,
 ): AnthropicPromptUsageSnapshot | undefined {
-  const payload = model?.compat?.inputTokensIncludeCacheRead
-    ? excludeCacheReadFromInput(target, reportedPayload)
-    : reportedPayload;
   const promptUsage = readAnthropicPromptUsageSnapshot(payload);
   const promptTokens = promptUsage
     ? promptUsage.input + promptUsage.cacheRead + promptUsage.cacheWrite
@@ -194,20 +190,19 @@ export function applyAnthropicMessageStartUsage(
   return promptTokens > 0 ? promptUsage : undefined;
 }
 
+/** Keep billing and context distinct; omitted usage preserves the last snapshot. */
 export function applyAnthropicMessageDeltaUsage(
   target: Usage,
-  reportedUsage: AnthropicUsagePayload | undefined,
+  usage: AnthropicUsagePayload | undefined,
   messageStartPromptUsage: AnthropicPromptUsageSnapshot | undefined,
-  model?: { compat?: AnthropicMessagesCompat },
 ): void {
-  if (!reportedUsage) {
+  if (!usage) {
     return;
   }
-  const usage = model?.compat?.inputTokensIncludeCacheRead
-    ? excludeCacheReadFromInput(target, reportedUsage)
-    : reportedUsage;
+  const billedIterations = readAnthropicCompactionBilledUsage(usage.iterations);
   const reported = readAnthropicBilledUsage(usage);
-  applyAnthropicBilledUsage(target, reported);
+  // Match the SDK accumulator: absent or null cache counters preserve prior values.
+  applyAnthropicBilledUsage(target, billedIterations ?? reported);
   const iterationUsage = readLastAnthropicIterationUsage(usage);
   if (iterationUsage.state === "valid") {
     target.contextUsage = {

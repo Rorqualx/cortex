@@ -1,19 +1,10 @@
-import { assert, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createAssistantMessageEventStream } from "../../llm.js";
 import type { AssistantMessage, Model, StreamFn } from "../../llm.js";
 import type { AgentMessage } from "../../types.js";
 import type { SessionTreeEntry } from "../types.js";
 import { generateBranchSummary, prepareBranchEntries } from "./branch-summarization.js";
 import { createCompactionModel, createMessageEntry } from "./compaction.test-support.js";
-import {
-  assistant,
-  bash,
-  decoratedResponse,
-  responseStream,
-  text as textBlock,
-  toolCall,
-  toolResult,
-  user,
-} from "./shard-fixtures.test-support.js";
 
 function createModel(contextWindow: number, maxTokens = 8000): Model & { contextWindow: number } {
   return createCompactionModel({
@@ -26,9 +17,32 @@ function createModel(contextWindow: number, maxTokens = 8000): Model & { context
 
 function createResponse(
   model: Model,
-  content: AssistantMessage["content"] = [textBlock("Branch summary")],
+  content: AssistantMessage["content"] = [{ type: "text", text: "Branch summary" }],
 ): AssistantMessage {
-  return assistant(content, { api: model.api, provider: model.provider, model: model.id });
+  return {
+    role: "assistant",
+    content,
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "stop",
+    timestamp: 1,
+  };
+}
+
+function createResponseStream(model: Model, content?: AssistantMessage["content"]) {
+  const stream = createAssistantMessageEventStream();
+  stream.push({ type: "done", reason: "stop", message: createResponse(model, content) });
+  stream.end();
+  return stream;
 }
 
 function createCapturingStream(model: Model, responseContent?: AssistantMessage["content"]) {
@@ -46,73 +60,84 @@ function createCapturingStream(model: Model, responseContent?: AssistantMessage[
         : userMessage.content.map((block) => (block.type === "text" ? block.text : "")).join("");
     systemPrompt = context.systemPrompt ?? "";
     maxOutputTokens = options?.maxTokens;
-    return responseStream(createResponse(model, responseContent));
+    return createResponseStream(model, responseContent);
   });
   return {
     streamFn,
     readCapture: () => ({ prompt, systemPrompt, maxOutputTokens }),
-    summarize: (
-      entries: SessionTreeEntry[],
-      options: Omit<
-        Parameters<typeof generateBranchSummary>[1],
-        "model" | "apiKey" | "signal" | "streamFn"
-      > = {},
-    ) =>
-      generateBranchSummary(entries, {
-        model,
-        apiKey: "test-key",
-        signal: new AbortController().signal,
-        streamFn,
-        ...options,
-      }),
   };
-}
-
-function userEntry(content: string, index: number) {
-  return createMessageEntry(user(content, index + 1), index);
 }
 
 function createLongBranchEntries(count: number): SessionTreeEntry[] {
   return Array.from({ length: count }, (_, index) =>
-    userEntry(`turn-${index} ${"x".repeat(3500)}`, index),
+    createMessageEntry(
+      { role: "user", content: `turn-${index} ${"x".repeat(3500)}`, timestamp: index + 1 },
+      index,
+    ),
   );
 }
 
 describe("branch summarization", () => {
   it("consumes the decorated stream before reading its result", async () => {
     const model = createModel(128_000);
-    const { streamFn, consumed } = decoratedResponse(createResponse(model));
+    let consumed = false;
+    const streamFn = vi.fn<StreamFn>(() => ({
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            consumed = true;
+            return { done: true as const, value: undefined };
+          },
+        };
+      },
+      async result() {
+        if (!consumed) {
+          throw new Error("stream result read before iteration");
+        }
+        return createResponse(model);
+      },
+    }));
 
-    await generateBranchSummary([userEntry("summarize this branch", 0)], {
-      model,
-      apiKey: "test-key",
-      signal: new AbortController().signal,
-      streamFn,
-    });
+    await generateBranchSummary(
+      [createMessageEntry({ role: "user", content: "summarize this branch", timestamp: 1 }, 0)],
+      {
+        model,
+        apiKey: "test-key",
+        signal: new AbortController().signal,
+        streamFn,
+      },
+    );
 
-    expect(consumed()).toBe(true);
+    expect(consumed).toBe(true);
   });
 
-  it("rejects whitespace-only model output before creating a summary", async () => {
-    const content: AssistantMessage["content"] = [{ type: "text", text: " \n\t " }];
-    const model = createModel(128_000);
-    const streamFn = vi.fn<StreamFn>(() => responseStream(createResponse(model, content)));
-    const entries = [userEntry("summarize this branch", 0)];
+  it.each([["whitespace-only", [{ type: "text" as const, text: " \n\t " }]]])(
+    "rejects %s model output before creating a summary",
+    async (_name, content) => {
+      const model = createModel(128_000);
+      const streamFn = vi.fn<StreamFn>(() => createResponseStream(model, content));
+      const entries = [
+        createMessageEntry({ role: "user", content: "summarize this branch", timestamp: 1 }, 0),
+      ];
 
-    const result = await generateBranchSummary(entries, {
-      model,
-      apiKey: "test-key",
-      signal: new AbortController().signal,
-      streamFn,
-    });
+      const result = await generateBranchSummary(entries, {
+        model,
+        apiKey: "test-key",
+        signal: new AbortController().signal,
+        streamFn,
+      });
 
-    assert(!result.ok);
-    expect(result.error).toMatchObject({
-      name: "BranchSummaryError",
-      code: "summarization_failed",
-      message: "Branch summary failed: model returned no summary text",
-    });
-  });
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        throw new Error("expected invalid branch summary output to fail");
+      }
+      expect(result.error).toMatchObject({
+        name: "BranchSummaryError",
+        code: "summarization_failed",
+        message: "Branch summary failed: model returned no summary text",
+      });
+    },
+  );
 
   it("preserves valid summary whitespace, preamble, and file metadata", async () => {
     const model = createModel(128_000);
@@ -122,7 +147,7 @@ describe("branch summarization", () => {
       { type: "text", text: "continues " },
     ]);
     const entries: SessionTreeEntry[] = [
-      userEntry("inspect files", 0),
+      createMessageEntry({ role: "user", content: "inspect files", timestamp: 1 }, 0),
       {
         type: "custom_message",
         id: "entry-1",
@@ -137,18 +162,42 @@ describe("branch summarization", () => {
         createResponse(model, [
           { type: "thinking", thinking: "PRIVATE_BRANCH_REASONING" },
           { type: "text", text: "Visible branch answer" },
-          toolCall("read", { path: "src/read.ts" }, "read-1"),
-          toolCall("write", { path: "src/write.ts" }, "write-1"),
+          { type: "toolCall", id: "read-1", name: "read", arguments: { path: "src/read.ts" } },
+          {
+            type: "toolCall",
+            id: "write-1",
+            name: "write",
+            arguments: { path: "src/write.ts" },
+          },
         ]),
         2,
       ),
     ];
 
-    const result = await capture.summarize(entries);
+    const result = await generateBranchSummary(entries, {
+      model,
+      apiKey: "test-key",
+      signal: new AbortController().signal,
+      streamFn: capture.streamFn,
+    });
 
-    assert(result.ok);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw result.error;
+    }
     expect(result.value).toEqual({
-      summary: `The user explored a different conversation branch before returning here.\nSummary of that exploration:\n\n${summaryText}\n\n<read-files>\nsrc/read.ts\n</read-files>\n\n<modified-files>\nsrc/write.ts\n</modified-files>`,
+      summary: `The user explored a different conversation branch before returning here.
+Summary of that exploration:
+
+${summaryText}
+
+<read-files>
+src/read.ts
+</read-files>
+
+<modified-files>
+src/write.ts
+</modified-files>`,
       readFiles: ["src/read.ts"],
       modifiedFiles: ["src/write.ts"],
     });
@@ -161,21 +210,27 @@ describe("branch summarization", () => {
   });
 
   it("applies attribution instructions when custom branch instructions replace the default", async () => {
-    const capture = createCapturingStream(createModel(128_000));
-    const result = await capture.summarize(
+    const model = createModel(128_000);
+    const capture = createCapturingStream(model);
+    const result = await generateBranchSummary(
       [
         createMessageEntry(
-          user("Alice owns this branch decision.", 1, {
-            senderId: "alice-id",
-            senderName: "Alice",
-            senderUsername: "alice",
-          }),
+          {
+            role: "user",
+            content: "Alice owns this branch decision.",
+            timestamp: 1,
+            __openclaw: { senderId: "alice-id", senderName: "Alice", senderUsername: "alice" },
+          } as AgentMessage,
           0,
         ),
       ],
       {
+        model,
+        apiKey: "test-key",
+        signal: new AbortController().signal,
         customInstructions: "Use this caller-owned branch format.",
         replaceInstructions: true,
+        streamFn: capture.streamFn,
       },
     );
 
@@ -188,65 +243,19 @@ describe("branch summarization", () => {
     expect(capture.readCapture().systemPrompt).toContain("is unattributed");
   });
 
-  it("asks for a branch summary in the language of the user's messages", async () => {
-    const capture = createCapturingStream(createModel(128_000));
-    const result = await capture.summarize([createMessageEntry(user("Rename the flag.", 1), 0)]);
-
-    expect(result.ok).toBe(true);
-    expect(capture.readCapture().systemPrompt).toContain(
-      "Write the summary in the language of the user's own messages, not the language of tool output",
-    );
-  });
-
-  it("leaves a reasoning model room to think before the branch summary", async () => {
-    const model = createCompactionModel({
-      reasoning: true,
-      contextWindow: 128_000,
-      maxTokens: 65_536,
-    });
-    const capture = createCapturingStream(model);
-    const entries = createLongBranchEntries(12);
-
-    expect((await capture.summarize(entries)).ok).toBe(true);
-    expect(capture.readCapture().maxOutputTokens).toBe(8192);
-    expect(capture.readCapture().prompt).toContain("turn-0");
-  });
-
-  it("keeps a reasoning model's branch summary within its own output limit", async () => {
-    const model = createCompactionModel({
-      reasoning: true,
-      contextWindow: 128_000,
-      maxTokens: 4096,
-    });
-    const capture = createCapturingStream(model);
-
-    expect((await capture.summarize([userEntry("Rename the flag.", 0)])).ok).toBe(true);
-    expect(capture.readCapture().maxOutputTokens).toBe(4096);
-  });
-
-  it.each([
-    { reasoning: true, maxTokens: undefined, expected: 8192 },
-    { reasoning: true, maxTokens: 0, expected: 8192 },
-    { reasoning: false, maxTokens: undefined, expected: 2048 },
-  ])(
-    "uses the default branch summary budget when reasoning=$reasoning and maxTokens=$maxTokens",
-    async ({ reasoning, maxTokens, expected }) => {
-      const model = {
-        ...createCompactionModel({ reasoning, contextWindow: 128_000 }),
-        maxTokens,
-      } as Model;
-      const capture = createCapturingStream(model);
-
-      expect((await capture.summarize([userEntry("Rename the flag.", 0)])).ok).toBe(true);
-      expect(capture.readCapture().maxOutputTokens).toBe(expected);
-    },
-  );
-
   it("charges sender-heavy entries before selecting a branch history budget", () => {
-    const attributed = user("old", 1, { senderId: "alice-id", senderName: "A".repeat(256) });
-    const recent = user("new", 2);
+    const attributed = {
+      role: "user",
+      content: "old",
+      timestamp: 1,
+      __openclaw: { senderId: "alice-id", senderName: "A".repeat(256) },
+    } as AgentMessage;
+    const recent = { role: "user", content: "new", timestamp: 2 } as AgentMessage;
     const entries = [createMessageEntry(attributed, 0), createMessageEntry(recent, 1)];
 
+    // The newer shared serializer charges the visible user-role wrapper too;
+    // leave room for the newest short turn while the large sender suffix must
+    // still exclude the older attributed turn.
     const preparation = prepareBranchEntries(entries, 4);
 
     expect(preparation.messages).toMatchObject([{ role: "user", content: "new" }]);
@@ -256,10 +265,20 @@ describe("branch summarization", () => {
   it.each(["shell", "custom"] as const)(
     "preserves earlier branch context while excluding private %s activity",
     async (kind) => {
-      const capture = createCapturingStream(createModel(8192));
+      const model = createModel(8192);
+      const capture = createCapturingStream(model);
       const excludedMessage: AgentMessage =
         kind === "shell"
-          ? bash(`private output marker ${"x".repeat(80_000)}`, { timestamp: 2 })
+          ? {
+              role: "bashExecution",
+              command: "private command",
+              output: `private output marker ${"x".repeat(80_000)}`,
+              exitCode: 0,
+              cancelled: false,
+              truncated: false,
+              timestamp: 2,
+              excludeFromContext: true,
+            }
           : {
               role: "custom",
               customType: "openclaw.operator-activity",
@@ -269,9 +288,12 @@ describe("branch summarization", () => {
               excludeFromContext: true,
             };
       const entries: SessionTreeEntry[] = [
-        userEntry("important original request", 0),
+        createMessageEntry(
+          { role: "user", content: "important original request", timestamp: 1 },
+          0,
+        ),
         createMessageEntry(excludedMessage, 1),
-        userEntry("continue branch", 2),
+        createMessageEntry({ role: "user", content: "continue branch", timestamp: 3 }, 2),
       ];
 
       const preparation = prepareBranchEntries(entries, 100);
@@ -290,7 +312,12 @@ describe("branch summarization", () => {
         { role: "user", content: "continue branch" },
       ]);
 
-      const result = await capture.summarize(entries);
+      const result = await generateBranchSummary(entries, {
+        model,
+        apiKey: "test-key",
+        signal: new AbortController().signal,
+        streamFn: capture.streamFn,
+      });
 
       expect(result.ok).toBe(true);
       expect(capture.readCapture().prompt).toContain("important original request");
@@ -302,24 +329,35 @@ describe("branch summarization", () => {
   );
 
   it("summarizes a large final tool failure without losing the task or exposing private details", async () => {
-    const capture = createCapturingStream(createModel(8192));
+    const model = createModel(8192);
+    const capture = createCapturingStream(model);
     const entries: SessionTreeEntry[] = [
-      userEntry("run deployment", 0),
+      createMessageEntry({ role: "user", content: "run deployment", timestamp: 1 }, 0),
       createMessageEntry(
         {
-          ...toolResult(`${"deployment log line\n".repeat(2400)}ERROR: deployment timed out`, {
-            toolCallId: "deploy-call",
-            toolName: "deploy",
-            isError: true,
-            timestamp: 2,
-          }),
+          role: "toolResult",
+          toolCallId: "deploy-call",
+          toolName: "deploy",
+          content: [
+            {
+              type: "text",
+              text: `${"deployment log line\n".repeat(2400)}ERROR: deployment timed out`,
+            },
+          ],
           details: { privateDiagnostic: "never send internal metadata" },
+          isError: true,
+          timestamp: 2,
         },
         1,
       ),
     ];
 
-    const result = await capture.summarize(entries);
+    const result = await generateBranchSummary(entries, {
+      model,
+      apiKey: "test-key",
+      signal: new AbortController().signal,
+      streamFn: capture.streamFn,
+    });
 
     expect(result.ok).toBe(true);
     expect(capture.streamFn).toHaveBeenCalledOnce();
@@ -331,82 +369,94 @@ describe("branch summarization", () => {
 
   it.each([
     {
-      name: "custom focus",
-      window: 8192,
-      cap: 8000,
-      count: 12,
-      absent: "turn-0",
-      output: 2048,
+      name: "output-sized reservation with custom focus",
       options: {
         reserveTokens: 2048,
         customInstructions: `Preserve release blockers. ${"Keep relevant decisions. ".repeat(200)}`,
       },
     },
-    {
-      name: "large usable reservation",
-      window: 8192,
-      cap: 8000,
-      count: 12,
-      absent: "turn-9",
-      output: 2048,
-      options: { reserveTokens: 6144 },
-    },
-    {
-      name: "narrow output cap",
-      window: 4096,
-      cap: 512,
-      count: 8,
-      absent: "turn-0",
-      output: 512,
-      options: {},
-    },
-  ])(
-    "bounds branch requests with $name",
-    async ({ window, cap, count, absent, output, options }) => {
-      const capture = createCapturingStream(createModel(window, cap));
-      expect((await capture.summarize(createLongBranchEntries(count), options)).ok).toBe(true);
-      const { prompt, systemPrompt, maxOutputTokens } = capture.readCapture();
-      expect(maxOutputTokens).toBe(output);
-      expect(prompt).not.toContain(absent);
-      if (count === 12) {
-        expect(prompt).toContain("turn-11");
+  ])("bounds the complete request with $name in a small context window", async ({ options }) => {
+    const model = createModel(8192);
+    const capture = createCapturingStream(model);
+
+    const result = await generateBranchSummary(createLongBranchEntries(12), {
+      model,
+      apiKey: "test-key",
+      signal: new AbortController().signal,
+      streamFn: capture.streamFn,
+      ...options,
+    });
+
+    const { prompt, systemPrompt, maxOutputTokens } = capture.readCapture();
+    expect(result.ok).toBe(true);
+    expect(prompt).toContain("turn-11");
+    expect(prompt).not.toContain("turn-0");
+    expect(maxOutputTokens).toBe(2048);
+    expect(
+      Math.ceil((prompt.length + systemPrompt.length) / 4) + (maxOutputTokens ?? 0),
+    ).toBeLessThanOrEqual(model.contextWindow);
+  });
+
+  it.each(["previous summary"] as const)(
+    "reports when the complete %s cannot fit instead of claiming there is no content",
+    async () => {
+      const model = createModel(4096);
+      const capture = createCapturingStream(model);
+      const text = `Preserve this branch context. ${"x".repeat(15_000)}`;
+      const entries: SessionTreeEntry[] = [
+        {
+          type: "compaction",
+          id: "entry-0",
+          parentId: null,
+          timestamp: new Date(1).toISOString(),
+          firstKeptEntryId: "earlier-entry",
+          summary: text,
+          tokensBefore: 20_000,
+        },
+      ];
+      const original = JSON.stringify(entries);
+
+      const result = await generateBranchSummary(entries, {
+        model,
+        apiKey: "test-key",
+        signal: new AbortController().signal,
+        streamFn: capture.streamFn,
+      });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        throw new Error("expected oversized visible branch context to fail");
       }
-      expect(
-        Math.ceil((prompt.length + systemPrompt.length) / 4) + (maxOutputTokens ?? 0),
-      ).toBeLessThanOrEqual(window);
+      expect(result.error.code).toBe("summarization_failed");
+      expect(capture.streamFn).not.toHaveBeenCalled();
+      expect(JSON.stringify(entries)).toBe(original);
     },
   );
 
-  it("reports when the complete previous summary cannot fit instead of claiming there is no content", async () => {
-    const capture = createCapturingStream(createModel(4096));
-    const text = `Preserve this branch context. ${"x".repeat(15_000)}`;
-    const entries: SessionTreeEntry[] = [
-      {
-        type: "compaction",
-        id: "entry-0",
-        parentId: null,
-        timestamp: new Date(1).toISOString(),
-        firstKeptEntryId: "earlier-entry",
-        summary: text,
-        tokensBefore: 20_000,
-      },
-    ];
-    const original = JSON.stringify(entries);
-
-    const result = await capture.summarize(entries);
-
-    assert(!result.ok);
-    expect(result.error.code).toBe("summarization_failed");
-    expect(capture.streamFn).not.toHaveBeenCalled();
-    expect(JSON.stringify(entries)).toBe(original);
-  });
-
   it("skips provider work for empty or excluded-only branch history", async () => {
-    const capture = createCapturingStream(createModel(4096));
-    const excluded = createMessageEntry(bash("private output"), 0);
+    const model = createModel(4096);
+    const capture = createCapturingStream(model);
+    const excluded = createMessageEntry(
+      {
+        role: "bashExecution",
+        command: "private command",
+        output: "private output",
+        exitCode: 0,
+        cancelled: false,
+        truncated: false,
+        timestamp: 1,
+        excludeFromContext: true,
+      },
+      0,
+    );
 
     for (const entries of [[], [excluded]]) {
-      const result = await capture.summarize(entries);
+      const result = await generateBranchSummary(entries, {
+        model,
+        apiKey: "test-key",
+        signal: new AbortController().signal,
+        streamFn: capture.streamFn,
+      });
 
       expect(result).toEqual({
         ok: true,
@@ -414,5 +464,43 @@ describe("branch summarization", () => {
       });
     }
     expect(capture.streamFn).not.toHaveBeenCalled();
+  });
+
+  it("preserves usable caller reservations larger than half the context window", async () => {
+    const model = createModel(8192);
+    const capture = createCapturingStream(model);
+
+    const result = await generateBranchSummary(createLongBranchEntries(12), {
+      model,
+      apiKey: "test-key",
+      signal: new AbortController().signal,
+      reserveTokens: 6144,
+      streamFn: capture.streamFn,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(capture.readCapture().prompt).toContain("turn-11");
+    expect(capture.readCapture().prompt).not.toContain("turn-9");
+    expect(capture.readCapture().maxOutputTokens).toBe(2048);
+  });
+
+  it("scales output headroom to narrow model contexts and model output caps", async () => {
+    const model = createModel(4096, 512);
+    const capture = createCapturingStream(model);
+
+    const result = await generateBranchSummary(createLongBranchEntries(8), {
+      model,
+      apiKey: "test-key",
+      signal: new AbortController().signal,
+      streamFn: capture.streamFn,
+    });
+
+    const { prompt, systemPrompt, maxOutputTokens } = capture.readCapture();
+    expect(result.ok).toBe(true);
+    expect(maxOutputTokens).toBe(512);
+    expect(prompt).not.toContain("turn-0");
+    expect(
+      Math.ceil((prompt.length + systemPrompt.length) / 4) + (maxOutputTokens ?? 0),
+    ).toBeLessThanOrEqual(model.contextWindow);
   });
 });

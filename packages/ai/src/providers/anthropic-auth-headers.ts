@@ -1,6 +1,6 @@
 import { getAiTransportHost } from "../host.js";
-import type { ModelRequestHeaders } from "../types.js";
 
+/** Inspect resolved credential shape for auth routing without exposing its value. */
 export function isAnthropicOAuthApiKey(apiKey: unknown): boolean {
   return (
     typeof apiKey === "string" &&
@@ -8,30 +8,30 @@ export function isAnthropicOAuthApiKey(apiKey: unknown): boolean {
   );
 }
 
-export function usesFoundryBearerAuth(model: {
+type AnthropicAuthModel = {
   provider?: string;
   authHeader?: boolean;
-  headers?: ModelRequestHeaders;
-}): boolean {
+  headers?: Record<string, string>;
+};
+
+export function usesFoundryBearerAuth(model: AnthropicAuthModel): boolean {
   return (
     model.provider === "microsoft-foundry" &&
     (model.authHeader === true ||
       Object.entries(model.headers ?? {}).some(
         ([key, value]) =>
-          key.toLowerCase() === "authorization" &&
-          value !== null &&
-          /^bearer\s+\S+/i.test(value.trim()),
+          key.toLowerCase() === "authorization" && /^bearer\s+\S+/i.test(value.trim()),
       ))
   );
 }
 
 export function omitFoundryBearerCredentialHeaders(
-  headers?: ModelRequestHeaders,
-): ModelRequestHeaders | undefined {
+  headers?: Record<string, string>,
+): Record<string, string> | undefined {
   if (!headers) {
     return undefined;
   }
-  const next: ModelRequestHeaders = {};
+  const next: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
     const lower = key.toLowerCase();
     if (lower === "authorization" || lower === "x-api-key" || lower === "api-key") {

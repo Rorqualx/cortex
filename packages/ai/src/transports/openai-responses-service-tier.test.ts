@@ -1,38 +1,42 @@
+import type { Model } from "@openclaw/llm-core";
+import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import OpenAI from "openai";
 import type { ResponseError, ResponseErrorEvent } from "openai/resources/responses/responses.js";
-import { expect, it } from "vitest";
-import { makeProviderModel } from "../providers/provider-model.test-support.js";
-import {
-  requestBody,
-  sseResponse as sse,
-} from "./openai-responses-prompt-observer.test-support.js";
+import { describe, expect, it } from "vitest";
 import { createResponsesStreamWithRecovery } from "./openai-responses-replay-internal.js";
-import { nextResponsesServiceTier as nextTier } from "./openai-responses-service-tier.js";
-import { completedResponse } from "./openai-stream-cases.test-support.js";
+import { nextResponsesServiceTier } from "./openai-responses-service-tier.js";
 
-const model = makeProviderModel("openai-responses", "openai", "fixture-model", {
+const model: Model<"openai-responses"> = {
+  id: "fixture-model",
+  name: "Fixture",
+  api: "openai-responses",
+  provider: "openai",
   baseUrl: "https://api.openai.com/v1",
-});
+  reasoning: false,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 10000,
+  maxTokens: 100,
+};
 const rejection = {
   type: "invalid_request_error",
   code: null,
   param: "service_tier",
   message: "Invalid service_tier argument",
 };
-const complete = completedResponse("resp_ok", []);
-const created = { type: "response.created", response: { id: "resp_rejected", output: [] } };
+function sse(events: unknown[]) {
+  return new Response(
+    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("") + "data: [DONE]\n\n",
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+const complete = {
+  type: "response.completed",
+  response: { id: "resp_ok", status: "completed", output: [] },
+};
 async function fixture(
   respond: (attempt: number) => Response,
-  opts: {
-    signal?: AbortSignal;
-    native?: boolean;
-    provider?: string;
-    retryOnServiceTierNotAllowed?: boolean;
-    persistent?: boolean;
-    supportedServiceTiers?: string[];
-    onRejected?: () => void;
-    wrapStream?: Parameters<typeof createResponsesStreamWithRecovery>[0]["wrapStream"];
-  } = {},
+  opts: { signal?: AbortSignal; native?: boolean; hookError?: Error; onRejected?: () => void } = {},
 ) {
   const bodies: Record<string, unknown>[] = [];
   const rejected: string[] = [];
@@ -42,40 +46,39 @@ async function fixture(
     organization: null,
     project: null,
     fetch: async (_url, init) => {
-      bodies.push(await requestBody(init));
+      const body: unknown = await new Response(init?.body).json();
+      if (!isRecord(body)) {
+        throw new Error("Expected an encoded request object");
+      }
+      bodies.push(body);
       return respond(bodies.length);
     },
   });
-  const request = {
-    model: model.id,
-    stream: true,
-    service_tier: opts.persistent ? "priority" : "ultrafast",
-    input: [{ role: "user", content: "Hello" }],
-  } satisfies Parameters<typeof createResponsesStreamWithRecovery>[0]["request"];
-  if (opts.persistent) {
-    Object.assign(request, { reasoning: { experimental: { persistent: { deadline: "24h" } } } });
-  }
+  const hookError = opts.hookError;
   const stream = await createResponsesStreamWithRecovery({
     client,
-    model: {
-      ...model,
-      provider: opts.provider ?? model.provider,
-      ...(opts.native === false ? { baseUrl: "https://proxy.example/v1" } : {}),
-      compat: {
-        supportedServiceTiers: opts.supportedServiceTiers,
-        retryOnServiceTierNotAllowed: opts.retryOnServiceTierNotAllowed,
-      },
+    model: opts.native === false ? { ...model, baseUrl: "https://proxy.example/v1" } : model,
+    request: {
+      model: model.id,
+      stream: true,
+      service_tier: "ultrafast",
+      input: [{ role: "user", content: "Hello" }],
     },
-    request,
-    buildFullHistoryRequest: () => request,
     requestOptions: { signal: opts.signal },
-    preserveReasoningChain: opts.persistent,
-    canRetryStream: () => !opts.persistent,
-    wrapStream: opts.wrapStream,
+    canRetryStream: () => true,
     onServiceTierRejected: (tier) => {
       rejected.push(tier);
       opts.onRejected?.();
     },
+    ...(hookError
+      ? {
+          wrapStream: () => ({
+            [Symbol.asyncIterator]() {
+              return { next: () => Promise.reject(hookError) };
+            },
+          }),
+        }
+      : {}),
   });
   const events: unknown[] = [];
   let error: unknown;
@@ -88,128 +91,94 @@ async function fixture(
   }
   return { bodies, rejected, events, error };
 }
-const failed = (error: unknown = rejection) => ({
-  type: "response.failed",
-  response: { error, output: [] },
-});
-function expectTiers(result: Awaited<ReturnType<typeof fixture>>, tiers: string[]) {
-  expect(result.bodies.map((body) => body.service_tier)).toEqual(tiers);
-  expect(result.rejected).toEqual(tiers.slice(0, -1));
-}
 
-it("changes only the tier when the initial Persistent request gets an HTTP tier rejection", async () => {
-  const result = await fixture(
-    (attempt) =>
-      attempt === 1 ? Response.json({ error: rejection }, { status: 400 }) : sse([complete]),
-    { persistent: true },
-  );
-  expectTiers(result, ["priority", "default"]);
-  expect(result.bodies[1]).toEqual({ ...result.bodies[0], service_tier: "default" });
-  expect(result.events).toEqual([complete]);
-});
-
-it("recovers HTTP and streamed tier rejections without changing input", async () => {
-  const result = await fixture((attempt) => {
-    if (attempt === 1) {
-      return Response.json({ error: rejection }, { status: 400 });
-    }
-    return sse(attempt === 2 ? [created, failed()] : [complete]);
-  });
-  expect(result.error).toBeUndefined();
-  expectTiers(result, ["ultrafast", "priority", "default"]);
-  for (const body of result.bodies) {
-    expect(body.input).toEqual([{ role: "user", content: "Hello" }]);
-  }
-  expect(result.events).toEqual([created, complete]);
-});
-
-it.each(["http", "stream"])("skips disallowed Fast after a %s tier rejection", async (kind) => {
-  const result = await fixture(
-    (attempt) => {
-      if (attempt > 1) {
-        return sse([complete]);
-      }
-      return kind === "http"
+describe("Responses service-tier recovery", () => {
+  it("recovers HTTP and streamed tier rejections without changing input", async () => {
+    const result = await fixture((attempt) =>
+      attempt === 1
         ? Response.json({ error: rejection }, { status: 400 })
-        : sse([failed()]);
-    },
-    { supportedServiceTiers: ["default", "ultrafast"] },
-  );
-  expect(result.error).toBeUndefined();
-  expectTiers(result, ["ultrafast", "default"]);
-});
-
-it.each([
-  failed({ code: "invalid_prompt", message: rejection.message } satisfies ResponseError),
-  {
-    type: "error",
-    code: null,
-    param: "service_tier",
-    message: rejection.message,
-    sequence_number: 1,
-  } satisfies ResponseErrorEvent,
-])("recovers the SDK $type error contract", async (event) => {
-  const result = await fixture((attempt) => sse([attempt > 1 ? complete : event]));
-  expect(result.error).toBeUndefined();
-  expectTiers(result, ["ultrafast", "priority"]);
-});
-
-it("recovers a native SDK error event and stops after Standard", async () => {
-  const result = await fixture(() => sse([{ type: "error", error: rejection }]));
-  expect(result.error).toBeDefined();
-  expectTiers(result, ["ultrafast", "priority", "default"]);
-});
-
-it("does not classify a hook rejection as a provider tier rejection", async () => {
-  const error = new OpenAI.APIError(400, rejection, rejection.message, new Headers());
-  const result = await fixture(() => sse([complete]), {
-    wrapStream: () => ({
-      [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(error) }),
-    }),
+        : attempt === 2
+          ? sse([
+              { type: "response.created", response: { id: "resp_rejected", output: [] } },
+              { type: "response.failed", response: { error: rejection, output: [] } },
+            ])
+          : sse([complete]),
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.bodies.map((body) => body.service_tier)).toEqual([
+      "ultrafast",
+      "priority",
+      "default",
+    ]);
+    expect(result.rejected).toEqual(["ultrafast", "priority"]);
+    for (const body of result.bodies) {
+      expect(body.input).toEqual([{ role: "user", content: "Hello" }]);
+    }
+    expect(result.events).toEqual([
+      { type: "response.created", response: { id: "resp_rejected", output: [] } },
+      complete,
+    ]);
   });
-  expect(result.error).toBe(error);
-  expectTiers(result, ["ultrafast"]);
-});
 
-it("does not send a retry after cancellation during rejection observation", async () => {
-  const controller = new AbortController();
-  const result = await fixture(() => sse([failed()]), {
-    signal: controller.signal,
-    onRejected: () => controller.abort(),
+  it.each(["failed", "flat"] as const)("recovers the SDK %s error contract", async (shape) => {
+    const failed: ResponseError = { code: "invalid_prompt", message: rejection.message };
+    const flat: ResponseErrorEvent = {
+      type: "error",
+      code: null,
+      param: "service_tier",
+      message: rejection.message,
+      sequence_number: 1,
+    };
+    const result = await fixture((attempt) =>
+      sse([
+        attempt > 1
+          ? complete
+          : shape === "flat"
+            ? flat
+            : { type: "response.failed", response: { error: failed, output: [] } },
+      ]),
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.bodies.map((body) => body.service_tier)).toEqual(["ultrafast", "priority"]);
+    expect(result.rejected).toEqual(["ultrafast"]);
   });
-  expect(result.bodies).toHaveLength(1);
-  expect(result.error).toBeDefined();
-});
 
-it("leaves custom endpoint policy unchanged", async () => {
-  const result = await fixture(() => sse([failed()]), { native: false });
-  expect(result.bodies).toHaveLength(1);
-});
+  it("recovers a native SDK error event and stops after Standard", async () => {
+    const result = await fixture(() => sse([{ type: "error", error: rejection }]));
+    expect(result.error).toBeDefined();
+    expect(result.bodies.map((body) => body.service_tier)).toEqual([
+      "ultrafast",
+      "priority",
+      "default",
+    ]);
+    expect(result.rejected).toEqual(["ultrafast", "priority"]);
+  });
 
-it("does not retry an HTTP tier denial based on the provider name alone", async () => {
-  let requests = 0;
-  await expect(
-    fixture(
-      () => {
-        requests++;
-        return Response.json({ error: { code: "service_tier_not_allowed" } }, { status: 400 });
+  it("does not send a retry after cancellation during rejection observation", async () => {
+    const controller = new AbortController();
+    const result = await fixture(
+      () => sse([{ type: "response.failed", response: { error: rejection, output: [] } }]),
+      {
+        signal: controller.signal,
+        onRejected: () => controller.abort(),
       },
-      { native: false, provider: "clawrouter" },
-    ),
-  ).rejects.toMatchObject({ status: 400, code: "service_tier_not_allowed" });
-  expect(requests).toBe(1);
-});
-
-it("does not resend a compatible request after HTTP acceptance", async () => {
-  const event = failed({ code: "service_tier_not_allowed", param: "service_tier" });
-  const result = await fixture(() => sse([created, event]), {
-    native: false,
-    retryOnServiceTierNotAllowed: true,
+    );
+    expect(result.bodies).toHaveLength(1);
+    expect(result.error).toBeDefined();
   });
-  expectTiers(result, ["ultrafast"]);
-  expect(result.events).toEqual([created, event]);
-});
 
-it("does not replay unrelated failures", () => {
-  expect(nextTier("ultrafast", { status: 503, error: rejection })).toBeUndefined();
+  it("leaves custom endpoint policy unchanged", async () => {
+    const result = await fixture(
+      () => sse([{ type: "response.failed", response: { error: rejection, output: [] } }]),
+      { native: false },
+    );
+    expect(result.bodies).toHaveLength(1);
+  });
+
+  it.each([{ status: 503, error: rejection }])(
+    "does not replay unrelated failures: %j",
+    (error) => {
+      expect(nextResponsesServiceTier("ultrafast", error)).toBeUndefined();
+    },
+  );
 });

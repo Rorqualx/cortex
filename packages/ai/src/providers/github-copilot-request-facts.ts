@@ -1,5 +1,6 @@
 import { hasRuntimeContextMarker } from "../types.js";
 
+/** Request facts shared by Copilot transports; identity headers remain plugin-owned. */
 export function projectCopilotRequestFacts(
   messages: readonly {
     role: string;

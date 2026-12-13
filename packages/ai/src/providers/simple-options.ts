@@ -1,16 +1,15 @@
-import { providerToolResultObserver, reasoningTagTextPolicy } from "../provider-options.js";
-import {
-  PROVIDER_CONTEXT_HANDOFF,
-  PROVIDER_DEFERRED_TOOL_NAMES,
-  PROVIDER_MODEL_INPUT,
-  PROVIDER_STATE_SCOPE,
-  PROVIDER_STATE_SOURCE,
-  type ProviderStreamOptions,
-} from "../provider-types.js";
+import { reasoningTagTextPolicy } from "../provider-options.js";
 import { modelRequestBodyState } from "../transports/model-request-body.js";
 import { responsesServiceTierObserver } from "../transports/openai-responses-contracts.js";
 import { copyProviderAcceptanceObserver } from "../transports/transport-stream-shared.js";
-import type { Model, SimpleStreamOptions, ThinkingBudgets, ThinkingLevel } from "../types.js";
+// Simple provider option helpers normalize lightweight provider configuration.
+import type {
+  Model,
+  SimpleStreamOptions,
+  StreamOptions,
+  ThinkingBudgets,
+  ThinkingLevel,
+} from "../types.js";
 
 type FirstEventStreamOptions = {
   firstEventTimeoutMs?: number;
@@ -19,17 +18,12 @@ type FirstEventStreamOptions = {
 
 export function buildBaseOptions(
   model: Model,
-  options?: SimpleStreamOptions & ProviderStreamOptions,
+  options?: SimpleStreamOptions,
   apiKey?: string,
-): ProviderStreamOptions & FirstEventStreamOptions & Pick<SimpleStreamOptions, "serviceTier"> {
+): StreamOptions & FirstEventStreamOptions & Pick<SimpleStreamOptions, "serviceTier"> {
   void model;
   const firstEventOptions = options as FirstEventStreamOptions | undefined;
   const baseOptions = {
-    [PROVIDER_CONTEXT_HANDOFF]: options?.[PROVIDER_CONTEXT_HANDOFF],
-    [PROVIDER_MODEL_INPUT]: options?.[PROVIDER_MODEL_INPUT],
-    [PROVIDER_DEFERRED_TOOL_NAMES]: options?.[PROVIDER_DEFERRED_TOOL_NAMES],
-    [PROVIDER_STATE_SCOPE]: options?.[PROVIDER_STATE_SCOPE],
-    [PROVIDER_STATE_SOURCE]: options?.[PROVIDER_STATE_SOURCE],
     temperature: options?.temperature,
     ...(options?.serviceTier ? { serviceTier: options.serviceTier } : {}),
     maxTokens: options?.maxTokens,
@@ -39,21 +33,17 @@ export function buildBaseOptions(
     apiKey: apiKey || options?.apiKey,
     transport: options?.transport,
     cacheRetention: options?.cacheRetention,
-    ...(options?.cachePrewarm ? { cachePrewarm: true as const } : {}),
-    promptCacheTtl: options?.promptCacheTtl,
     sessionId: options?.sessionId,
     promptCacheKey: options?.promptCacheKey,
     headers: options?.headers,
     onPayload: options?.onPayload,
     onResponse: options?.onResponse,
-    onProviderWait: options?.onProviderWait,
     timeoutMs: options?.timeoutMs,
     firstEventTimeoutMs: firstEventOptions?.firstEventTimeoutMs,
     onFirstEventTimeout: firstEventOptions?.onFirstEventTimeout,
     maxRetryDelayMs: options?.maxRetryDelayMs,
     metadata: options?.metadata,
   };
-  providerToolResultObserver.copy(options, baseOptions);
   reasoningTagTextPolicy.copy(options, baseOptions);
   responsesServiceTierObserver.copy(options, baseOptions);
   modelRequestBodyState(baseOptions, options);
@@ -85,6 +75,7 @@ export function clampReasoning(
 }
 
 export function adjustMaxTokensForThinking(
+  // Undefined means no explicit caller cap. Use the model cap and fit thinking inside it.
   baseMaxTokens: number | undefined,
   modelMaxTokens: number,
   reasoningLevel: ThinkingLevel,

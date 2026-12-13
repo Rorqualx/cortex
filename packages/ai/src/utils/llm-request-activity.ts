@@ -1,21 +1,19 @@
-type ActivityListener = (progress: boolean, progressTimeoutMs?: number) => void;
-const requestActivityListeners = new WeakMap<AbortSignal, Set<ActivityListener>>();
+const requestActivityListeners = new WeakMap<AbortSignal, Set<(progress: boolean) => void>>();
 
-export function notifyLlmRequestActivity(
-  signal: AbortSignal | undefined,
-  progress = true,
-  progressTimeoutMs?: number,
-): void {
+export function notifyLlmRequestActivity(signal: AbortSignal | undefined, progress = true): void {
   if (!signal) {
     return;
   }
   for (const listener of requestActivityListeners.get(signal) ?? []) {
-    listener(progress, progressTimeoutMs);
+    listener(progress);
   }
 }
 
-export function onLlmRequestActivity(signal: AbortSignal, listener: ActivityListener): () => void {
-  const listeners = requestActivityListeners.get(signal) ?? new Set<ActivityListener>();
+export function onLlmRequestActivity(
+  signal: AbortSignal,
+  listener: (progress: boolean) => void,
+): () => void {
+  const listeners = requestActivityListeners.get(signal) ?? new Set<(progress: boolean) => void>();
   listeners.add(listener);
   requestActivityListeners.set(signal, listeners);
 

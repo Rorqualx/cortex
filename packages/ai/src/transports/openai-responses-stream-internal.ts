@@ -6,11 +6,6 @@ import {
 } from "@openclaw/normalization-core/string-coerce";
 import type { ResponseOutputItem } from "openai/resources/responses/responses.js";
 import {
-  extendResponsesMessageText,
-  renderResponsesMessageText,
-  responsesTextSignature,
-} from "../providers/openai-responses-message-text.js";
-import {
   AZURE_RESPONSES_TEXT_CONTENT_PART_TYPE,
   OPENAI_RESPONSES_OUTPUT_TEXT_CONTENT_PART_TYPE,
   isAzureResponsesTextDeltaEvent,
@@ -31,20 +26,17 @@ import {
 import { notifyLlmRequestActivity } from "../utils/llm-request-activity.js";
 import { withFirstStreamEventTimeout } from "../utils/stream-first-event-timeout.js";
 import { parseJsonObjectPreservingUnsafeIntegers } from "./json-unsafe-integers.js";
-import {
-  OPENAI_RESPONSES_REASONING_REPLAY_BLOCK_META_KEY,
-  isResponsesTerminalEventType,
-} from "./openai-responses-contracts.js";
+import { createCompactionTracker } from "./openai-responses-compaction-replay.js";
+import { OPENAI_RESPONSES_REASONING_REPLAY_BLOCK_META_KEY } from "./openai-responses-contracts.js";
 import { normalizeResponsesFailedEvent, ResponsesStreamFailure } from "./openai-responses-debug.js";
 import { encodeTextSignatureV1 } from "./openai-responses-replay-internal.js";
 import { normalizeOpenAIResponsesReasoningReplayItem } from "./openai-responses-replay.js";
-import { adaptResponsesStreamEvent } from "./openai-responses-stream-observer-internal.js";
+import { adaptResponsesStream } from "./openai-responses-stream-observer-internal.js";
 import {
   appendResponsesPendingTextDelta,
   createResponsesOutputTracker,
   createResponsesOutputSlotTracker,
   readResponsesOutputIndex,
-  RESPONSES_BOOKKEEPING_TIMEOUT_MS,
   type ResponsesStreamOutputSlot,
 } from "./openai-responses-stream-slots-internal.js";
 import {
@@ -59,7 +51,7 @@ import type {
   ResponsesStreamOptions,
   ResponsesStreamOutputMessage,
 } from "./openai-responses-stream-types-internal.js";
-import { iterateModelStream, transportAbortError } from "./transport-stream-shared.js";
+import { transportAbortError } from "./transport-stream-shared.js";
 
 export type { OpenAIResponsesStreamEvent } from "./openai-responses-stream-types-internal.js";
 
@@ -74,8 +66,10 @@ export async function processResponsesStream<TApi extends Api>(
   type StreamingToolCallBlock = ToolCall & { partialJson: string };
   type StreamingToolCallState = ResponsesToolCallState & {
     block: StreamingToolCallBlock;
+    // Consumers normalize the shared block; wire validation keeps the provider's name.
     readonly providerName: string;
     contentIndex: number;
+    // Preview refresh schedule for streamed arguments; done/terminal parses stay authoritative.
     previewSchedule: ToolArgumentPreviewSchedule;
   };
   type ResponsesOutputSlot = ResponsesStreamOutputSlot<
@@ -86,12 +80,16 @@ export async function processResponsesStream<TApi extends Api>(
   type TextOutputSlot = Extract<ResponsesOutputSlot, { type: "text" }>;
   const streamingToolCalls = createResponsesToolCallTracker<StreamingToolCallState>();
   const outputSlots = createResponsesOutputSlotTracker<ResponsesOutputSlot>();
-  const outputs = createResponsesOutputTracker(output, options);
+  const outputs = createResponsesOutputTracker({
+    output,
+    canRetryIdentityConflict: options?.canRetryIdentityConflict,
+  });
   const stream = outputs.trackStream(sink);
   let terminalResponse: CompletedResponse | null | undefined;
   let rejectedToolCall: { error: unknown } | undefined;
   let lastTextBlock: TextBlockReference | null = null;
   const blocks = output.content;
+  const compactionTracker = createCompactionTracker(output, model, options);
   const createTextBlock = (item: ResponsesStreamOutputMessage, text: string): TextContent => ({
     type: "text",
     text,
@@ -110,7 +108,6 @@ export async function processResponsesStream<TApi extends Api>(
         contentIndex: blocks.length,
         outputIndex: readResponsesOutputIndex(event),
       };
-      terminal.recordPendingReasoning(slot.contentIndex);
     } else if (item.type === "message") {
       const collapseCandidate = lastTextBlock;
       const block = collapseCandidate ? null : createTextBlock(item, "");
@@ -170,11 +167,21 @@ export async function processResponsesStream<TApi extends Api>(
       }
     }
   };
+  const appendThinkingDelta = (slot: ThinkingOutputSlot, delta: string): void => {
+    appendAssistantThinking(slot.block, delta);
+    stream.push({
+      type: "thinking_delta",
+      contentIndex: slot.contentIndex,
+      delta,
+      partial: output,
+    });
+  };
   const projectTextDelta = (slot: TextOutputSlot, delta: string): void => {
     if (slot.pendingText !== null) {
       appendResponsesPendingTextDelta(slot, delta, materializeDeferredTextSlot);
     } else if (slot.block && slot.contentIndex !== undefined) {
       slot.block.text += delta;
+      // llm-core makes text_delta.partial optional to avoid retaining a full snapshot per token.
       stream.push({
         type: "text_delta",
         contentIndex: slot.contentIndex,
@@ -199,7 +206,7 @@ export async function processResponsesStream<TApi extends Api>(
     item: CompletedToolCall,
     outputIndex: number | undefined,
     streamingToolCall: StreamingToolCallState | undefined,
-    validated: Pick<ToolCall, "name" | "arguments" | "argumentsSignature">,
+    validated: Pick<ToolCall, "name" | "arguments">,
   ): void => {
     const identity = {
       type: item.type,
@@ -207,6 +214,8 @@ export async function processResponsesStream<TApi extends Api>(
       call_id: item.call_id || streamingToolCall?.callId,
     };
     const finalOutputIndex = outputIndex ?? streamingToolCall?.outputIndex;
+    // A wholly anonymous, unindexed done event cannot be deduplicated. Keep
+    // its active owner until the terminal snapshot supplies an output position.
     if (finalOutputIndex === undefined && !identity.id && !identity.call_id) {
       if (!streamingToolCall) {
         throw new Error("Responses stream completed tool call without an output identity");
@@ -247,6 +256,8 @@ export async function processResponsesStream<TApi extends Api>(
       if (item.call_id) {
         callIds.add(item.call_id);
       }
+      // Completed positions must be skipped before resolve can adopt an
+      // unindexed active call. The positional tracker still checks identity.
       if (tracked?.completed) {
         continue;
       }
@@ -267,6 +278,8 @@ export async function processResponsesStream<TApi extends Api>(
     if (!streamingToolCalls.hasExactlyActive(recovered)) {
       throw new Error("Responses stream completed with unresolved tool calls");
     }
+    // All terminal calls and active-call coverage are validated before any
+    // toolcall_end can authorize execution; terminal ordering is checked next.
     return (outputIndex: number) => {
       const complete = prepared.get(outputIndex);
       if (!complete) {
@@ -276,7 +289,7 @@ export async function processResponsesStream<TApi extends Api>(
     };
   };
 
-  const guardedStream = iterateModelStream(
+  const guardedStream = adaptResponsesStream(
     withFirstStreamEventTimeout(openaiStream, {
       provider: model.provider,
       api: model.api,
@@ -290,13 +303,12 @@ export async function processResponsesStream<TApi extends Api>(
     options?.signal,
   );
   try {
-    for await (const rawEvent of guardedStream) {
-      const event = adaptResponsesStreamEvent(rawEvent);
-      notifyLlmRequestActivity(
-        options?.signal,
-        outputs.observeEvent(event, outputSlots),
-        RESPONSES_BOOKKEEPING_TIMEOUT_MS,
-      );
+    for await (const event of guardedStream) {
+      outputs.observeEvent(event);
+      // Bookkeeping-only SSE events (in_progress, *.done echoes) are still
+      // provider progress; keep the idle watchdog alive without exposing them,
+      // matching the completions and anthropic transports.
+      notifyLlmRequestActivity(options?.signal);
       if (
         event.type === "response.output_item.done" &&
         event.item.type === "function_call" &&
@@ -311,7 +323,15 @@ export async function processResponsesStream<TApi extends Api>(
           rejectedToolCall = { error };
         }
       }
-      if (rejectedToolCall && !isResponsesTerminalEventType(event.type) && event.type !== "error") {
+      // A rejected call closes output admission; only drain terminal facts.
+      // Later async tool completions must not authorize side effects.
+      if (
+        rejectedToolCall &&
+        event.type !== "response.completed" &&
+        event.type !== "response.incomplete" &&
+        event.type !== "response.failed" &&
+        event.type !== "error"
+      ) {
         continue;
       }
       if (event.type === "response.created") {
@@ -319,7 +339,10 @@ export async function processResponsesStream<TApi extends Api>(
       } else if (event.type === "response.output_item.added") {
         materializeDeferredTextSlots();
         const item = event.item;
+        compactionTracker.added(item, blocks.length);
         if (item.type !== "message") {
+          // Snapshot collapse only applies to back-to-back message items; any
+          // other item is a real boundary (see resolveResponsesMessageSnapshotCollapse).
           lastTextBlock = null;
         }
         if (item.type === "reasoning" || item.type === "message") {
@@ -375,13 +398,7 @@ export async function processResponsesStream<TApi extends Api>(
           }
           lastPart.text += delta;
         }
-        appendAssistantThinking(slot.block, delta);
-        stream.push({
-          type: "thinking_delta",
-          contentIndex: slot.contentIndex,
-          delta,
-          partial: output,
-        });
+        appendThinkingDelta(slot, delta);
       } else if (event.type === "response.content_part.added") {
         const slot = outputSlots.resolve(event, "text");
         if (!slot) {
@@ -394,13 +411,6 @@ export async function processResponsesStream<TApi extends Api>(
           event.part.type === "refusal"
         ) {
           slot.item.content.push(event.part);
-        }
-      } else if (event.type === "response.output_text.annotation.added") {
-        const slot = outputSlots.resolve(event, "text");
-        const part = slot?.item.content?.[event.content_index];
-        if (part?.type === "output_text" && event.annotation !== null) {
-          part.annotations ??= [];
-          part.annotations.push(event.annotation);
         }
       } else if (
         event.type === "response.output_text.delta" ||
@@ -448,6 +458,8 @@ export async function processResponsesStream<TApi extends Api>(
         if (event.type === "response.function_call_arguments.delta") {
           toolCall.block.partialJson += event.delta;
           toolCall.argumentsStreamed = true;
+          // Preview refresh is geometric; the done event and terminal finalize
+          // re-parse the full buffer authoritatively either way.
           if (toolCall.previewSchedule(toolCall.block.partialJson.length)) {
             toolCall.block.arguments = parseStreamingJson(toolCall.block.partialJson);
           }
@@ -487,6 +499,7 @@ export async function processResponsesStream<TApi extends Api>(
         const existingOutputSlot = outputSlots.resolveOutputItem(event, item);
         materializeDeferredTextSlots(existingOutputSlot);
         const outputSlot = existingOutputSlot ?? createOutputSlot(event, item);
+        compactionTracker.completed(item, blocks.length);
         if (item.type === "reasoning" && outputSlot?.type === "thinking") {
           const summaryText = item.summary?.map((s) => s.text).join("\n\n") || "";
           const contentText = item.content?.map((c) => c.text).join("\n\n") || "";
@@ -516,52 +529,54 @@ export async function processResponsesStream<TApi extends Api>(
           outputSlot?.type === "text" &&
           (outputSlot.block || outputSlot.pendingText !== null)
         ) {
+          // Support both OpenAI "output_text" and Azure "text" content types
           const streamedText = outputSlot.pendingText ?? outputSlot.block?.text ?? "";
-          const rendered = renderResponsesMessageText(
-            item.content ?? outputSlot.item.content ?? [{ type: "text", text: streamedText }],
-          );
+          const finalText =
+            item.content == null
+              ? streamedText
+              : item.content
+                  .map((c) => (c.type === "output_text" || c.type === "text" ? c.text : c.refusal))
+                  .join("");
           const phase = item.phase ?? undefined;
           const collapse =
             outputSlot.pendingText !== null
               ? resolveResponsesMessageSnapshotCollapse({
                   prior: outputSlot.collapseCandidate && {
-                    text: outputSlot.collapseCandidate.rendered.prose,
+                    text: outputSlot.collapseCandidate.block.text,
                     phase: outputSlot.collapseCandidate.phase,
                   },
-                  nextText: rendered.prose,
+                  nextText: finalText,
                   nextPhase: phase,
                 })
               : ({ kind: "keep" } as const);
           outputSlot.pendingText = null;
           if (collapse.kind === "extend" && outputSlot.collapseCandidate) {
-            const extended = extendResponsesMessageText(
-              rendered,
-              outputSlot.collapseCandidate.rendered,
-            );
-            outputSlot.collapseCandidate.rendered = extended;
-            outputSlot.collapseCandidate.block.text = extended.text;
-            outputSlot.collapseCandidate.block.textSignature = responsesTextSignature(
+            // Cumulative snapshot of the prior message item: replace its text
+            // instead of appending another copy. The deferred block was never
+            // started publicly, and the newest item's signature is kept so
+            // replay carries the item that produced this content (#91959).
+            outputSlot.collapseCandidate.block.text = collapse.text;
+            outputSlot.collapseCandidate.block.textSignature = encodeTextSignatureV1(
               item.id,
               phase,
-              extended,
             );
             stream.push({
               type: "text_end",
               contentIndex: outputSlot.collapseCandidate.index,
-              content: extended.text,
+              content: collapse.text,
               partial: output,
             });
             lastTextBlock = outputSlot.collapseCandidate;
-            terminal.recordCompletedText(outputSlot.collapseCandidate.index, extended);
             outputs.set(
               item,
               outputSlot.collapseCandidate.index,
               readResponsesOutputIndex(event) ?? outputSlot.outputIndex,
               true,
-              rendered.prose,
             );
           } else {
             if (!outputSlot.block) {
+              // Deferred distinct message: open its block now, balanced with the
+              // text_end below.
               outputSlot.block = createTextBlock(item, "");
               blocks.push(outputSlot.block);
               outputSlot.contentIndex = blocks.length - 1;
@@ -571,20 +586,18 @@ export async function processResponsesStream<TApi extends Api>(
                 partial: output,
               });
             }
-            outputSlot.block.text = rendered.text;
-            outputSlot.block.textSignature = responsesTextSignature(item.id, phase, rendered);
+            outputSlot.block.text = finalText;
+            outputSlot.block.textSignature = encodeTextSignatureV1(item.id, phase);
             const contentIndex = outputSlot.contentIndex;
             if (contentIndex === undefined) {
               throw new Error("Responses stream finalized text without a content index");
             }
-            lastTextBlock = { block: outputSlot.block, index: contentIndex, phase, rendered };
-            terminal.recordCompletedText(contentIndex, rendered);
+            lastTextBlock = { block: outputSlot.block, index: contentIndex, phase };
             outputs.set(
               item,
               contentIndex,
               readResponsesOutputIndex(event) ?? outputSlot.outputIndex,
               true,
-              rendered.prose,
             );
             stream.push({
               type: "text_end",
@@ -602,6 +615,8 @@ export async function processResponsesStream<TApi extends Api>(
             event,
             readResponsesToolCallItemIdentity(item),
           );
+          // Do not turn an unresolved completion into a second public call while
+          // an indexed call is still open. Its identity or index must match.
           if (!streamingToolCall && streamingToolCalls.hasActive()) {
             continue;
           }
@@ -614,6 +629,12 @@ export async function processResponsesStream<TApi extends Api>(
           ) {
             continue;
           }
+          // The output_item.done snapshot can carry stale partial arguments that
+          // disagree with the streamed buffer. Prefer the streamed buffer only
+          // when it was populated by routed argument deltas or a done event
+          // (not just the opening added snapshot), is reliable (not marked
+          // unreliable by an unrouteable delta), and parses as complete JSON;
+          // otherwise fall back to the done snapshot.
           const streamedArguments = streamingToolCall?.block.partialJson || "";
           const parsedStreamedArguments =
             streamingToolCall?.argumentStreamReliable &&
@@ -623,14 +644,15 @@ export async function processResponsesStream<TApi extends Api>(
             streamedArguments !== completedArguments
               ? parseJsonObjectPreservingUnsafeIntegers(streamedArguments)
               : null;
-          let validated: Pick<ToolCall, "name" | "arguments" | "argumentsSignature">;
+          let validated: Pick<ToolCall, "name" | "arguments">;
           try {
             validated = resolveCompletedResponsesToolCall(item, {
               name: streamingToolCall?.providerName,
               arguments: parsedStreamedArguments ?? (completedArguments || streamedArguments),
-              rawArguments: parsedStreamedArguments ? streamedArguments : undefined,
             });
           } catch (error) {
+            // Preserve the original validation code and bounded argument diagnostics.
+            // Draining must neither repair this call nor admit a later sibling.
             rejectedToolCall = { error };
             continue;
           }
@@ -638,7 +660,11 @@ export async function processResponsesStream<TApi extends Api>(
           finalizeToolCall(item, readResponsesOutputIndex(event), streamingToolCall, validated);
         }
       } else if (event.type === "response.completed" || event.type === "response.incomplete") {
-        terminal.finalizeResponse(event.response, event.type, rejectedToolCall);
+        // Preserve reported accounting before rejecting unfinished tool calls.
+        terminal.finalizeResponse(event.response, event.type, Boolean(rejectedToolCall));
+        if (rejectedToolCall) {
+          throw output.errorMessage ? new Error(output.errorMessage) : rejectedToolCall.error;
+        }
         if (event.type === "response.completed" || output.stopReason === "length") {
           const items = event.response.output ?? [];
           const completeToolCall =
@@ -666,9 +692,11 @@ export async function processResponsesStream<TApi extends Api>(
       } else if (event.type === "response.failed") {
         const failure = normalizeResponsesFailedEvent(isRecord(event) ? event : {}, model);
         terminal.finalizeFailedResponse(event.response, failure.responseId);
-        throw new ResponsesStreamFailure(failure, event.response, options?.getResponseHeaders?.());
+        throw new ResponsesStreamFailure(failure, event.response);
       }
     }
+    // openai-node turns an aborted SSE iterator into normal completion; preserve
+    // the caller's authoritative reason before classifying terminal stream state.
     if (options?.signal?.aborted) {
       throw transportAbortError(options.signal);
     }
@@ -688,6 +716,5 @@ export async function processResponsesStream<TApi extends Api>(
         delete block.partialJson;
       }
     }
-    terminal.releaseDeferredToolCompletions();
   }
 }

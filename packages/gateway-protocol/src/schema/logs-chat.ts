@@ -70,6 +70,16 @@ export const LogsTailResultSchema = closedObject({
 /** Session-scoped history request used by WebChat and native WebSocket clients. */
 export const ChatHistoryParamsSchema = closedObject({
   sessionKey: NonEmptyString,
+  resumeToolEventsForRun: Type.Optional(
+    Type.String({ minLength: 1, maxLength: CHAT_INPUT_RUN_ID_MAX_CHARS }),
+  ),
+  knownState: Type.Optional(
+    closedObject({
+      pendingInputs: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+      sessionInfo: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+      commands: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+    }),
+  ),
   cursor: Type.Optional(Type.String()),
   agentId: Type.Optional(NonEmptyString),
   // Validation ceiling only: the fork's Control UI asks for its whole transcript

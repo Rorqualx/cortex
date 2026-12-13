@@ -1,10 +1,10 @@
-import type { Context } from "@openclaw/llm-core";
 import type { EasyInputMessage } from "openai/resources/responses/responses.js";
-import { prepareSystemPrompt } from "../utils/system-prompt-cache-boundary.js";
+import { stripSystemPromptCacheBoundary } from "../utils/system-prompt-cache-boundary.js";
 import {
   responsesPromptObserver,
   type ResponsesPromptObservation,
 } from "./openai-responses-contracts.js";
+import { sanitizeTransportPayloadText } from "./transport-stream-shared.js";
 
 type ResponsesPromptRequest = { instructions?: unknown; input?: unknown };
 type ResponsesPromptMetadata = Pick<ResponsesPromptObservation, "egress" | "payloadVariant">;
@@ -36,13 +36,17 @@ function readFinalResponsesPrompt(
   ] as const;
 }
 
-export function createResponsesPromptEgressObserver(options: object | undefined, context: Context) {
+export function createResponsesPromptEgressObserver(
+  options: object | undefined,
+  assembledPrompt: string | undefined,
+) {
   const observer = options ? responsesPromptObserver.get(options) : undefined;
   if (!observer) {
     return undefined;
   }
-  const prepared = prepareSystemPrompt(context.systemPrompt ?? "", context.preparedSystemPrompt);
-  const expectedPrompt = prepared.instructions;
+  const expectedPrompt = sanitizeTransportPayloadText(
+    stripSystemPromptCacheBoundary(assembledPrompt ?? ""),
+  );
   return (request: ResponsesPromptRequest, metadata: ResponsesPromptMetadata) => {
     const [promptSource, observedPrompt] = readFinalResponsesPrompt(request);
     observer({
@@ -50,10 +54,7 @@ export function createResponsesPromptEgressObserver(options: object | undefined,
       promptSource,
       expectedChars: expectedPrompt.length,
       observedChars: observedPrompt.length,
-      matchesAssembledPrompt:
-        promptSource !== "missing" &&
-        (observedPrompt === expectedPrompt ||
-          observedPrompt === prepared.relocation?.remainingPrompt),
+      matchesAssembledPrompt: promptSource !== "missing" && observedPrompt === expectedPrompt,
     });
   };
 }

@@ -2,6 +2,7 @@ import type { StreamOptions, UserMessage } from "@openclaw/llm-core";
 import { getInternalSteeringQueueObserver } from "./internal-hooks.js";
 import type { AgentLoopConfig } from "./types.js";
 
+/** Forward queued input while its normal transcript owner retains commit ordering. */
 export function createStreamSteering(
   config: AgentLoopConfig,
   signal: AbortSignal | undefined,
@@ -17,9 +18,6 @@ export function createStreamSteering(
   let submitted = false;
   const stop = () => {
     open = false;
-    if (observer) {
-      observer.onChange = undefined;
-    }
     const release = cleanup;
     cleanup = undefined;
     release?.();
@@ -29,7 +27,7 @@ export function createStreamSteering(
       return undefined;
     }
     needsContinuation = control.needsContinuation;
-    cleanup = config.onActiveResponse?.(control) ?? undefined;
+    const outerCleanup = config.onActiveResponse?.(control);
     const forward = () => {
       if (!open || signal?.aborted || failure || !observer || submitted) {
         return;
@@ -38,7 +36,11 @@ export function createStreamSteering(
       if (messages.length === 0) {
         return;
       }
+      // One batch owns this response's continuation. Later arrivals can steer
+      // its successor, without changing an already accepted context projection.
       submitted = true;
+      // Reserve before conversion or network awaits: once a submission may have
+      // crossed the wire, local cancellation must not claim it was withdrawn.
       const release = observer.reserve(messages);
       let dispatched = false;
       forwarding = forwarding
@@ -74,9 +76,11 @@ export function createStreamSteering(
           failure ??= { error };
         });
     };
-    if (observer) {
-      observer.onChange = forward;
-    }
+    const unsubscribe = observer?.subscribe(forward);
+    cleanup = () => {
+      unsubscribe?.();
+      outerCleanup?.();
+    };
     forward();
     return stop;
   };

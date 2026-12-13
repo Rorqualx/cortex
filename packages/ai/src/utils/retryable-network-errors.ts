@@ -1,3 +1,6 @@
+// Keep transient network policy aligned across retries and process-level handling.
+// Release harness scripts reach this via src/infra/clawhub-retry.ts from release-target cwds
+// without tsconfig paths or built workspace dist; keep these imports source-relative.
 import {
   collectNestedErrorCandidates,
   extractErrorCodeOrErrno,
@@ -62,10 +65,17 @@ const TRANSIENT_NETWORK_MESSAGE_SNIPPETS = [
 const RETRYABLE_CONNECTION_ERROR_CODE_RE =
   /\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|UND_ERR_SOCKET)\b/i;
 
+function isWrappedFetchFailedMessage(message: string): boolean {
+  // Keep wrapped variants (for example "...: fetch failed") while avoiding broad
+  // matches like "Web fetch failed (404): ..." that are not transport failures.
+  return message === "fetch failed" || /:\s*fetch failed$/.test(message);
+}
+
 export function hasRetryableConnectionErrorCode(message: string): boolean {
   return RETRYABLE_CONNECTION_ERROR_CODE_RE.test(message);
 }
 
+/** Returns true when any nested error proves a transient network failure. */
 export function isTransientNetworkError(err: unknown): boolean {
   if (!err) {
     return false;
@@ -100,8 +110,7 @@ export function isTransientNetworkError(err: unknown): boolean {
     }
     if (
       TRANSIENT_NETWORK_MESSAGE_CODE_RE.test(message) ||
-      message === "fetch failed" ||
-      /:\s*fetch failed$/.test(message) ||
+      isWrappedFetchFailedMessage(message) ||
       TRANSIENT_NETWORK_MESSAGE_SNIPPETS.some((snippet) => message.includes(snippet))
     ) {
       return true;

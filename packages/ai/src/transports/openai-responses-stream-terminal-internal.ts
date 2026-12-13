@@ -1,21 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import type {
   ResponseOutputItem,
   ResponseOutputMessage,
+  ResponseReasoningItem,
   ResponseStreamEvent,
 } from "openai/resources/responses/responses.js";
-import { applyProviderReportedUsageCost, calculateCost } from "../model-utils.js";
-import {
-  extendResponsesMessageText,
-  renderResponsesMessageText,
-  responsesTextSignature,
-  withResponsesTextSources,
-  type ResponsesMessageText,
-} from "../providers/openai-responses-message-text.js";
+import { calculateCost } from "../model-utils.js";
 import { resolveResponsesMessageSnapshotCollapse } from "../providers/openai-responses-stream-compat.js";
 import {
-  applyResponsesCacheWritePricing,
   mapResponsesTerminalUsage,
   readResponsesReasoningTokens,
   resolveResponsesTerminalStopReason,
@@ -36,11 +28,13 @@ import type {
   Usage,
 } from "../types.js";
 import { appendAssistantMessageDiagnostic } from "../utils/diagnostics.js";
+import { captureOpenAIResponsesCompaction } from "./openai-responses-compaction-replay.js";
 import {
+  OPENAI_RESPONSES_COMPACTION_REPLAY_TYPE,
   OPENAI_RESPONSES_REASONING_REPLAY_BLOCK_META_KEY,
   type OpenAIResponsesReasoningReplayMetadata,
 } from "./openai-responses-contracts.js";
-import { normalizeOpenAIResponsesReasoningReplayItem } from "./openai-responses-replay.js";
+import { encodeTextSignatureV1 } from "./openai-responses-replay-internal.js";
 import type { ResponsesOutputTracker } from "./openai-responses-stream-slots-internal.js";
 import type { ResponsesStreamOptions } from "./openai-responses-stream-types-internal.js";
 import {
@@ -53,24 +47,23 @@ export type TextBlockReference = {
   block: TextContent;
   index: number;
   phase: TextSignatureV1["phase"] | undefined;
-  rendered: ResponsesMessageText;
 };
 export type ResponsesThinkingBlock = ThinkingContent & {
   [OPENAI_RESPONSES_REASONING_REPLAY_BLOCK_META_KEY]?: OpenAIResponsesReasoningReplayMetadata;
 };
 
-function diagnosticIncompleteReason(reason: string | undefined) {
-  switch (reason) {
-    case "max_output_tokens":
-    case "max_messages":
-    case "content_filter":
-    case "reasoning_deadline_exceeded":
-    case "steered":
-      return reason;
-    default:
-      return "unknown";
-  }
-}
+type TerminalOutput = AssistantMessage & {
+  usage: Usage & { reasoningTokens?: number };
+};
+type TerminalOptions = Pick<
+  ResponsesStreamOptions,
+  | "serviceTier"
+  | "onServiceTier"
+  | "resolveServiceTier"
+  | "applyServiceTierPricing"
+  | "reasoningReplayMetadata"
+  | "resolveResponseModel"
+>;
 
 function splitToolCallId(id: string): [string, string | undefined] {
   const separator = id.indexOf("|");
@@ -92,12 +85,8 @@ export function resolveResponsesToolCallId(
 
 export function resolveCompletedResponsesToolCall(
   item: Extract<ResponseOutputItem, { type: "function_call" }>,
-  streamed?: {
-    name?: string;
-    arguments?: string | Record<string, unknown>;
-    rawArguments?: string;
-  },
-): Pick<ToolCall, "name" | "arguments" | "argumentsSignature"> {
+  streamed?: { name?: string; arguments?: string | Record<string, unknown> },
+): Pick<ToolCall, "name" | "arguments"> {
   if (item.status && item.status !== "completed") {
     throw new IncompleteToolCallError(
       "Responses stream completed with an incomplete terminal tool call",
@@ -114,35 +103,18 @@ export function resolveCompletedResponsesToolCall(
   if (!name) {
     throw new Error("Responses stream completed tool call without a function name");
   }
-  const raw = streamed?.rawArguments ?? streamed?.arguments ?? item.arguments;
   const argumentsValue = parseTerminalToolCallArguments(
     streamed?.arguments ?? item.arguments,
     "Responses stream completed tool call with invalid JSON arguments",
   );
-  const value = JSON.stringify(argumentsValue);
-  return {
-    name,
-    arguments: argumentsValue,
-    ...(typeof raw === "string" && raw !== value ? { argumentsSignature: { value, raw } } : {}),
-  };
+  return { name, arguments: argumentsValue };
 }
 
 export function createResponsesTerminalController(params: {
-  output: AssistantMessage & {
-    usage: Usage & { reasoningTokens?: number };
-  };
+  output: TerminalOutput;
   stream: ResponsesEventSink;
   model: Model;
-  options?: Pick<
-    ResponsesStreamOptions,
-    | "serviceTier"
-    | "promptCacheTtl"
-    | "onServiceTier"
-    | "resolveServiceTier"
-    | "applyServiceTierPricing"
-    | "reasoningReplayMetadata"
-    | "resolveResponseModel"
-  >;
+  options?: TerminalOptions;
   outputs: ResponsesOutputTracker;
   toolCalls: Pick<
     ReturnType<typeof createResponsesToolCallTracker<ResponsesToolCallState & { block: ToolCall }>>,
@@ -153,22 +125,6 @@ export function createResponsesTerminalController(params: {
 }) {
   const { output, stream, model, options } = params;
   const blocks = output.content;
-  const pendingReasoning = new Set<number>();
-  const completedText = new Map<number, ResponsesMessageText>();
-  const recordCompletedText = (index: number, text: ResponsesMessageText) => {
-    completedText.set(index, text);
-  };
-  const deferredToolCompletions: Extract<AssistantMessageEvent, { type: "toolcall_end" }>[] = [];
-  const recordPendingReasoning = (contentIndex: number) => {
-    pendingReasoning.add(contentIndex);
-  };
-  const releaseDeferredToolCompletions = () => {
-    for (const event of deferredToolCompletions) {
-      stream.push(event);
-    }
-    deferredToolCompletions.length = 0;
-    pendingReasoning.clear();
-  };
   let rejectedToolCallId: string | undefined;
   const recordIncompleteToolCall = (
     event: { output_index?: unknown },
@@ -178,35 +134,40 @@ export function createResponsesTerminalController(params: {
     rejectedToolCallId =
       streamed?.block.id ?? (item.call_id ? resolveResponsesToolCallId(item) : undefined);
   };
-  const settleReasoning = (items: ResponseOutputItem[]) => {
+  const backfillReasoning = (items: ResponseOutputItem[]) => {
     for (const [outputIndex, item] of items.entries()) {
-      if (item.type !== "reasoning") {
+      if (item.type !== "reasoning" || !item.encrypted_content) {
         continue;
       }
       const tracked = params.outputs.get(item, outputIndex);
       const block = tracked && blocks[tracked.contentIndex];
-      if (block?.type !== "thinking") {
+      if (block?.type !== "thinking" || !block.thinkingSignature) {
         continue;
       }
-      block.thinkingSignature = JSON.stringify(
-        normalizeOpenAIResponsesReasoningReplayItem(item, model.api),
-      );
-      if (item.encrypted_content && options?.reasoningReplayMetadata) {
+      const stored = JSON.parse(block.thinkingSignature) as ResponseReasoningItem;
+      if (!stored.encrypted_content) {
+        block.thinkingSignature = JSON.stringify({
+          ...stored,
+          encrypted_content: item.encrypted_content,
+        });
+      }
+      if (options?.reasoningReplayMetadata) {
         Object.assign(block, {
           [OPENAI_RESPONSES_REASONING_REPLAY_BLOCK_META_KEY]: options.reasoningReplayMetadata,
         });
       }
     }
   };
-  const appendText = (
-    item: ResponseOutputMessage,
-    initialIndex: number | undefined,
-    initialRender: ResponsesMessageText,
-    preserveSignature = false,
-  ): number | undefined => {
-    let rendered = initialRender;
+  const appendText = (item: ResponseOutputMessage, initialIndex?: number): number | undefined => {
     let contentIndex = initialIndex;
-    let text = rendered.text;
+    const text = (Array.isArray(item.content) ? item.content : [])
+      .map((part) => {
+        const content = part as { type: string; text?: string; refusal?: string };
+        return content.type === "output_text" || content.type === "text"
+          ? (content.text ?? "")
+          : (content.refusal ?? "");
+      })
+      .join("");
     const block = contentIndex === undefined ? undefined : blocks[contentIndex];
     const started = block?.type === "text" ? block : undefined;
     if (!text && !started) {
@@ -216,10 +177,8 @@ export function createResponsesTerminalController(params: {
     if (started && contentIndex !== undefined) {
       const previousText = started.text;
       started.text = text;
-      started.textSignature = preserveSignature
-        ? withResponsesTextSources(started.textSignature, rendered)
-        : responsesTextSignature(item.id, phase, rendered);
-      params.setLastTextBlock({ block: started, index: contentIndex, phase, rendered });
+      started.textSignature = encodeTextSignatureV1(item.id, phase);
+      params.setLastTextBlock({ block: started, index: contentIndex, phase });
       if (text.startsWith(previousText)) {
         const delta = text.slice(previousText.length);
         if (delta) {
@@ -229,30 +188,26 @@ export function createResponsesTerminalController(params: {
     } else {
       const previous = params.getLastTextBlock();
       const collapse = resolveResponsesMessageSnapshotCollapse({
-        prior: previous && { text: previous.rendered.prose, phase: previous.phase },
-        nextText: rendered.prose,
+        prior: previous && { text: previous.block.text, phase: previous.phase },
+        nextText: text,
         nextPhase: phase,
       });
       if (collapse.kind === "extend" && previous) {
-        rendered = extendResponsesMessageText(rendered, previous.rendered);
-        text = rendered.text;
-        previous.rendered = rendered;
-        previous.block.text = text;
-        previous.block.textSignature = responsesTextSignature(item.id, phase, rendered);
+        previous.block.text = collapse.text;
+        previous.block.textSignature = encodeTextSignatureV1(item.id, phase);
         contentIndex = previous.index;
       } else {
         const newBlock: TextContent = {
           type: "text",
           text,
-          textSignature: responsesTextSignature(item.id, phase, rendered),
+          textSignature: encodeTextSignatureV1(item.id, phase),
         };
         blocks.push(newBlock);
         contentIndex = blocks.length - 1;
-        params.setLastTextBlock({ block: newBlock, index: contentIndex, phase, rendered });
+        params.setLastTextBlock({ block: newBlock, index: contentIndex, phase });
         stream.push({ type: "text_start", contentIndex, partial: output });
       }
     }
-    recordCompletedText(contentIndex, rendered);
     stream.push({ type: "text_end", contentIndex, content: text, partial: output });
     return contentIndex;
   };
@@ -260,8 +215,10 @@ export function createResponsesTerminalController(params: {
     item: { type: "function_call"; id?: string; call_id?: string },
     outputIndex: number | undefined,
     started: { block: ToolCall; contentIndex: number } | undefined,
-    validated: Pick<ToolCall, "name" | "arguments" | "argumentsSignature" | "async">,
+    validated: Pick<ToolCall, "name" | "arguments" | "async">,
   ): void => {
+    // Complete the same public block with authoritative identities and arguments;
+    // scratch JSON must never survive into transcript replay.
     const completed = { id: resolveResponsesToolCallId(item, started?.block.id), ...validated };
     const toolCall: ToolCall = started
       ? Object.assign(started.block, completed)
@@ -273,21 +230,7 @@ export function createResponsesTerminalController(params: {
       stream.push({ type: "toolcall_start", contentIndex, partial: output });
     }
     params.outputs.set(item, contentIndex, outputIndex, true);
-    const completion: Extract<AssistantMessageEvent, { type: "toolcall_end" }> = {
-      type: "toolcall_end",
-      contentIndex,
-      toolCall,
-      partial: output,
-    };
-    if (toolCall.async) {
-      for (const index of pendingReasoning) {
-        if (index < contentIndex) {
-          deferredToolCompletions.push(completion);
-          return;
-        }
-      }
-    }
-    stream.push(completion);
+    stream.push({ type: "toolcall_end", contentIndex, toolCall, partial: output });
   };
   const recoverTerminalOutput = (
     items: ResponseOutputItem[],
@@ -297,6 +240,7 @@ export function createResponsesTerminalController(params: {
     for (const [outputIndex, item] of [...items.entries()].toReversed()) {
       const tracked = params.outputs.get(item, outputIndex);
       if (item.type === "reasoning") {
+        // Terminal snapshots only backfill streamed reasoning; missing reasoning is never emitted.
         hasCompletedLaterOutput ||= tracked !== undefined;
         continue;
       }
@@ -310,6 +254,7 @@ export function createResponsesTerminalController(params: {
       if (item.type === "function_call" && !completeToolCall) {
         continue;
       }
+      // Previously emitted content indexes cannot be reordered after a missing earlier item.
       if (hasCompletedLaterOutput) {
         throw new Error("Responses stream omitted an output item before completed output");
       }
@@ -318,43 +263,39 @@ export function createResponsesTerminalController(params: {
       if (item.type === "message") {
         const tracked = params.outputs.get(item, terminalIndex);
         if (tracked?.completed) {
-          const block = blocks[tracked.contentIndex];
-          const previous = completedText.get(tracked.contentIndex);
-          if (block?.type === "text" && previous && tracked.completedProse !== undefined) {
-            const incoming = renderResponsesMessageText(item.content ?? []);
-            if (!incoming.prose.startsWith(tracked.completedProse)) {
-              continue;
-            }
-            const rendered = extendResponsesMessageText(
-              {
-                prose: previous.prose.startsWith(incoming.prose) ? previous.prose : incoming.prose,
-                citations: incoming.citations,
-              },
-              previous,
-            );
-            if (rendered.text !== block.text) {
-              const cursor = params.getLastTextBlock();
-              appendText(
-                item,
-                tracked.contentIndex,
-                rendered,
-                tracked.completedProse !== previous.prose,
-              );
-              if (cursor?.index !== tracked.contentIndex) {
-                params.setLastTextBlock(cursor);
-              }
-            }
-          }
           continue;
         }
-        const rendered = renderResponsesMessageText(item.content ?? []);
-        const appendedIndex = appendText(item, tracked?.contentIndex, rendered);
+        const appendedIndex = appendText(item, tracked?.contentIndex);
         if (appendedIndex !== undefined) {
-          params.outputs.set(item, appendedIndex, terminalIndex, true, rendered.prose);
+          params.outputs.set(item, appendedIndex, terminalIndex, true);
         }
       } else {
         params.setLastTextBlock(null);
-        if (completeToolCall && item.type === "function_call") {
+        const alreadyCapturedCompaction =
+          item.type === "compaction" &&
+          output.providerReplay?.type === OPENAI_RESPONSES_COMPACTION_REPLAY_TYPE &&
+          output.providerReplay.id === item.id &&
+          output.providerReplay.data === item.encrypted_content;
+        if (item.type === "compaction" && !alreadyCapturedCompaction) {
+          let replayIndex = blocks.length;
+          for (const [laterIndex, laterItem] of items.entries()) {
+            if (laterIndex <= terminalIndex) {
+              continue;
+            }
+            const laterContentIndex = params.outputs.get(laterItem, laterIndex)?.contentIndex;
+            if (laterContentIndex !== undefined) {
+              replayIndex = laterContentIndex;
+              break;
+            }
+          }
+          captureOpenAIResponsesCompaction(
+            output,
+            item,
+            replayIndex,
+            model,
+            options?.reasoningReplayMetadata,
+          );
+        } else if (completeToolCall && item.type === "function_call") {
           if (params.outputs.get(item, terminalIndex)?.completed) {
             continue;
           }
@@ -371,17 +312,6 @@ export function createResponsesTerminalController(params: {
     responseId = response.id,
   ) => {
     options?.onServiceTier?.(response.service_tier, response);
-    const cyber = asOptionalRecord(asOptionalRecord(response)?.access_programs)?.cyber;
-    if (
-      cyber === null ||
-      cyber === "standard" ||
-      cyber === "daybreak_blue" ||
-      cyber === "daybreak_red"
-    ) {
-      output.responseAccessProgram = cyber;
-    } else {
-      delete output.responseAccessProgram;
-    }
     output.responseId = responseId || output.responseId;
     output.responseModel = options?.resolveResponseModel
       ? options.resolveResponseModel()?.trim() || undefined
@@ -397,19 +327,13 @@ export function createResponsesTerminalController(params: {
       };
     } else {
       output.usage.usageReport = { state: "unavailable" };
-      output.usage.contextUsage = { state: "unavailable" };
     }
     calculateCost(model, output.usage);
-    applyResponsesCacheWritePricing(output.usage, response.usage, options?.promptCacheTtl);
     if (options?.applyServiceTierPricing) {
       const tier = options.resolveServiceTier
         ? options.resolveServiceTier(response.service_tier, options.serviceTier)
         : (response.service_tier ?? options.serviceTier);
       options.applyServiceTierPricing(output.usage, tier);
-    }
-    const billedTicks = asOptionalRecord(response.usage)?.cost_in_usd_ticks;
-    if (typeof billedTicks === "number") {
-      applyProviderReportedUsageCost(output.usage, billedTicks / 1e10);
     }
   };
   const finalizeResponse = (
@@ -418,9 +342,9 @@ export function createResponsesTerminalController(params: {
       { type: "response.completed" | "response.incomplete" }
     >["response"] & { end_turn?: unknown },
     terminalEventType: "response.completed" | "response.incomplete",
-    rejectedToolCall: { error: unknown } | undefined,
+    hasRejectedToolCall: boolean,
   ) => {
-    settleReasoning(response.output ?? []);
+    backfillReasoning(response.output ?? []);
     finalizeTerminalFacts(response);
     const terminal = resolveResponsesTerminalStopReason({
       status: response.status,
@@ -441,7 +365,7 @@ export function createResponsesTerminalController(params: {
     );
     const incompleteToolCallId =
       rejectedToolCallId ??
-      (terminalEventType === "response.incomplete" && !rejectedToolCall
+      (terminalEventType === "response.incomplete" && !hasRejectedToolCall
         ? params.toolCalls.values()[0]?.block.id
         : undefined) ??
       (incompleteCall?.type === "function_call" && incompleteCall.call_id
@@ -452,10 +376,20 @@ export function createResponsesTerminalController(params: {
       timestamp: Date.now(),
       details: {
         eventType: terminalEventType,
+        // Keep the canonical status interpretation before tool validation replaces
+        // output.stopReason with an error. Conflicting statuses cannot authorize retry.
         stopReason: terminal.stopReason,
         ...(incompleteToolCallId ? { incompleteToolCallId } : {}),
         ...(terminalEventType === "response.incomplete"
-          ? { incompleteReason: diagnosticIncompleteReason(incompleteReason) }
+          ? {
+              incompleteReason:
+                incompleteReason === "max_output_tokens" ||
+                incompleteReason === "max_messages" ||
+                incompleteReason === "content_filter" ||
+                incompleteReason === "steered"
+                  ? incompleteReason
+                  : "unknown",
+            }
           : {}),
         endTurn:
           typeof response.end_turn === "boolean"
@@ -465,18 +399,14 @@ export function createResponsesTerminalController(params: {
               : "invalid",
       },
     });
-    const failure =
-      rejectedToolCall ??
-      (terminalEventType === "response.incomplete" && params.toolCalls.hasActive()
-        ? {
-            error: new IncompleteToolCallError(
-              "Responses stream completed with unresolved tool calls",
-            ),
-          }
-        : undefined);
-    if (failure) {
-      const error = output.errorMessage ? new Error(output.errorMessage) : failure.error;
-      throw error;
+    if (
+      !hasRejectedToolCall &&
+      terminalEventType === "response.incomplete" &&
+      params.toolCalls.hasActive()
+    ) {
+      throw output.errorMessage
+        ? new Error(output.errorMessage)
+        : new IncompleteToolCallError("Responses stream completed with unresolved tool calls");
     }
   };
   return {
@@ -484,9 +414,6 @@ export function createResponsesTerminalController(params: {
     finalizeFailedResponse: finalizeTerminalFacts,
     recordIncompleteToolCall,
     recoverTerminalOutput,
-    recordCompletedText,
     emitToolCallCompletion,
-    recordPendingReasoning,
-    releaseDeferredToolCompletions,
   };
 }

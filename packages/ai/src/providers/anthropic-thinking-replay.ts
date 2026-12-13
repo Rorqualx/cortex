@@ -6,7 +6,7 @@ export const ANTHROPIC_OMITTED_REASONING_TEXT = "[assistant reasoning omitted]";
 export function applyAnthropicThinkingBindingControls(
   params: { thinking?: unknown },
   directApiKeyBetaHeader: string | undefined,
-): { "anthropic-beta": string } | undefined {
+): Record<string, string> | undefined {
   if (
     directApiKeyBetaHeader === undefined ||
     !isRecord(params.thinking) ||
@@ -53,6 +53,10 @@ export function logAnthropicThinkingDrops(transformations: unknown[] | undefined
   );
 }
 
+/**
+ * Anthropic tool results continue the preceding assistant turn. Preserve that
+ * turn's signed thinking even when the next request disables new thinking.
+ */
 export function findActiveAnthropicToolTurnAssistantIndex(messages: readonly unknown[]): number {
   const toolResultIds = new Set<string>();
   let index = messages.length - 1;

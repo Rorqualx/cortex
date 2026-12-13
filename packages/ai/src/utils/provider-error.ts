@@ -1,19 +1,10 @@
 import { asOptionalRecord, stableStringify } from "@openclaw/normalization-core";
 import { normalizeStringifiedOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
-import { resolveProviderErrorRetrySeconds } from "../internal/retry-after.js";
+import { parseRetryAfterErrorSeconds } from "../internal/retry-after.js";
 import { projectDiagnosticValue, redactDiagnosticText } from "./credential-redaction.js";
 
 const MAX_ERROR_BODY_LENGTH = 4000;
-
-export const LOCAL_SERVICE_ERROR_CODE = "local_service_failed";
-
-export function readTransportDiagnosticLabel(value: unknown): string | number | undefined {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : undefined;
-  }
-  return typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,128}$/.test(value) ? value : undefined;
-}
 
 export type ProviderErrorProjection = {
   stopReason: "aborted" | "error";
@@ -21,7 +12,6 @@ export type ProviderErrorProjection = {
   errorCode?: string;
   errorType?: string;
   errorBody?: string;
-  retryAfterMs?: number | null;
 };
 
 export type ProviderErrorRedactor = (value: unknown) => unknown;
@@ -87,6 +77,7 @@ function buildProjection(snapshot: unknown, signal?: AbortSignal): ProviderError
   );
   const bodyValue =
     error?.errorBody ?? error?.body ?? response?.body ?? response?.data ?? nestedError;
+  // Redact complete structured data before clipping its message/body projections.
   const body = stringifyField(bodyValue);
   const originalMessage =
     (typeof snapshot === "string" ? snapshot : undefined) ??
@@ -127,42 +118,22 @@ function buildProjection(snapshot: unknown, signal?: AbortSignal): ProviderError
   };
 }
 
+/** Projects one hostile provider throw into final, bounded assistant terminal fields. */
 export function projectProviderError(
   error: unknown,
   signal?: AbortSignal,
 ): ProviderErrorProjection {
   try {
-    const retryAfterSeconds = resolveProviderErrorRetrySeconds(error);
-    let localSnapshot = projectDiagnosticValue(error);
-    let localServiceFailure = false;
-    for (
-      let cause = asOptionalRecord(localSnapshot);
-      cause;
-      cause = asOptionalRecord(cause.cause)
-    ) {
-      if (cause.code === Symbol.for(LOCAL_SERVICE_ERROR_CODE)) {
-        localSnapshot = cause.message;
-        localServiceFailure = true;
-        break;
-      }
-    }
+    const localSnapshot = projectDiagnosticValue(error);
     let snapshot = localSnapshot;
     try {
       snapshot = providerErrorRedactor?.(localSnapshot) ?? localSnapshot;
-    } catch {}
-    const projection = buildProjection(snapshot, signal);
-    if (localServiceFailure) {
-      projection.errorCode = LOCAL_SERVICE_ERROR_CODE;
-    } else if (projection.errorCode === LOCAL_SERVICE_ERROR_CODE) {
-      projection.errorCode = "provider_error";
+    } catch {
+      // Package projection is independently safe when embedding-host strengthening fails.
     }
+    const projection = buildProjection(snapshot, signal);
+    const retryAfterSeconds = parseRetryAfterErrorSeconds(localSnapshot);
     if (retryAfterSeconds !== undefined) {
-      const retryAfterMs = Math.ceil(retryAfterSeconds * 1000);
-      if (Number.isSafeInteger(retryAfterMs)) {
-        projection.retryAfterMs = retryAfterMs;
-      } else {
-        projection.retryAfterMs = null;
-      }
       const suffix = `; Retry-After: ${retryAfterSeconds} seconds`;
       projection.errorMessage = `${truncateUtf16Safe(projection.errorMessage, 4096 - suffix.length)}${suffix}`;
     }

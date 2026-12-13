@@ -32,10 +32,12 @@ function retainUnscopedStreamLifetime(
     releaseLifetime = resolve;
   });
   void runWithHost(() => lifetime);
+  let released = false;
   let resultSettled = false;
   let bufferSettled = false;
   const releaseIfSettled = () => {
-    if (resultSettled && bufferSettled) {
+    if (!released && resultSettled && bufferSettled) {
+      released = true;
       releaseLifetime();
     }
   };
@@ -235,10 +237,12 @@ function createRuntime(registry: ApiRegistry, transportHost?: Partial<AiTranspor
   };
 }
 
+/** Creates an isolated LLM runtime backed by the supplied provider registry. */
 export function createLlmRuntime(registry: ApiRegistry = createApiRegistry()) {
   return createRuntime(registry);
 }
 
+/** Creates a Node runtime whose provider work retains an explicit transport host. */
 export function createNodeLlmRuntime(
   registry: ApiRegistry = createApiRegistry(),
   transportHost: Partial<AiTransportHost> = {},

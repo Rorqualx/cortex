@@ -1,8 +1,8 @@
 import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
 import type { BaseOpenAIStreamOptions } from "../provider-options.js";
-import { awaitProviderLifecycleCallback } from "../transports/transport-stream-shared.js";
+import type { OpenAIResponsesReplayMode } from "../transports/openai-responses-compaction-replay.js";
 import type { Context, Model } from "../types.js";
-import { prepareSystemPrompt } from "../utils/system-prompt-cache-boundary.js";
+import { stripSystemPromptCacheBoundary } from "../utils/system-prompt-cache-boundary.js";
 import type { RequestBody } from "./openai-chatgpt-responses-websocket-state.js";
 import { clampOpenAIPromptCacheKey } from "./openai-prompt-cache.js";
 import { supportsOpenAITemperature } from "./openai-reasoning-effort.js";
@@ -23,33 +23,29 @@ export interface OpenAICodexResponsesOptions extends BaseOpenAIStreamOptions {
   textVerbosity?: "low" | "medium" | "high";
 }
 
-export const CODEX_TOOL_CALL_PROVIDERS = new Set(["openai", "opencode"]);
-
-function buildRequestBody(
+export function buildRequestBody(
   model: Model<"openai-chatgpt-responses">,
   context: Context,
   allowedToolCallProviders: ReadonlySet<string>,
   options?: OpenAICodexResponsesOptions,
+  replayMode: OpenAIResponsesReplayMode = "checkpoint",
+  retainUserProvenance = false,
 ): RequestBody {
-  const cachesInstructions = model.compat?.cachesInstructions !== false;
   const messages = convertResponsesMessages(model, context, allowedToolCallProviders, {
-    includeSystemPrompt: !cachesInstructions,
+    includeSystemPrompt: false,
     replayResponsesItemIds: false,
     sessionId: options?.sessionId,
-    mutableInput: Boolean(options?.onPayload),
+    authProfileId: options?.authProfileId,
+    replayMode,
+    retainUserProvenance,
   });
 
   const body: RequestBody = {
     model: model.id,
     store: false,
     stream: true,
-    ...(cachesInstructions
-      ? {
-          instructions:
-            prepareSystemPrompt(context.systemPrompt ?? "", context.preparedSystemPrompt)
-              .stripped || "You are a helpful assistant.",
-        }
-      : {}),
+    instructions:
+      stripSystemPromptCacheBoundary(context.systemPrompt ?? "") || "You are a helpful assistant.",
     input: messages,
     text: { verbosity: options?.textVerbosity || "low" },
     include: ["reasoning.encrypted_content"],
@@ -75,10 +71,8 @@ function buildRequestBody(
   }
 
   if (context.tools) {
-    const tools = convertResponsesToolPayload(context.tools, {
-      strict: false,
-      mutableParameters: Boolean(options?.onPayload),
-    });
+    // Explicit false prevents the backend from normalizing optional properties into required ones.
+    const tools = convertResponsesToolPayload(context.tools, { strict: false });
     if (tools.length > 0) {
       body.tools = tools;
       body.tool_choice = "auto";
@@ -93,33 +87,9 @@ function buildRequestBody(
   if (effort !== undefined) {
     body.reasoning = {
       effort,
-      ...(effort === "none"
-        ? {}
-        : { summary: options?.reasoningSummary === undefined ? "auto" : options.reasoningSummary }),
+      ...(effort === "none" ? {} : { summary: options?.reasoningSummary ?? "auto" }),
     };
   }
 
-  return body;
-}
-
-export async function buildHookedRequestBody(params: {
-  model: Model<"openai-chatgpt-responses">;
-  context: Context;
-  options?: OpenAICodexResponsesOptions;
-}): Promise<RequestBody> {
-  let body = buildRequestBody(
-    params.model,
-    params.context,
-    CODEX_TOOL_CALL_PROVIDERS,
-    params.options,
-  );
-  const nextBody = await awaitProviderLifecycleCallback(
-    params.options?.onPayload ? () => params.options?.onPayload?.(body, params.model) : undefined,
-    params.options?.signal,
-  );
-  if (nextBody !== undefined) {
-    // SAFETY: The host payload hook replaces this adapter's request body, preserving its wire shape.
-    body = nextBody as RequestBody;
-  }
   return body;
 }

@@ -1,16 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import {
-  closeHttpServer,
-  listenLoopback,
-} from "../../../../test/helpers/gateway-integration-fixtures.js";
 import { streamSimpleOpenAICompletions } from "../providers/openai-completions.js";
 import { createOpenAICompletionsTransportStreamFn } from "./openai-completions-transport.js";
-import {
-  makeCompletionsModel,
-  makeCompletionsToolDelta,
-} from "./openai-completions.test-support.js";
+import { makeCompletionsModel } from "./openai-completions.test-support.js";
 
 let finishReason = "length";
 let baseUrl = "";
@@ -19,7 +12,16 @@ const server = createServer((request, response) => {
   request.on("end", () => {
     const deltas = [
       { content: "<think>Unfinished private reasoning" },
-      makeCompletionsToolDelta("call_lookup", "lookup", '{"query":"example"}'),
+      {
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_lookup",
+            type: "function",
+            function: { name: "lookup", arguments: '{"query":"example"}' },
+          },
+        ],
+      },
       {},
     ];
     response.writeHead(200, { "content-type": "text/event-stream" });
@@ -37,11 +39,21 @@ const server = createServer((request, response) => {
 });
 
 beforeAll(async () => {
-  baseUrl = `${await listenLoopback(server)}/v1`;
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Missing loopback provider address");
+  }
+  baseUrl = `http://127.0.0.1:${address.port}/v1`;
 });
 
 afterAll(async () => {
-  await closeHttpServer(server);
+  server.closeAllConnections();
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
 });
 
 it.each([

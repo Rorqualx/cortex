@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { stableStringify } from "@openclaw/normalization-core";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import type { ResponseInput } from "openai/resources/responses/responses.js";
@@ -26,10 +25,12 @@ export async function projectResponsesSteeringInput<T extends { input?: Response
     return [];
   }
   const { input, ...settings } = cloneWireRequest(await project());
+  // Payload hooks and sanitizers own every submitted input. Rewriting the active
+  // prefix or settings requires ordinary queued delivery through a new request.
   if (
     !Array.isArray(input) ||
-    !isDeepStrictEqual(settings, activeSettings) ||
-    !isDeepStrictEqual(input.slice(0, activeInput.length), activeInput)
+    stableStringify(settings) !== stableStringify(activeSettings) ||
+    stableStringify(input.slice(0, activeInput.length)) !== stableStringify(activeInput)
   ) {
     return [];
   }
@@ -37,6 +38,7 @@ export async function projectResponsesSteeringInput<T extends { input?: Response
   return projected.every((item) => isRecord(item) && item.role === "user") ? projected : [];
 }
 
+/** One response owns admission; accepted input stays on this connection until continuation. */
 export function createResponsesSteering(params: {
   onActiveResponse: NonNullable<StreamOptions["onActiveResponse"]>;
   toInput: (messages: readonly UserMessage[]) => ResponseInput | Promise<ResponseInput>;
@@ -46,17 +48,16 @@ export function createResponsesSteering(params: {
     input: ResponseInput;
   }) => void;
   assertActive: () => void;
-  needsContinuation?: boolean;
+  needsContinuation?: () => boolean;
 }) {
-  const needsContinuation = params.needsContinuation;
   let responseId: string | undefined;
-  let active: typeof params | undefined = params;
+  let sealed = false;
   let unsubscribe: (() => void) | void;
   const pending: Submission[] = [];
   const accepted = new Map<string, ResponseInput>();
   const acknowledged = new Set<string>();
   const seal = () => {
-    active = undefined;
+    sealed = true;
     const cleanup = unsubscribe;
     unsubscribe = undefined;
     cleanup?.();
@@ -82,30 +83,30 @@ export function createResponsesSteering(params: {
       if (!isRecord(event)) {
         return false;
       }
-      if (event.type === "response.created" && !responseId && active) {
+      if (event.type === "response.created" && !responseId && !sealed) {
         const response = isRecord(event.response) ? event.response : undefined;
         if (typeof response?.id !== "string" || !response.id.trim()) {
           throw new Error("Responses steering requires a response identity");
         }
         const activeResponseId = response.id;
         responseId = activeResponseId;
-        const cleanup = active.onActiveResponse({
-          needsContinuation: needsContinuation === undefined ? undefined : () => needsContinuation,
+        const cleanup = params.onActiveResponse({
+          needsContinuation: params.needsContinuation,
           steer(messages) {
-            if (!active || messages.length === 0) {
+            if (sealed || messages.length === 0) {
               return Promise.resolve(false);
             }
-            active.assertActive();
-            const converted = active.toInput(messages);
+            params.assertActive();
+            const converted = params.toInput(messages);
             const submit = (input: ResponseInput) => {
-              const callbacks = active;
-              if (!callbacks || input.length === 0) {
+              if (sealed || input.length === 0) {
                 return Promise.resolve(false);
               }
-              callbacks.assertActive();
+              params.assertActive();
               return new Promise<boolean>((resolve, reject) => {
                 pending.push({ input, resolve, reject });
-                callbacks.send({
+                // Record before dispatch: a throwing send cannot prove the frame stayed local.
+                params.send({
                   type: "response.steer",
                   previous_response_id: activeResponseId,
                   input,
@@ -115,7 +116,7 @@ export function createResponsesSteering(params: {
             return Array.isArray(converted) ? submit(converted) : converted.then(submit);
           },
         });
-        if (!active) {
+        if (sealed) {
           cleanup?.();
         } else {
           unsubscribe = cleanup;
@@ -134,6 +135,8 @@ export function createResponsesSteering(params: {
         throw new Error("Responses steering acknowledgement has an unexpected identity");
       }
       if (event.type === "response.steer.failed" && steer.id === undefined) {
+        // Rejection before ID allocation returns the original input instead.
+        // Match it before consuming a submission; a different steer may still be pending.
         const index = pending.findIndex(
           (submission) => stableStringify(submission.input) === stableStringify(steer.input),
         );
@@ -178,6 +181,7 @@ export function createResponsesSteering(params: {
   };
 }
 
+/** Accepted steering is prepended by the server, so never repeat it in response.create. */
 export function omitAcceptedSteering(
   input: NonNullable<ResponsesContinuationRequest["input"]>,
   accepted: ResponseInput,
