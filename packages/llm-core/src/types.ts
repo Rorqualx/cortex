@@ -318,6 +318,7 @@ export interface Usage {
   cacheTelemetry?: { state: "available" | "unavailable" };
   /** Subset of `cacheWrite` written with 1-hour retention when reported. */
   cacheWrite1h?: number;
+  cacheWrite5m?: number;
   /**
    * Whether usage is complete for this provider response. Missing terminal usage
    * and provisional stream counters are unavailable, including after interruption.
@@ -696,6 +697,7 @@ export interface OpenAICompletionsCompat {
   seedField?: "seed" | "random_seed";
   emitsDsmlToolCalls?: boolean;
   requiresTypedUnionBranches?: boolean;
+  requiresNonEmptyUserOrAssistantMessage?: boolean;
 }
 
 /** Compatibility settings for OpenAI Responses APIs. */
@@ -731,6 +733,7 @@ export interface OpenAIResponsesCompat {
 
 /** Compatibility settings for Anthropic Messages-compatible APIs. */
 export interface AnthropicMessagesCompat {
+  inputTokensIncludeCacheRead?: boolean;
   /**
    * Whether the provider accepts per-tool `eager_input_streaming`.
    * When false, the Anthropic provider omits `tools[].eager_input_streaming`

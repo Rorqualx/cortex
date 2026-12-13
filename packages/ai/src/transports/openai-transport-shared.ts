@@ -32,6 +32,12 @@ const OPENAI_DATED_MODEL_SUFFIX = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
 
 export const GEMINI_THOUGHT_SIGNATURE_VALIDATOR_SKIP = "skip_thought_signature_validator";
 export const log = {
+  isEnabled(level: "debug" | "info" | "warn") {
+    return getAiTransportHost().isLogEnabled?.("openai-transport", level) !== false;
+  },
+  debugLazy(build: () => string) {
+    getAiTransportHost().logDebug("openai-transport", () => ({ message: build() }));
+  },
   debug(message: string, data?: Record<string, unknown>) {
     getAiTransportHost().logDebug("openai-transport", () => ({ message, data }));
   },
@@ -99,8 +105,6 @@ function reconcileOpenAIResponseModels(
   if (currentBase !== observedBase) {
     return undefined;
   }
-  // Prefer dated provider evidence when the lifecycle event reports the
-  // documented undated id and a response header reports its concrete release.
   if (currentBase === current && observedBase !== observed) {
     return observed;
   }
@@ -167,8 +171,6 @@ export function resolveOpenAIClientBaseUrl(
   if (model.provider.trim().toLowerCase() === "openai") {
     return undefined;
   }
-  // The OpenAI SDK defaults a missing endpoint to api.openai.com. Only OpenAI may
-  // inherit that default; otherwise a third-party bearer token can cross providers.
   throw new Error(
     `Provider "${model.provider}" requires an explicit base URL before using an OpenAI-compatible API. Reload provider metadata or configure an endpoint.`,
   );
@@ -237,25 +239,24 @@ export function readOpenAICompletionsReasoningBatch(
       if (!isRecord(detail)) {
         continue;
       }
-      if (typeof detail.text !== "string" || !detail.text) {
+      const detailText = detail.type === "reasoning.summary" ? detail.summary : detail.text;
+      if (typeof detailText !== "string" || !detailText) {
         continue;
       }
-      if (detail.type === "reasoning.text") {
+      if (detail.type === "reasoning.text" || detail.type === "reasoning.summary") {
         deltas ??= [];
         appendOpenAICompletionsReasoningDelta(deltas, mirroredThinking, {
           kind: "thinking",
           signature: "reasoning_details",
-          text: detail.text,
+          text: detailText,
         });
         continue;
       }
-      // Compat-classified visible details are explicit output items. Preserve
-      // their order with adjacent structured thinking instead of inferring commentary.
       if (typeof detail.type === "string" && visibleReasoningDetailTypes.has(detail.type)) {
         deltas ??= [];
         appendOpenAICompletionsReasoningDelta(deltas, mirroredThinking, {
           kind: "text",
-          text: detail.text,
+          text: detailText,
           source: "reasoning_detail",
         });
       }
@@ -306,9 +307,29 @@ export type MutableAssistantOutput = Omit<AssistantMessage, "content" | "usage">
   };
 };
 
+export function detachPartialSnapshot<TEvent>(event: TEvent): TEvent {
+  // SAFETY: event unions are heterogeneous; runtime presence check verifies `partial`.
+  const source = event as { partial?: AssistantMessage };
+  if (!source.partial) {
+    return event;
+  }
+  const partial = source.partial;
+  return {
+    ...event,
+    partial: {
+      ...partial,
+      content: partial.content.map((block) =>
+        block.type === "text" ? Object.assign({}, block) : block,
+      ),
+    },
+  } as TEvent; // SAFETY: TEvent survives the spread; only `partial` is rebuilt.
+}
+
 export function parseOpenAICompletionsUsage(
   rawUsage: NonNullable<ChatCompletionChunk["usage"]> & {
     cost?: unknown;
+    is_byok?: unknown;
+    cost_details?: { upstream_inference_cost?: unknown } | null;
     cache_creation_input_tokens?: number;
     cached_tokens?: number;
     prompt_cache_hit_tokens?: number;
@@ -351,7 +372,6 @@ export function parseOpenAICompletionsUsage(
           ? "available"
           : "unavailable",
     },
-    // Managed transport exposes reasoning telemetry; the shipped package Usage shape does not.
     ...(options?.includeReasoningTokens !== false && reasoningTokens !== undefined
       ? { reasoningTokens }
       : {}),
@@ -366,8 +386,17 @@ export function parseOpenAICompletionsUsage(
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   };
   calculateCost(model, usage);
-  applyProviderReportedUsageCost(usage, rawUsage.cost);
+  applyProviderReportedUsageCost(usage, resolveBilledUsageCost(rawUsage));
   return usage;
+}
+
+function resolveBilledUsageCost(rawUsage: Parameters<typeof parseOpenAICompletionsUsage>[0]) {
+  if (rawUsage.is_byok !== true) {
+    return rawUsage.cost;
+  }
+  const fee = asFiniteNumber(rawUsage.cost);
+  const upstream = asFiniteNumber(rawUsage.cost_details?.upstream_inference_cost);
+  return fee !== undefined && upstream !== undefined && upstream >= 0 ? fee + upstream : undefined;
 }
 
 export function createOpenAIResponseHook(
@@ -396,7 +425,6 @@ export function withOpenAIErrorResponseHook(
 ): typeof globalThis.fetch {
   return async (input, init) => {
     const response = await fetch(input, init);
-    // The SDK consumes rejected bodies before exposing its response promise.
     if (!response.ok) {
       await notifyProviderHttpResponse({
         options: { onResponse },
@@ -409,7 +437,6 @@ export function withOpenAIErrorResponseHook(
   };
 }
 
-/** Measure one UTF-8 append without double-counting a surrogate pair split across chunks. */
 export function measureUtf8AppendBytes(bufferEndsWithHighSurrogate: boolean, chunk: string) {
   let bytes = Buffer.byteLength(chunk, "utf8");
   if (!chunk) {
@@ -417,7 +444,6 @@ export function measureUtf8AppendBytes(bufferEndsWithHighSurrogate: boolean, chu
   }
   const nextCodeUnit = chunk.charCodeAt(0);
   if (bufferEndsWithHighSurrogate && nextCodeUnit >= 0xdc00 && nextCodeUnit <= 0xdfff) {
-    // Each isolated surrogate counts as three UTF-8 bytes; the joined scalar is four.
     bytes -= 2;
   }
   const finalCodeUnit = chunk.charCodeAt(chunk.length - 1);
@@ -454,7 +480,6 @@ export function readOpenAICompletionsContentDeltas(
       .map((delta) => delta.text);
     const mirrorsCombinedThinking =
       structuredThinking.length > 1 && mirroredThinking.includes(structuredThinking.join(""));
-    // Suppress exact same-chunk mirrors, not independent structured thoughts.
     deltas = deltas.filter(
       (delta) =>
         delta.kind !== "thinking" ||
@@ -467,8 +492,6 @@ export function readOpenAICompletionsContentDeltas(
   const structuredRefusals = deltas
     .filter((delta) => delta.kind === "text" && delta.source === "refusal")
     .map((delta) => delta.text);
-  // Compatible providers may mirror one refusal as parts and a top-level field;
-  // suppress only that exact duplicate, never distinct text or later chunks.
   if (
     structuredRefusals.some((refusal) => refusal === topLevelRefusal) ||
     (structuredRefusals.length > 1 && structuredRefusals.join("") === topLevelRefusal)
@@ -490,8 +513,6 @@ function readOpenAICompletionsContentPartDeltas(content: unknown): OpenAIComplet
   }
   const record = content as Record<string, unknown>;
   const type = typeof record.type === "string" ? record.type.toLowerCase() : "";
-  // Compatible providers stream typed objects; direct coercion persists them
-  // as "[object Object]" instead of preserving visible text and reasoning.
   const extractText = (value: unknown): string => {
     if (typeof value === "string") {
       return value;
@@ -509,10 +530,7 @@ function readOpenAICompletionsContentPartDeltas(content: unknown): OpenAIComplet
   if (!text) {
     return [];
   }
-  // Thinking stays distinct so channel/UI policy controls its visibility.
   if (type.includes("thinking") || type.includes("reasoning")) {
-    // Content parts supply no replay-field signature. Inventing "content"
-    // overwrites the visible assistant answer on the next completion request.
     return [{ kind: "thinking", text }];
   }
   if (type === "refusal") {
