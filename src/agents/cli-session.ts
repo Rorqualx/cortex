@@ -300,3 +300,6 @@ export function resolveCliSessionReuse(params: {
   }
   return { mode: "reuse" as const, sessionId };
 }
+
+// --- re-export for merge-mangled import path (sandbox experiment) ---
+export { stripCliSessionDriftNote } from "./cli-session-drift.js";

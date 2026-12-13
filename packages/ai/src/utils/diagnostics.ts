@@ -18,3 +18,6 @@ export {
   formatModelTransportDebugBaseUrl,
   formatModelTransportDebugUrl,
 } from "../transports/model-transport-url.js";
+
+// --- LOCAL_SERVICE_ERROR_CODE ported from upstream (sandbox experiment) ---
+export const LOCAL_SERVICE_ERROR_CODE = "local_service_failed";

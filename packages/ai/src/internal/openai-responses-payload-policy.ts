@@ -1,3 +1,4 @@
+import { OPENAI_RESPONSES_APIS } from "../transports/openai-responses-contracts.js";
 export { supportsNativeOpenAIResponsesEndpoint } from "../transports/openai-responses-endpoint.js";
 export { OPENAI_RESPONSES_APIS } from "../transports/openai-responses-contracts.js";
 export {
@@ -11,3 +12,8 @@ export {
   resolveOpenAIResponsesRequestContextTokens,
   resolveOpenAIResponsesServerCompactionPlan,
 } from "../transports/openai-responses-payload-policy.js";
+
+// --- isOpenAIResponsesApi ported from upstream (sandbox experiment) ---
+export function isOpenAIResponsesApi(api: string | null | undefined): boolean {
+  return api != null && OPENAI_RESPONSES_APIS.has(api);
+}

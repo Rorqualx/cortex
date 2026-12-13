@@ -612,3 +612,90 @@ export function serializeConversationWithinBudget(
   }
   return { text: parts.join(ENTRY_SEPARATOR), omittedEntries, trimmedEntries };
 }
+
+// --- Upstream file-operations surface re-exported (sandbox experiment union) ---
+export {
+  collectFileOperationMessageFact,
+  extractFileOpsFromFacts,
+  extractFileOpsFromMessages,
+  type FileOperationMessageFact,
+} from "./file-operations.js";
+
+const CREDENTIAL_PATTERNS = [
+  /\b(?:sk|pk|rk|ghp|gho|ghu|ghs|github_pat|xox[abprs]|glpat|AKIA|AIza)[-A-Za-z0-9]{16,}/g,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g,
+  /\b(?:api[_-]?key|token|secret|password|passwd|authorization|bearer)\b\s*[:=]\s*["']?[^\s"']{8,}/gi,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+];
+// --- extractCompactionMessageText ported from upstream (sandbox experiment) ---
+export function extractCompactionMessageText(message: AgentMessage): string {
+  const content = Reflect.get(message, "content");
+  const text =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content
+            .flatMap((block) => {
+              const value =
+                block && typeof block === "object" ? Reflect.get(block, "text") : undefined;
+              return typeof value === "string" ? [value] : [];
+            })
+            .join("\n")
+        : "";
+  return CREDENTIAL_PATTERNS.reduce((value, pattern) => value.replace(pattern, "[redacted]"), text);
+}
+
+// --- findLatestCompactionUserMessage/formatCompactionUserLabel ported from upstream (sandbox experiment) ---
+export function findLatestCompactionUserMessage(
+  messages: readonly AgentMessage[],
+  getText: (message: Extract<AgentMessage, { role: "user" }>) => string,
+): Extract<AgentMessage, { role: "user" }> | undefined {
+  return messages.findLast(
+    (message): message is Extract<AgentMessage, { role: "user" }> =>
+      message.role === "user" &&
+      isCompactionUserRequest(message) &&
+      Boolean(getText(message).trim()),
+  );
+}
+
+export function formatCompactionUserLabel(message: PersistedSenderCarrier): string {
+  return `${compactionUserRole(message)}${formatPersistedSenderSuffix(message)}`;
+}
+
+// --- isCompactionUserRequest/compactionUserRole ported from upstream (sandbox experiment) ---
+export function compactionUserRole(message: PersistedSenderCarrier): string {
+  if (hasRuntimeContextMarker(message)) {
+    return "Runtime context";
+  }
+  if (Reflect.get(message, "synthetic") === true) {
+    return "Synthetic input";
+  }
+  if (Reflect.get(message, "operatorMessage") !== undefined) {
+    return "Operator input";
+  }
+  const metadata = asRecord(Reflect.get(message, "__openclaw"));
+  if (metadata?.beforeAgentRunBlocked !== undefined) {
+    return "Internal system input";
+  }
+  const rawProvenance = Reflect.get(message, "provenance");
+  if (rawProvenance === undefined) {
+    return "User";
+  }
+  const provenance = asRecord(rawProvenance);
+  switch (provenance?.kind) {
+    case "external_user":
+      return "User";
+    case "realtime_voice":
+      return provenance.sourceChannel === "talk" ? "User" : "Unknown-origin input";
+    case "inter_session":
+      return "Inter-session input";
+    case "internal_system":
+      return "Internal system input";
+    default:
+      return "Unknown-origin input";
+  }
+}
+
+function isCompactionUserRequest(message: PersistedSenderCarrier): boolean {
+  return message.role === "user" && compactionUserRole(message) === "User";
+}
