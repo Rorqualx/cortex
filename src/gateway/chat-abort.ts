@@ -63,6 +63,7 @@ import {
   stopSession,
 } from "../sessions/session-controller.stop.js";
 import { resolveChatAbortDiagnosticReason } from "./chat-abort-diagnostics.js";
+import type { ChatAbortControllerEntry } from "./chat-abort.types.js";
 import {
   markChatAbortTerminalOutcome,
   notifyChatAbortControllerRemoved,
@@ -712,4 +713,5 @@ export function isChatAbortControllerEntryAbortable(entry: ChatAbortControllerEn
   }
 }
 
+export type { ChatAbortControllerEntry } from "./chat-abort.types.js";
 export { removeChatAbortControllerEntry } from "./chat-abort-lifecycle-internal.js";

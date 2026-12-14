@@ -1,3 +1,4 @@
+import type { ChatAbortControllerEntry } from "../chat-abort.types.js";
 import type { GatewayClientCap } from "../../../packages/gateway-protocol/src/client-info.js";
 import type {
   SessionApprovalReplay,
@@ -319,6 +320,9 @@ type GatewayKernelContext = {
   ) => void;
   nodeRegistry: NodeRegistry;
   agentRunSeq: Map<string, number>;
+  chatAbortControllers: Map<string, ChatAbortControllerEntry>;
+  /** Cancel identities for turns waiting in the followup/collect queue. */
+  chatQueuedTurns: Map<string, import("../chat-queued-turns.js").QueuedChatTurnEntry>;
   chatRunState: ChatRunState;
   addChatRun: (sessionId: string, entry: ChatRunRegistration) => void;
   removeChatRun: (

@@ -2,6 +2,7 @@ import {
   getGatewayContextResolver,
   getPluginRuntimeGatewayRequestScope,
 } from "../plugins/runtime/gateway-request-scope.js";
+import type { ChatAbortControllerEntry } from "./chat-abort.types.js";
 import { SESSION_CONTROLLER_DRAIN_TIMEOUT_MS } from "../sessions/session-controller.lifecycle.js";
 import { trackSessionControllerSourceWork } from "../sessions/session-controller.mailbox.js";
 import {
