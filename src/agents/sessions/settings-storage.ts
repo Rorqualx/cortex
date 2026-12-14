@@ -1,5 +1,10 @@
-import { readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { replaceFileAtomicSync } from "@openclaw/fs-safe/atomic";
+import { acquireFileLockSyncWithRetry } from "../../infra/file-lock-sync.js";
+import { resolveJsonSaveTarget } from "../../infra/json-file.js";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
+import { CONFIG_DIR_NAME } from "../package-metadata.js";
 import type { ThinkingBudgets, Transport } from "../../llm/types.js";
 
 interface CompactionSettings {

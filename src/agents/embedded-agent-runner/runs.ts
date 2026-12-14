@@ -78,6 +78,35 @@ import {
 import { isEmbeddedRunHandleAbortable, isEmbeddedRunHandleInProgress } from "./runs.probes.js";
 import { normalizeSessionFileRegistryKey } from "./runs.session-index.js";
 import { createEmbeddedRunsTestApi } from "./runs.test-cleanup.js";
+import {
+  collectErrorGraphCandidates,
+  readErrorCauses,
+} from "@openclaw/normalization-core/error-coercion";
+import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
+import {
+  MessageInjectionAcceptedUnconfirmedError,
+  MessageInjectionAuthorityError,
+  MessageInjectionWithdrawnError,
+} from "../../auto-reply/reply/message-injection-authority.js";
+import { abortReplyRunBySessionId, expireStaleReplyRunBySessionId, forceClearReplyOperation, hasCommittedReplyOperationOutcome, hasReplyOperationExecutionStarted, isReplyRunEvidenceStaleBySessionId, isReplyRunAbortableForCompaction, listActiveReplyRunSessionIds, resolveActiveReplyRunSessionId, resolveReplyBackendQueueMessageMismatch, supersedeReplyRunByRunId } from "../../auto-reply/reply/reply-run-registry.js";
+import { isReplyOperationAbortable } from "../../auto-reply/reply/reply-run-registry.state.js";
+import { getDiagnosticSessionActivitySnapshot, resolveRunStaleThresholdMs } from "../../logging/diagnostic-run-activity.js";
+import { logMessageQueuedWithBacklogPolicy } from "../../logging/diagnostic-runtime.js";
+import { hasPromptImageInput } from "../../media/prompt-image-input.js";
+import { waitForCurrentEmbeddedAgentRunEnd } from "./active-run-projections.js";
+import {
+  persistForceClearedEmbeddedRunTerminalState,
+  tryLoadForceClearSessionSnapshot,
+} from "./force-clear-session-state.js";
+import {
+  createEmbeddedMessageInjectionQueue,
+  prepareEmbeddedInjectionAuthority,
+  resolveEmbeddedInjection,
+  type EmbeddedInjectionPreparation,
+} from "./message-injection-target.js";
+import { ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_FILE, ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY, ABANDONED_EMBEDDED_RUNS_BY_SESSION_ID, ABANDONED_EMBEDDED_RUN_SESSION_IDS_BY_FILE, ABANDONED_EMBEDDED_RUN_SESSION_IDS_BY_KEY, EMBEDDED_RUN_WAITERS, RETAINED_EMBEDDED_RUN_ABORTABILITY_RUN_IDS, resolveActiveEmbeddedRunRecoveryBlocker, EmbeddedRunWaiter, EmbeddedAgentQueueFailureReason, PreparedEmbeddedAgentQueueMessage } from "./run-state.js";
+import { canSteerEmbeddedRunDuringCompaction, isEmbeddedRunHandleSupersedable } from "./runs.probes.js";
+import { clearActiveRunSessionIndex } from "./runs.session-index.js";
 
 export type { EmbeddedAgentQueueHandle, EmbeddedAgentQueueMessageOptions } from "./run-state.js";
 export { claimPendingEmbeddedAgentQuestionAnswer } from "./runs.question-answer.js";
