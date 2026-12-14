@@ -6,7 +6,7 @@ import { tryReadJsonSync } from "@openclaw/fs-safe/json";
 import { hasNodeErrorCode } from "@openclaw/fs-safe/path";
 import { writeJsonSync } from "./json-files.js";
 
-function resolveJsonSaveTarget(pathname: string): string {
+export function resolveJsonSaveTarget(pathname: string): string {
   if (!fs.lstatSync(pathname, { throwIfNoEntry: false })?.isSymbolicLink()) {
     return pathname;
   }
