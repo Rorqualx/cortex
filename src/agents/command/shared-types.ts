@@ -1,3 +1,36 @@
+import type { FastMode } from "@openclaw/normalization-core/string-coerce";
+import type {
+  BlockReplyContext,
+  PartialReplyPayload,
+  SourceReplyDeliveryMode,
+  TaskSuggestionDeliveryMode,
+} from "../../auto-reply/get-reply-options.types.js";
+import type { ReplyOperation } from "../../auto-reply/reply/reply-run-registry.js";
+import type { ThinkLevel } from "../../auto-reply/thinking.js";
+import type { ChatType } from "../../channels/chat-type.js";
+import type { InboundEventKind } from "../../channels/inbound-event/kind.js";
+import type { PrepareAssistantTranscriptMessage } from "../../config/sessions/transcript-assistant-delivery.js";
+import type { SessionToolOverrides } from "../../config/sessions/types.js";
+import type { OpenClawConfig } from "../../config/types.openclaw.js";
+import type { ImageContent } from "../../plugin-sdk/llm.js";
+import type { MediaFact } from "../../media/media-facts.js";
+import type { PromptImageOrderEntry } from "../../media/prompt-image-order.js";
+import type { PluginHookChannelContext } from "../../plugins/hook-types.js";
+import type { CommandLaneConfiguration } from "../../process/lanes.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
+import type { UserTurnTranscriptRecorder } from "../../sessions/user-turn-transcript.types.js";
+import type { SkillSnapshot } from "../../skills/types.js";
+import type { AdmittedRunContext, PreparedAgentRunAdmission } from "../admitted-run-context.js";
+import type { BootstrapContextRunKind } from "../bootstrap-mode.js";
+import type { BlockReplyPayload } from "../embedded-agent-payloads.js";
+import type { FastModeAutoProgressState } from "../fast-mode.js";
+import type { ContextEngineLogicalTurnLease } from "../harness/context-engine-logical-turn.js";
+import type { ContextEngineTurnAttemptFacts } from "../harness/context-engine-turn-attempt.js";
+import type { ModelFallbackAttemptProvenance } from "../model-fallback.types.js";
+import type { AgentMessage } from "../runtime/index.js";
+import type { ScheduledToolPolicyContext } from "../scheduled-tool-policy.js";
+import type { SessionManager } from "../sessions/index.js";
+
 /** Best-effort provider stream parameter overrides for an agent command. */
 export type AgentStreamParams = {
   temperature?: number;
