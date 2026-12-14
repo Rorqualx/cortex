@@ -7,6 +7,23 @@ import { sliceUtf16Safe, truncateUtf16Safe } from "@openclaw/normalization-core/
 import { compressLogOutput } from "../compression/log-compressor.js";
 import type { CompressorOutput } from "../compression/types.js";
 import type { TerminationReason } from "../process/supervisor/types.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { isOneShotRunSessionKey } from "../sessions/session-key-utils.js";
+import type { ExecProcessFailureKind } from "./bash-tools.exec-runtime.js";
+import type { ExecTarget, ExecMode, ExecSecurity, ExecAsk } from "../infra/exec-approvals-core.js";
+import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
+import type { ExecReviewerConfig } from "./exec-auto-reviewer.js";
+import type { PreparedGitHubToolEnvironment } from "./github-tool-identity.types.js";
+import type { SecretStoreExecEnvironment } from "../secrets/store/secret-store.js";
+import type { ExecAutoReviewer, ExecAutoReviewTranscript } from "../infra/exec-auto-review.js";
+import type { ExecApprovalFollowupFactory, ExecElevatedDefaults } from "./bash-tools.exec-types.js";
+import type { BashSandboxConfig } from "./bash-tools.shared.js";
+import type { EventSessionRoutingPolicy } from "../infra/event-session-routing.js";
+import type { PluginHookChannelContext } from "../plugins/hook-channel-context.types.js";
+import { formatFullOutputFooter } from "./sessions/tools/tool-contracts.js";
+import type { PrivateTempFileStream } from "./sessions/tools/private-temp-file.js";
+import type { RunExit } from "../process/supervisor/types.js";
+import type { OperationalRunInstanceRef } from "./operational-run-instance.js";
 
 export const EXEC_NO_OUTPUT_PLACEHOLDER = "(no output)";
 // Keep launch and later process observations consistent without naming an aliased tool.
@@ -124,6 +141,26 @@ export function compactNotifyOutput(value: string, maxChars = DEFAULT_NOTIFY_SNI
 
 
 // --- upstream symbols restored into fork file (sandbox union) ---
+
+type ExitWakeFacts = {
+  notifyOnExit?: boolean;
+  notifyOnExitEmptySuccess?: boolean;
+  notifySessionTarget?: object;
+  sessionKey?: string;
+  exitWakeAfterYield?: true;
+  processActivity?: { deadlineAtMs?: number };
+};
+
+type ExecExitFailureKind = Exclude<ExecProcessFailureKind, "runtime-error">;
+
+export const EXEC_OUTPUT_FILE_MAX_BYTES = 64 * 1024 * 1024;
+
+export type ExecDroppedOutputFacts = {
+  totalOutputChars: number;
+  output: { length: number };
+  outputFile?: PrivateTempFileStream;
+  logPath?: string;
+};
 
 export function hasExitWake(session: ExitWakeFacts): boolean {
   return (
