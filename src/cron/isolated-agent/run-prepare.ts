@@ -45,6 +45,7 @@ import {
   loadCronExternalContentRuntime,
   loadSessionAccessorRuntime,
   retireRolledCronSessionMcpRuntime,
+  createCronSessionRowWriter,
   type RunCronAgentTurnParams,
   type WithRunSession,
 } from "./run-prepare-runtime.js";
@@ -53,13 +54,18 @@ import {
   beginCronSessionWorkAdmission,
   withCronSessionPreparation,
   createCronRunContinuationSession,
+  beginCronPreparationEffect,
   createPersistCronSessionEntry,
   setCronSessionRuntimeModel,
   setCronSessionAgentHarnessId,
   type CronSessionRowWriter,
+  type MutableCronSession,
 } from "./run-session-state.js";
+import { resolveCronRunSessionKeys } from "./session-key.js";
 import { resolveCronRunTimeoutOverrideMs } from "./run-timeout.js";
-import { prepareCronSessionWorkspace, type CronWorkspaceLease } from "./run-workspace.js";
+import { resolveSessionModelOverrideSource } from "../../config/sessions/model-override-provenance.js";
+import { prepareCronSessionWorkspace } from "./run-workspace.js";
+import type { CronWorkspaceLease } from "../run-workspace.js";
 import {
   isExternalHookSession,
   logWarn,

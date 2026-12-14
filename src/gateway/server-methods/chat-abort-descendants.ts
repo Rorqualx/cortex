@@ -1,5 +1,4 @@
 import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
-import type { abortControlledSubagents } from "../../agents/subagents/cancel-descendants.js";
 import { captureExecRequestCancellation } from "../../agents/bash-process-control.js";
 import { withAgentHarnessDescendantCancellation } from "../../agents/harness/descendant-cancellation.js";
 import type { AgentHarnessDescendantCancellationResult } from "../../agents/harness/types.js";
