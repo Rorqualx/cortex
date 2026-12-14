@@ -77,6 +77,17 @@ import {
 } from "./run.runtime.js";
 import { resolveCronAgentSessionKey } from "./session-key.js";
 import { prepareCronSession } from "./session.js";
+import type { AdmittedRunOperatorAuthority } from "../../agents/admitted-run-context.js";
+import { selectLiveRuntimeConfig } from "../../config/config.js";
+import { resolveCronCreatorActor } from "../creator-actor.js";
+import { cronExecutionActor } from "../human-owner.js";
+import { settleCurrentReadPreparations } from "../../shared/current-read-authority.js";
+import { resolveSessionStableReplyMode } from "../../auto-reply/reply/session-stable-reply-mode.js";
+import { prepareCronAutomationPrompt } from "./run-automation-context.js";
+import { resolveCronLegacyPinnedProfileId, isMissingCronPinnedProfile } from "../inference-binding.js";
+import { transferredCronAuthContext } from "../owner-transfer-account.js";
+import { refuseMissingCronPinnedAccount } from "../../gateway/operator-refusal.js";
+import { waitForAgentDatabaseWriteAdmission, waitForAgentInputAdmission } from "../../state/agent-database-preparation-context.js";
 
 export type PreparedCronRunContext = Extract<
   Awaited<ReturnType<typeof prepareCronRunContext>>,
@@ -698,6 +709,11 @@ export async function prepareCronRunContext(params: {
 }
 
 
+type CronRunPreparationParams = {
+  input: RunCronAgentTurnParams;
+  isFastTestEnv: boolean;
+  onLifecycleInterrupt: (reason?: unknown) => void;
+};
 // --- symbol restored (sandbox r184) ---
 export async function resolveCronRunPreparation(params: CronRunPreparationParams) {
   let { input } = params;
