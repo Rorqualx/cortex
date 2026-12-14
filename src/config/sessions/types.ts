@@ -1,3 +1,4 @@
+import type { QueuedOperatorRecoverySource } from "../../gateway/operator-run-recovery-source.codec.js";
 import crypto from "node:crypto";
 import type {
   AcpSessionRuntimeOptions,
