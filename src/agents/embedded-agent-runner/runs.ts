@@ -95,10 +95,6 @@ import { logMessageQueuedWithBacklogPolicy } from "../../logging/diagnostic-runt
 import { hasPromptImageInput } from "../../media/prompt-image-input.js";
 import { waitForCurrentEmbeddedAgentRunEnd } from "./active-run-projections.js";
 import {
-  persistForceClearedEmbeddedRunTerminalState,
-  tryLoadForceClearSessionSnapshot,
-} from "./force-clear-session-state.js";
-import {
   createEmbeddedMessageInjectionQueue,
   prepareEmbeddedInjectionAuthority,
   resolveEmbeddedInjection,
