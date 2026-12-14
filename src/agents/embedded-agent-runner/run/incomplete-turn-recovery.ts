@@ -391,6 +391,74 @@ export function resolveSettledToolBatchEvidence(
   };
 }
 
+
+/** Builds one fresh continuation after settled tools ended without a visible final answer. */
+export function resolveSettledToolTerminalContinuationInstruction(
+  params: IncompleteTurnRecoveryParams & {
+    allowEmptyStopContinuation?: boolean;
+    payloadCount: number;
+    hasTerminalToolPresentation?: boolean;
+  },
+): string | null {
+  const { attempt } = params;
+  const {
+    assistant: toolBatchAssistant,
+    allToolsProvenSettled,
+    parkedCodeModeRun,
+    failedToolNames,
+    hasUnsettledToolError,
+    intentionalTermination,
+  } = resolveSettledToolBatchEvidence(attempt);
+  const terminal = attempt.terminal;
+  const idlePromptTimeout =
+    terminal.kind === "timeout" &&
+    terminal.phase === "prompt" &&
+    terminal.source === "idle" &&
+    attempt.currentAttemptReplayMetadata?.hadPotentialSideEffects === true;
+  const assistantState = classifyAssistantTurn(params);
+  const emptyStopAfterSettledTools = Boolean(
+    params.allowEmptyStopContinuation &&
+    attempt.currentAttemptAssistant?.stopReason === "stop" &&
+    attempt.toolMetas.length > 0 &&
+    attempt.toolMetas.every((tool) => tool.isError !== true && tool.asyncStarted !== true) &&
+    attempt.itemLifecycle.startedCount > 0 &&
+    attempt.itemLifecycle.completedCount === attempt.itemLifecycle.startedCount &&
+    attempt.itemLifecycle.activeCount === 0 &&
+    !hasAcceptedSessionSpawn(attempt.acceptedSessionSpawns) &&
+    assistantState.emptyResponse,
+  );
+  if (
+    params.payloadCount !== 0 ||
+    // Optional authored silence skips generation without clearing tool failure evidence.
+    (!params.allowEmptyStopContinuation &&
+      assistantState.silent &&
+      assistantState.nonVisibleEligibleForSilentReply) ||
+    params.hasTerminalToolPresentation ||
+    params.aborted ||
+    ((params.timedOut || terminal.kind === "timeout") && !idlePromptTimeout) ||
+    (terminal.kind === "failed" && !attempt.settledTurnFinalizationContext) ||
+    (toolBatchAssistant?.stopReason === "toolUse"
+      ? !allToolsProvenSettled
+      : !emptyStopAfterSettledTools) ||
+    intentionalTermination ||
+    parkedCodeModeRun ||
+    hasUnsettledToolError ||
+    hasAsyncActivity(attempt.toolMetas) ||
+    hasAcceptedSessionSpawn(attempt.acceptedSessionSpawns) ||
+    attempt.clientToolCalls ||
+    attempt.yieldDetected ||
+    attempt.didSendDeterministicApprovalPrompt ||
+    attempt.hasToolMediaBlockReply ||
+    resolveSourceReplyDelivery(attempt) !== "missing" ||
+    !shouldApplyNonVisibleTurnRetryGuard(params)
+  ) {
+    return null;
+  }
+  return allToolsProvenSettled && failedToolNames.size > 0
+    ? `${SETTLED_TOOL_TERMINAL_CONTINUATION_INSTRUCTION} ${TOOL_FAILURE_INSTRUCTION}`
+    : SETTLED_TOOL_TERMINAL_CONTINUATION_INSTRUCTION;
+}
+
 /** A length stop does not distinguish a full context window from an output cap. */
 export function isSettledTurnCutOffByLengthLimit(
   attempt: Pick<
