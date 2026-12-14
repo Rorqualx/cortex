@@ -4,6 +4,7 @@
  * Agent UIs use this config to map tool names/actions to stable titles,
  * icons, and detail keys without embedding presentation data in tool handlers.
  */
+import { AUTOMATIONS_TOOL_NAME } from "./tools/automations-tool-name.js";
 import type { ToolDisplaySpec as ToolDisplaySpecBase } from "./tool-display-common.js";
 import { MESSAGE_TOOL_DISPLAY_SPEC } from "./tool-display-message-config.js";
 

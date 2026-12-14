@@ -21,6 +21,13 @@ function expectAccess(
   expect(isToolAllowedByPolicies(tool, policies), tool).toBe(allowed);
 }
 
+function requireCoreToolProfilePolicy(profile: Parameters<typeof resolveCoreToolProfilePolicy>[0]) {
+  const policy = resolveCoreToolProfilePolicy(profile);
+  if (!policy) {
+    throw new Error(`expected ${profile} tool profile policy`);
+  }
+  return policy;
+}
 function requirePolicyAllow(profile: Parameters<typeof resolveCoreToolProfilePolicy>[0]) {
   const allow = requireCoreToolProfilePolicy(profile).allow;
   if (!allow) {

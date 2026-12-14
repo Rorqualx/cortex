@@ -716,6 +716,8 @@ export function renderRateLimitResetCopy(params: RateLimitResetContext): string 
 }
 
 
+const RETRY_SIGN_IN_CHECK = "Wait a moment, then try again.";
+
 // --- symbol restored (sandbox auto-final2) ---
 export const TEMPORARY_AUTHORIZATION_COPY = {
   auth_unavailable: `OpenClaw couldn't check your sign-in. ${RETRY_SIGN_IN_CHECK}`,
