@@ -100,9 +100,8 @@ import {
   resolveEmbeddedInjection,
   type EmbeddedInjectionPreparation,
 } from "./message-injection-target.js";
-import { ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_FILE, ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY, ABANDONED_EMBEDDED_RUNS_BY_SESSION_ID, ABANDONED_EMBEDDED_RUN_SESSION_IDS_BY_FILE, ABANDONED_EMBEDDED_RUN_SESSION_IDS_BY_KEY, EMBEDDED_RUN_WAITERS, RETAINED_EMBEDDED_RUN_ABORTABILITY_RUN_IDS, resolveActiveEmbeddedRunRecoveryBlocker, EmbeddedRunWaiter, EmbeddedAgentQueueFailureReason, PreparedEmbeddedAgentQueueMessage } from "./run-state.js";
-import { canSteerEmbeddedRunDuringCompaction, isEmbeddedRunHandleSupersedable } from "./runs.probes.js";
-import { clearActiveRunSessionIndex } from "./runs.session-index.js";
+import { ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_FILE, ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY, EMBEDDED_RUN_WAITERS, resolveActiveEmbeddedRunRecoveryBlocker} from "./run-state.js";
+import { canSteerEmbeddedRunDuringCompaction} from "./runs.probes.js";
 
 export type { EmbeddedAgentQueueHandle, EmbeddedAgentQueueMessageOptions } from "./run-state.js";
 export { claimPendingEmbeddedAgentQuestionAnswer } from "./runs.question-answer.js";
