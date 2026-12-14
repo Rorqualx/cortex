@@ -3,12 +3,38 @@ import {
   errorShape,
   validateUpdateRunParams,
 } from "../../../packages/gateway-protocol/src/index.js";
+import type { PreparedCommandOwnerAuthority } from "../../auto-reply/command-auth.js";
+import { UpdatePreMutationError } from "../../cli/update-cli/shared.js";
+import { isRestartEnabled } from "../../config/commands.flags.js";
+import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { formatInstallOwnerMessage, readInstallOwner } from "../../infra/install-owner.js";
 import { resolveOcmUpdateManager } from "../../infra/ocm-update-client.js";
 import { resolveOpenClawPackageRoot } from "../../infra/openclaw-root.js";
 import { tryProcessCwd } from "../../infra/safe-cwd.js";
 import { normalizeUpdateChannel } from "../../infra/update-channels.js";
+import { currentUpdateCheckLifecycle } from "../../infra/update-check-lifecycle.js";
+import { createUpdateErrorFact } from "../../infra/update-failure-facts.js";
 import { inspectImmutableInstall } from "../../infra/update-immutable-install.js";
+import { resolveStartupInstallStatus } from "../../infra/update-install-status.js";
+import {
+  createUpdatePreflightFailure,
+  UPDATE_HANDOFF_BEFORE_TRANSFER_DETAIL,
+  type UPDATE_PREFLIGHT_DETAILS,
+} from "../../infra/update-preflight-details.js";
+import type { UpdateRequester } from "../../infra/update-requester-authority.js";
+import { summarizeUpdateStepFailure, type UpdateRunRecord } from "../../infra/update-run-record.js";
+import {
+  recordUpdateRunDiagnosticsAsync as recordUpdateRunDiagnostics,
+  recordUpdateRunPhaseAsync as recordUpdateRunPhase,
+  recordUpdateRunStepAsync as recordUpdateRunStep,
+  finishUpdateRunAsync as finishUpdateRun,
+} from "../../infra/update-run-write.async.js";
+import { resolveUpdateInstallSurface } from "../../infra/update-runner-install-surface.js";
+import type { UpdateInstallSurface, UpdateRunResult } from "../../infra/update-runner-types.js";
+import {
+  createSystemPackageOwnershipInspection,
+  SystemPackageOwnershipError,
+} from "../../infra/update-system-package-ownership.js";
 import { updateInstallationMismatch } from "../../update/installation-identity.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { readGatewayRequestMutationAuthority } from "./session-mutation-guards.js";
@@ -145,6 +171,51 @@ export function retainUpdateRequesterAuthority(
   };
 }
 
+
+type HandoffFailureKind = Extract<keyof typeof UPDATE_PREFLIGHT_DETAILS, `handoff-${string}`>;
+type HandoffFailureStage = "prepare" | "prepared" | "sentinel" | "transfer";
+
+function classifyHandoffFailure(
+  fact: ReturnType<typeof createUpdateErrorFact>,
+  stage: HandoffFailureStage,
+): HandoffFailureKind {
+  const detail = `${fact.code} ${fact.message ?? ""}`;
+  if (/\b(?:EACCES|EPERM|permission denied)\b/iu.test(detail)) {
+    return "handoff-permission-denied";
+  }
+  if (/\b(?:ETIMEDOUT|timed out|did not (?:respond|signal readiness))\b/iu.test(detail)) {
+    return "handoff-timeout";
+  }
+  if (
+    stage === "sentinel" ||
+    /\b(?:EPIPE|ENOSPC|EROFS|control input closed|invalid readiness response)\b/iu.test(detail)
+  ) {
+    return "handoff-payload-failed";
+  }
+  if (stage === "transfer") {
+    return "handoff-ownership-refused";
+  }
+  if (/\b(?:ENOENT|ENOEXEC|executable|entrypoint)\b/iu.test(detail)) {
+    return "handoff-runtime-unavailable";
+  }
+  if (/\b(?:spawn|EAGAIN|ENOMEM)\b/iu.test(detail)) {
+    return "handoff-helper-start-failed";
+  }
+  if (/\b(?:launchctl|systemctl|systemd-run|bootstrap)\b/iu.test(detail)) {
+    return "handoff-service-refused";
+  }
+  if (
+    /\b(?:lease|ownership|owner|authority|requester|aborted|process (?:start )?identity)\b/iu.test(
+      detail,
+    )
+  ) {
+    return "handoff-ownership-refused";
+  }
+  if (/\bexited before (?:responding|signaling readiness)\b/u.test(detail)) {
+    return "handoff-helper-exited";
+  }
+  return "handoff-preparation-failed";
+}
 
 // --- symbol restored (sandbox r134) ---
 export async function createUnexpectedUpdateFailureResult(
