@@ -229,6 +229,22 @@ export function createAnthropicCaller(config: AnthropicCallerConfig): LlmCaller 
   };
 }
 
+// PROMPT_VERSION = 22 — consolidation release (2026-12-15, QW-3+QW-5):
+// (1) RESTORES the ANCHOR rule (Schema-Mem verbatim temporal-anchor
+// requirement, d505c75d12e 2026-12-07) that a backlog-landing merge silently
+// dropped while keeping the v21 number for LOSS-TAXONOMY — two different
+// v21 lineages existed; this bump reconciles them into one honest version.
+// (2) ADOPTS the SOURCE_SPAN evidence rule from the unmerged 2026-12-05
+// lineage (origin/cron-archive/2026-12-05-0bd24431f9e) that the LAPSE eval
+// copies already carry — sourceSpan is the verbatim evidence record.
+// (3) ADDS the EMOTION rule (EMMA finding 6, QW-3): affect wording survives
+// extraction verbatim; emotionally significant facts set significant=true
+// (slower FSRS decay, scoring boost) so emotional flattening is addressable.
+// (4) ADDS CHUNK SUMMARY emission (MGTM finding 1, QW-5): the single
+// extraction call also emits a top-level "summary" — 1–2 sentences on what
+// the chunk was about — stored as the L2 chunk's summary header, making the
+// L2 chunk a true parent (summary + child facts) at flat write-token cost;
+// the substrate A-5 (summary-hit→child-facts fan-out) builds on.
 // PROMPT_VERSION = 21 — adds LOSS-TAXONOMY rule (Sleeping-Agent loss
 // taxonomy, arXiv:2608.11775): entity–attribute bindings, quantities/units,
 // and negations are the three detail classes most frequently lost under
@@ -292,10 +308,11 @@ Failure-pattern signals to watch for:
 - Incorrect assumptions that led to wasted work
 - Commands that failed and had to be rolled back
 
-Rules (PROMPT_VERSION=21):
+Rules (PROMPT_VERSION=22):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts — statements that remain true across future sessions (identity, preferences, decisions, infrastructure, verified knowledge). Do NOT persist transient/changing state ("currently", "right now", in-progress task status, session-scoped values) or ambiguous statements (unclear referent, hedged wording, unresolved questions) as confirmed facts: skip them entirely when they are pure session context, otherwise emit with certainty "tentative" AND importance ≤0.4 so the verification bar holds them until re-observed. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: preserve dates and times verbatim; do not abbreviate or drop temporal expressions (keep "2026-08-16", "9:00 AM MT", "every Tuesday", "last week" exactly as stated) — temporal anchors drive later retrieval.
+- ANCHOR: every fact that rests on a time, date, or period must carry its temporal anchor VERBATIM in the fact text — the exact date/period string as it appeared in the conversation ("2026-08-16", "9:00 AM MT", "every Tuesday", "since June", "late 2025"), never normalized, paraphrased, or dropped. A fact whose source contains no temporal expression is explicitly anchor-less: emit it without one and never invent, infer, or backfill a date. Under CONFLICT, each alternative keeps its own anchor verbatim — conflicting values with different periods stay time-stamped on both sides.
 - LOSS-TAXONOMY: preserve the three highest-loss detail classes verbatim — (1) entity–attribute BINDINGS: a value stays attached to the entity it was stated about ("Huey's disk is 4 TB", never "a disk is 4 TB" or "Huey's disk is large"); never reattach a value to a different subject; (2) QUANTITIES: numbers with units (counts, sizes, durations, versions, prices) stay exact — never round, drop the unit, or alter digits; (3) NEGATIONS: explicit "not/never/no longer/cannot" statements keep the negation in the fact text — dropping a negation inverts the meaning.
 - VALIDITY: preserve the time-bounded vs. standing distinction. Keep the temporal qualifier verbatim inside the fact text ("since 2026-06", "currently", "until March", "expires 2027-01") — never drop it or rewrite a bounded statement into an unqualified standing one. Typed facts whose value is explicitly time-bounded ("until ...", "through ...", "expires ...") must additionally emit "validity": { "kind": "time-bounded", "validThrough": "<end date as YYYY-MM-DD or YYYY-MM, or null when no explicit end date>" }; standing facts omit validity entirely.
 - APPLICABILITY: typed facts whose value only holds within a scope — a specific host, device, project, or environment — must emit "applicability": ["<scope>"] with 1-3 short scope tokens taken VERBATIM from the conversation (e.g. ["duckie"], ["work-laptop", "office"]). Facts that hold everywhere omit applicability entirely. Never invent scope tokens: each token must appear in the sourceSpan or the surrounding conversation.
@@ -307,9 +324,12 @@ Rules (PROMPT_VERSION=21):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- EMOTION: affective wording survives verbatim — emotional qualifiers and stance ("frustrated", "loved", "hated", "excited", "dreading", "proud of") stay in the fact text exactly as stated; never neutralize, soften, or paraphrase them away. A fact the user invested explicit emotional weight in (expressed feeling, attachment, or aversion) sets significant=true so it decays slower and ranks higher.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
+- SOURCE_SPAN: sourceSpan must quote the conversation's verbatim wording around the value — the exact source phrasing, dates, times, and hedged expressions included. The span is the evidence record of what was actually said; never paraphrase, normalize, or reformat inside it.
+- CHUNK SUMMARY: also emit a top-level "summary" string — one or two sentences capturing what this chunk was about: topic, outcome, and open threads if any. Dense and specific, not a restatement of the facts; it is the parent summary the chunk's facts hang under.
 - DECISIONS: emit when a clear decision, conclusion, or agreement was reached (including implicit ones like "let's go with X"). Each must have:
   - text: what was decided.
   - maker: "user", "agent", or "both".
@@ -328,6 +348,7 @@ Emit strict JSON only, with no surrounding prose.
 
 Schema:
 {
+  "summary": "1-2 sentences: what this chunk was about (topic, outcome, open threads)",
   "facts": [
     { "text": "string", "importance": 0.0..1.0, "dedupKey": "kebab:case", "reasoning": "optional string", "significant": false, "certainty": "tentative|confirmed|instructional", "semantic_entropy": 1.0 }
   ],
@@ -345,7 +366,7 @@ Schema:
   ]
 }
 
-If nothing to emit, output: { "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
+If nothing to emit, output: { "summary": "", "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
 
 const EXTRACT_SYSTEM_PROMPT_NATIVE = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information in a dense, model-native format optimized for token efficiency:
 
@@ -357,10 +378,11 @@ const EXTRACT_SYSTEM_PROMPT_NATIVE = `You are a memory extraction assistant. Rea
 
 Failure-pattern signals: repeated tool errors (doom loop), irrelevant search results followed by re-query (dead-end), approaches tried then abandoned, incorrect assumptions causing wasted work, commands that failed and were rolled back.
 
-Rules (PROMPT_VERSION=21-NATIVE):
+Rules (PROMPT_VERSION=22-NATIVE):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts (true across future sessions: identity, preferences, decisions, infrastructure, verified knowledge). Transient/changing state ("currently", in-progress status, session-scoped values) and ambiguous statements (unclear referent, hedged wording, unresolved questions) must NOT be persisted as confirmed — skip when pure session context, else certainty "tentative" + importance ≤0.4 for the verification bar. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: dates and times must stay verbatim even under compression — never abbreviate or drop temporal expressions ("2026-08-16", "9:00 AM MT", "every Tuesday", "last week"); temporal anchors drive later retrieval.
+- ANCHOR: temporal anchors stay VERBATIM in fact text — exact date/period strings as spoken ("2026-08-16", "every Tuesday", "since June"); never normalize, paraphrase, or drop them; anchor-less facts stay anchor-less (never invent or infer dates); under CONFLICT each side keeps its own anchor.
 - LOSS-TAXONOMY: bindings/quantities/negations survive verbatim — entity–attribute bindings stay attached to their subject (never reattach a value); numbers + units stay exact (no rounding, no unit drop, no digit drift); negations ("not", "never", "no longer") stay in the fact text — dropping one inverts the meaning.
 - VALIDITY: keep the time-bounded vs. standing distinction — temporal qualifiers ("since 2026-06", "currently", "until March") stay verbatim in fact text; typed facts with an explicit end emit "validity": { "kind": "time-bounded", "validThrough": "YYYY-MM-DD | YYYY-MM | null" }; standing facts omit validity.
 - APPLICABILITY: typed facts true only within a scope (host/device/project/environment) emit "applicability": ["<scope>"] — 1-3 short tokens VERBATIM from the sourceSpan or conversation (e.g. ["duckie"]); universal facts omit it; never invent scope tokens.
@@ -372,9 +394,12 @@ Rules (PROMPT_VERSION=21-NATIVE):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional compressed sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- EMOTION: affective wording ("frustrated", "loved", "hated", "excited", "dreading") stays verbatim in fact text — never neutralize or soften it; facts carrying explicit emotional weight set significant=true.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
+- SOURCE_SPAN: sourceSpan quotes the verbatim source wording around the value — dates/times/hedges exact. The span is the evidence record; never paraphrase or normalize inside it.
+- CHUNK SUMMARY: top-level "summary" = 1-2 dense sentences on what the chunk was about (topic/outcome/open threads) — the parent summary of the extracted facts, not a restatement.
 - DECISIONS: emit when a clear decision, conclusion, or agreement was reached. Each must have:
   - text: compressed description of what was decided.
   - maker: "user", "agent", or "both".
@@ -393,6 +418,7 @@ Emit strict JSON only, with no surrounding prose.
 
 Schema:
 {
+  "summary": "1-2 sentences: what this chunk was about (topic, outcome, open threads)",
   "facts": [
     { "text": "string", "importance": 0.0..1.0, "dedupKey": "kebab:case", "reasoning": "optional string", "significant": false, "certainty": "tentative|confirmed|instructional", "semantic_entropy": 1.0 }
   ],
@@ -410,7 +436,7 @@ Schema:
   ]
 }
 
-If nothing to emit, output: { "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
+If nothing to emit, output: { "summary": "", "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
 
 export type ExtractedFact = {
   text: string;
@@ -453,6 +479,12 @@ export type ExtractResult = {
   actions: ExtractedActionItem[];
   /** AREX-style constraint preservation (PROMPT_VERSION=11). */
   activeConstraints?: ExtractedActiveConstraint[];
+  /** Parent chunk summary (CHUNK SUMMARY rule, PROMPT_VERSION=22 / QW-5,
+   * MGTM): 1–2 sentences on what the chunk was about, emitted by the same
+   * extraction call as the facts. Stored as the L2 chunk's summary header.
+   * Absent when the model omits it or extraction failed — readers must
+   * treat absent chunks as summary-less (facts-only). */
+  summary?: string;
 };
 
 export type ExtractedActiveConstraint = {
@@ -590,13 +622,22 @@ export function parseExtractResponse(raw: string): ExtractResult {
     decisions?: unknown;
     actions?: unknown;
     activeConstraints?: unknown;
+    summary?: unknown;
   };
+  // CHUNK SUMMARY (PROMPT_VERSION=22 / QW-5): a summary-only response (no
+  // arrays) is a valid extraction — the chunk had a topic but no durable
+  // facts. Whitespace-only summaries are treated as absent.
+  const summary =
+    typeof obj.summary === "string" && obj.summary.trim().length > 0
+      ? obj.summary.trim()
+      : undefined;
   if (
     !Array.isArray(obj.facts) &&
     !Array.isArray(obj.typedFacts) &&
     !Array.isArray(obj.decisions) &&
     !Array.isArray(obj.actions) &&
-    !Array.isArray(obj.activeConstraints)
+    !Array.isArray(obj.activeConstraints) &&
+    summary === undefined
   ) {
     debugLog(`extract: response missing all arrays; raw=${summarizeRaw(raw)}`);
     return { facts: [], typedFacts: [], decisions: [], actions: [] };
@@ -609,6 +650,7 @@ export function parseExtractResponse(raw: string): ExtractResult {
     activeConstraints: Array.isArray(obj.activeConstraints)
       ? normalizeActiveConstraints(obj.activeConstraints)
       : undefined,
+    summary,
   };
 }
 

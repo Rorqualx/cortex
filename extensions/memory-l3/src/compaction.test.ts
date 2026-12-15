@@ -48,6 +48,50 @@ describe("compactSession", () => {
     expect(caller).not.toHaveBeenCalled();
   });
 
+  it("persists the parent chunk summary as a frontmatter field and body header (PROMPT_VERSION=22 / QW-5, MGTM)", async () => {
+    await storage.ensureLayout();
+    buffer.push("s1", userMsg("We planned the greenhouse ventilation retrofit."));
+    const caller: LlmCaller = vi.fn(async () =>
+      JSON.stringify({
+        summary: "Planned the greenhouse ventilation retrofit; airflow math pending.",
+        facts: [
+          {
+            text: "greenhouse ventilation retrofit planned",
+            importance: 0.7,
+            dedupKey: "gh:vent",
+          },
+        ],
+      }),
+    );
+    const result = await compactSession({ sessionId: "s1", buffer, storage, caller, state });
+    const doc = await storage.readL2Chunk(result.chunkId!, Date.now());
+    expect(doc?.frontmatter.summary).toBe(
+      "Planned the greenhouse ventilation retrofit; airflow math pending.",
+    );
+    // The summary is the chunk body's FIRST section — summary + child facts,
+    // the MGTM parent shape.
+    expect(doc?.body.startsWith("## Summary\nPlanned the greenhouse ventilation retrofit")).toBe(
+      true,
+    );
+    expect(doc!.body.indexOf("## Summary")).toBeLessThan(doc!.body.indexOf("## Facts"));
+    expect(doc?.body).toContain("## Conversation");
+  });
+
+  it("omits the Summary section when the extractor returns no summary (pre-v22 chunk shape)", async () => {
+    await storage.ensureLayout();
+    buffer.push("s1", userMsg("Just a fact."));
+    const caller: LlmCaller = vi.fn(async () =>
+      JSON.stringify({
+        facts: [{ text: "a fact", importance: 0.7, dedupKey: "a:fact" }],
+      }),
+    );
+    const result = await compactSession({ sessionId: "s1", buffer, storage, caller, state });
+    const doc = await storage.readL2Chunk(result.chunkId!, Date.now());
+    expect(doc?.frontmatter.summary).toBeUndefined();
+    expect(doc?.body.startsWith("## Facts")).toBe(true);
+    expect(doc?.body).not.toContain("## Summary");
+  });
+
   it("segments extraction at topic boundaries when segmented compaction is enabled", async () => {
     await storage.ensureLayout();
     // 20 messages = two 10-message windows; orthogonal window embeddings
@@ -445,7 +489,10 @@ describe("compactSession", () => {
     });
     expect(caller).toHaveBeenCalledTimes(1);
     const systemPrompt = (caller as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.systemPrompt;
-    expect(systemPrompt).toContain("PROMPT_VERSION=20-NATIVE");
+    // v22 (2026-12-15): the native prompt carries the consolidated rule set
+    // (ANCHOR restored + SOURCE_SPAN + EMOTION + CHUNK SUMMARY) — assertion
+    // was stale at v20-NATIVE through the v21 version-squatting mess.
+    expect(systemPrompt).toContain("PROMPT_VERSION=22-NATIVE");
     // QW1 (2026-08-16): native dense extraction must preserve temporal expressions.
     expect(systemPrompt).toContain("TEMPORAL");
     // QW-4 (2026-10-10): Gated Memory applicability scope conditions.

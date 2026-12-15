@@ -1,9 +1,11 @@
 /**
  * Write-time temporal-anchor verifier (QW-2, 2026-12-09, DoubtMem-derived).
  *
- * The ANCHOR extraction rule (PROMPT_VERSION=21) requires every fact resting
+ * The ANCHOR extraction rule requires every fact resting
  * on a time/date/period to carry its temporal anchor VERBATIM — never
- * invented, normalized, or backfilled. This module is the deterministic
+ * invented, normalized, or backfilled. (Authored as PROMPT_VERSION=21 in
+ * d505c75d12e, merge-lost from the prompts, restored at PROMPT_VERSION=22
+ * on 2026-12-15.) This module is the deterministic
  * complement: at promotion, anchors cited in a candidate fact's text must
  * substring-match its source material (the emitting L2 chunk bodies and,
  * when available, the L1 archive replays of those chunks — the exact
