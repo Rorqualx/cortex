@@ -73,6 +73,18 @@ export const OPENCLAW_PROVIDER_INDEX = {
             // ids now silently serve the snapshot DeepSeek-V4.1-Flash-1017 at
             // Flash pricing. Discovery stamps alias→snapshot upgrade links so
             // doctor --fix can distinguish future silent re-points.
+            // 2026-12-15: verified on api-docs.deepseek.com that `deepseek-flash`
+            // now serves the snapshot DeepSeek-V4.1-Flash-1214 — the second
+            // silent re-point of this alias (announcement: "comprehensive
+            // enhancement of agent capabilities, focusing on long-horizon
+            // complex tasks"). Legacy ids still accepted and served by 1214 at
+            // Flash pricing; Flash peak pricing unchanged ($0.3/$1.2 per 1M
+            // in/out, $0.006 cache-hit). Docs direct callers to keep using
+            // `deepseek-flash` as the model name — the snapshot id is a version
+            // label, not a servable alias, so no explicit 1214 variant entry is
+            // added (MiniMax-M4-style entries only fit servable ids). The
+            // discovery watchlist entry was refreshed to probe the 1214 id
+            // directly (LANDSCAPE_PROBE_WATCHLIST, discovery-orchestrator.ts).
             id: "deepseek-flash",
             name: "DeepSeek V4.1 Flash",
             input: ["text", "image"],
