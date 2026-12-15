@@ -67,6 +67,22 @@ const ASSEMBLE_TOP_K_MIN = 3;
 const AFTER_TURN_COMPACTION_THRESHOLD_TOKENS = 4000;
 
 /**
+ * Transient upstream failures (rate limits, quota exhaustion, timeouts)
+ * describe the current request, not engine instability. A soft failure keeps
+ * the context-engine registry from quarantining this engine for the rest of
+ * the process lifetime.
+ */
+export function isTransientCompactionFailure(message: string): boolean {
+  return (
+    /\b(?:408|429|502|503|504)\b/.test(message) ||
+    /rate[\s_-]?limit|usage limit|quota|weekly\/monthly limit/i.test(message) ||
+    /ETIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|EAI_AGAIN|ENOTFOUND|socket hang up|timed? ?out/i.test(
+      message,
+    )
+  );
+}
+
+/**
  * Pressure-adaptive recall volume (F9, PACE-style budgeting): scale the number
  * of injected L3 facts with current context-token pressure. At zero pressure
  * (roomy context) keep the full baseline topK; as the window fills, trim
@@ -786,6 +802,17 @@ export class HierarchicalL3Engine implements ContextEngine {
     force?: boolean;
     currentTokenCount?: number;
   }): Promise<CompactResult> {
+    // Lazy bootstrap: on-demand/queued compaction resolves a fresh engine
+    // instance that has not been through the turn lifecycle bootstrap. Without
+    // this, an explicit Compact click reports "engine not bootstrapped" even
+    // though afterTurn on another instance works.
+    if (!this.state) {
+      try {
+        await this.bootstrap();
+      } catch (err) {
+        console.error(`[memory-l3] compact lazy bootstrap failed: ${(err as Error).message}`);
+      }
+    }
     if (!this.state) {
       return { ok: false, compacted: false, reason: "engine not bootstrapped" };
     }
@@ -797,14 +824,25 @@ export class HierarchicalL3Engine implements ContextEngine {
         reason: "no LlmCaller available (no zai key in env or auth-profiles.json)",
       };
     }
-    const { chunkId, factsAdded, tokensBefore, messagesIngested } = await compactSession({
-      sessionId: params.sessionId,
-      buffer: this.buffer,
-      storage: this.storage,
-      caller,
-      state: this.state,
-      embeddingProvider: await this.resolveEmbeddingProvider(),
-    });
+    let outcome: Awaited<ReturnType<typeof compactSession>>;
+    try {
+      outcome = await compactSession({
+        sessionId: params.sessionId,
+        buffer: this.buffer,
+        storage: this.storage,
+        caller,
+        state: this.state,
+        embeddingProvider: await this.resolveEmbeddingProvider(),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (isTransientCompactionFailure(message)) {
+        console.error(`[memory-l3] compact failed transiently: ${message}`);
+        return { ok: false, compacted: false, reason: message };
+      }
+      throw err;
+    }
+    const { chunkId, factsAdded, tokensBefore, messagesIngested } = outcome;
     if (chunkId === null) {
       return {
         ok: true,
