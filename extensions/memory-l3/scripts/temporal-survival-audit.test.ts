@@ -5,6 +5,7 @@ import {
   extractAnchors,
   extractAspectForms,
   extractLossForms,
+  filterArchiveFilesBySince,
   messageText,
   partitionFactsByOperatorOutput,
   postHaystack,
@@ -111,6 +112,35 @@ describe("extractAspectForms", () => {
     const forms = extractAspectForms("Joe is migrating the DB and Used To run cron at 06:00");
     expect(forms.get("progressive")).toEqual(new Set(["migrating"]));
     expect(forms.get("expired")).toEqual(new Set(["used to"]));
+  });
+});
+
+// QW-2 (2026-12-15): --since population filter — the pure selection helper
+// that isolates a prompt-version population by L2 row creation time (chunk
+// frontmatter carries no extraction PROMPT_VERSION).
+describe("filterArchiveFilesBySince (QW-2: --since population filter)", () => {
+  it("keeps only chunks created on/after sinceMs", () => {
+    const files = ["chunk-a.jsonl", "chunk-b.jsonl", "chunk-c.jsonl", "chunk-d.jsonl"];
+    const createdAtById = new Map([
+      ["chunk-a", 100],
+      ["chunk-b", 200],
+      ["chunk-c", 300],
+    ]);
+    expect(filterArchiveFilesBySince(files, createdAtById, 200)).toEqual([
+      "chunk-b.jsonl",
+      "chunk-c.jsonl",
+    ]);
+  });
+
+  it("is a no-op when sinceMs is not positive", () => {
+    const files = ["chunk-a.jsonl", "chunk-b.jsonl"];
+    expect(filterArchiveFilesBySince(files, new Map(), 0)).toEqual(files);
+  });
+
+  it("drops archive files without a chunk row (unpaired counter never sees them)", () => {
+    const files = ["chunk-a.jsonl", "chunk-d.jsonl"];
+    const createdAtById = new Map([["chunk-a", 100]]);
+    expect(filterArchiveFilesBySince(files, createdAtById, 50)).toEqual(["chunk-a.jsonl"]);
   });
 });
 
