@@ -14,7 +14,7 @@
 // Matched-pair regex logic is mirrored from temporal-survival-audit.mjs
 // (which mirrors src/compression/temporal.ts — keep in sync; all patterns
 // run in linear time). The extraction prompts below are verbatim copies of
-// EXTRACT_SYSTEM_PROMPT / EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=21)
+// EXTRACT_SYSTEM_PROMPT / EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=22)
 // from src/llm.ts — keep in sync on every bump; the unit test enforces the
 // version match, re-sync the copy when it fires.
 //
@@ -292,11 +292,11 @@ export function parseWriterJson(raw) {
 
 // ---------------------------------------------------------------------------
 // Extraction writer prompts — VERBATIM COPIES of EXTRACT_SYSTEM_PROMPT /
-// EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=21) from src/llm.ts.
+// EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=22) from src/llm.ts.
 // Keep in sync on every llm.ts prompt bump; lapse-flattening-eval.test.ts
 // asserts the version number matches the live llm.ts.
 
-const EXTRACT_SYSTEM_PROMPT_V21 = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information:
+const EXTRACT_SYSTEM_PROMPT_V22 = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information:
 
 1. PROSE FACTS — durable LLM-distilled units of information for future recall.
 2. TYPED FACTS — verbatim precise values that must be remembered EXACTLY.
@@ -314,10 +314,12 @@ Failure-pattern signals to watch for:
 - Incorrect assumptions that led to wasted work
 - Commands that failed and had to be rolled back
 
-Rules (PROMPT_VERSION=21):
+Rules (PROMPT_VERSION=22):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts — statements that remain true across future sessions (identity, preferences, decisions, infrastructure, verified knowledge). Do NOT persist transient/changing state ("currently", "right now", in-progress task status, session-scoped values) or ambiguous statements (unclear referent, hedged wording, unresolved questions) as confirmed facts: skip them entirely when they are pure session context, otherwise emit with certainty "tentative" AND importance ≤0.4 so the verification bar holds them until re-observed. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: preserve dates and times verbatim; do not abbreviate or drop temporal expressions (keep "2026-08-16", "9:00 AM MT", "every Tuesday", "last week" exactly as stated) — temporal anchors drive later retrieval.
+- ANCHOR: every fact that rests on a time, date, or period must carry its temporal anchor VERBATIM in the fact text — the exact date/period string as it appeared in the conversation ("2026-08-16", "9:00 AM MT", "every Tuesday", "since June", "late 2025"), never normalized, paraphrased, or dropped. A fact whose source contains no temporal expression is explicitly anchor-less: emit it without one and never invent, infer, or backfill a date. Under CONFLICT, each alternative keeps its own anchor verbatim — conflicting values with different periods stay time-stamped on both sides.
+- LOSS-TAXONOMY: preserve the three highest-loss detail classes verbatim — (1) entity–attribute BINDINGS: a value stays attached to the entity it was stated about ("Huey's disk is 4 TB", never "a disk is 4 TB" or "Huey's disk is large"); never reattach a value to a different subject; (2) QUANTITIES: numbers with units (counts, sizes, durations, versions, prices) stay exact — never round, drop the unit, or alter digits; (3) NEGATIONS: explicit "not/never/no longer/cannot" statements keep the negation in the fact text — dropping a negation inverts the meaning.
 - VALIDITY: preserve the time-bounded vs. standing distinction. Keep the temporal qualifier verbatim inside the fact text ("since 2026-06", "currently", "until March", "expires 2027-01") — never drop it or rewrite a bounded statement into an unqualified standing one. Typed facts whose value is explicitly time-bounded ("until ...", "through ...", "expires ...") must additionally emit "validity": { "kind": "time-bounded", "validThrough": "<end date as YYYY-MM-DD or YYYY-MM, or null when no explicit end date>" }; standing facts omit validity entirely.
 - APPLICABILITY: typed facts whose value only holds within a scope — a specific host, device, project, or environment — must emit "applicability": ["<scope>"] with 1-3 short scope tokens taken VERBATIM from the conversation (e.g. ["duckie"], ["work-laptop", "office"]). Facts that hold everywhere omit applicability entirely. Never invent scope tokens: each token must appear in the sourceSpan or the surrounding conversation.
 - ASPECT: preserve verb aspect exactly as stated — keep the distinction between ongoing ("is migrating"), habitual ("runs every Tuesday"), and completed ("migrated") actions; never flatten ongoing/habitual forms into completed ones.
@@ -328,10 +330,12 @@ Rules (PROMPT_VERSION=21):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- EMOTION: affective wording survives verbatim — emotional qualifiers and stance ("frustrated", "loved", "hated", "excited", "dreading", "proud of") stay in the fact text exactly as stated; never neutralize, soften, or paraphrase them away. A fact the user invested explicit emotional weight in (expressed feeling, attachment, or aversion) sets significant=true so it decays slower and ranks higher.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
 - SOURCE_SPAN: sourceSpan must quote the conversation's verbatim wording around the value — the exact source phrasing, dates, times, and hedged expressions included. The span is the evidence record of what was actually said; never paraphrase, normalize, or reformat inside it.
+- CHUNK SUMMARY: also emit a top-level "summary" string — one or two sentences capturing what this chunk was about: topic, outcome, and open threads if any. Dense and specific, not a restatement of the facts; it is the parent summary the chunk's facts hang under.
 - DECISIONS: emit when a clear decision, conclusion, or agreement was reached (including implicit ones like "let's go with X"). Each must have:
   - text: what was decided.
   - maker: "user", "agent", or "both".
@@ -350,6 +354,7 @@ Emit strict JSON only, with no surrounding prose.
 
 Schema:
 {
+  "summary": "1-2 sentences: what this chunk was about (topic, outcome, open threads)",
   "facts": [
     { "text": "string", "importance": 0.0..1.0, "dedupKey": "kebab:case", "reasoning": "optional string", "significant": false, "certainty": "tentative|confirmed|instructional", "semantic_entropy": 1.0 }
   ],
@@ -367,9 +372,9 @@ Schema:
   ]
 }
 
-If nothing to emit, output: { "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
+If nothing to emit, output: { "summary": "", "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
 
-const EXTRACT_SYSTEM_PROMPT_V21_NATIVE = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information in a dense, model-native format optimized for token efficiency:
+const EXTRACT_SYSTEM_PROMPT_V22_NATIVE = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information in a dense, model-native format optimized for token efficiency:
 
 1. PROSE FACTS — compressed, token-efficient units. Drop articles, filler words, and redundant connectors. Abbreviate common words where meaning is preserved. Preserve exact entities (names, numbers, dates, IDs, paths, versions, URLs) verbatim. Use compact notation: e.g., "usr:morning_standups=9AM" instead of full sentences.
 2. TYPED FACTS — verbatim precise values that must be remembered EXACTLY.
@@ -377,12 +382,14 @@ const EXTRACT_SYSTEM_PROMPT_V21_NATIVE = `You are a memory extraction assistant.
 4. FAILURE FACTS — lessons from dead-ends, doom-loops, mistakes. Emit typed facts with slot prefix 'failure:' (e.g. 'failure:doom_loop_pattern'). Value = concise description of what went wrong + what to do instead. Also emit a prose fact with dedupKey prefix 'failure:' and SIGNIFICANT=true so the mistake persists.
 5. ACTIVE CONSTRAINTS — any unresolved problem constraints, open questions, or verified evidence that must persist across compaction boundaries for the current task to succeed. Each must have text, status, and sourceSpan.
 
-Failure-pattern signals: repeated tool errors (doom loop), irrelevant search results followed by re-query (dead-end), approaches tried then abandoned, incorrect assumptions causing wasted work, commands that failed and had to be rolled back.
+Failure-pattern signals: repeated tool errors (doom loop), irrelevant search results followed by re-query (dead-end), approaches tried then abandoned, incorrect assumptions causing wasted work, commands that failed and were rolled back.
 
-Rules (PROMPT_VERSION=21-NATIVE):
+Rules (PROMPT_VERSION=22-NATIVE):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts (true across future sessions: identity, preferences, decisions, infrastructure, verified knowledge). Transient/changing state ("currently", in-progress status, session-scoped values) and ambiguous statements (unclear referent, hedged wording, unresolved questions) must NOT be persisted as confirmed — skip when pure session context, else certainty "tentative" + importance ≤0.4 for the verification bar. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: dates and times must stay verbatim even under compression — never abbreviate or drop temporal expressions ("2026-08-16", "9:00 AM MT", "every Tuesday", "last week"); temporal anchors drive later retrieval.
+- ANCHOR: temporal anchors stay VERBATIM in fact text — exact date/period strings as spoken ("2026-08-16", "every Tuesday", "since June"); never normalize, paraphrase, or drop them; anchor-less facts stay anchor-less (never invent or infer dates); under CONFLICT each side keeps its own anchor.
+- LOSS-TAXONOMY: bindings/quantities/negations survive verbatim — entity–attribute bindings stay attached to their subject (never reattach a value); numbers + units stay exact (no rounding, no unit drop, no digit drift); negations ("not", "never", "no longer") stay in the fact text — dropping one inverts the meaning.
 - VALIDITY: keep the time-bounded vs. standing distinction — temporal qualifiers ("since 2026-06", "currently", "until March") stay verbatim in fact text; typed facts with an explicit end emit "validity": { "kind": "time-bounded", "validThrough": "YYYY-MM-DD | YYYY-MM | null" }; standing facts omit validity.
 - APPLICABILITY: typed facts true only within a scope (host/device/project/environment) emit "applicability": ["<scope>"] — 1-3 short tokens VERBATIM from the sourceSpan or conversation (e.g. ["duckie"]); universal facts omit it; never invent scope tokens.
 - ASPECT: verb aspect survives compression — ongoing ("is migrating"), habitual ("runs every Tuesday"), completed ("migrated") stay distinct; never flatten progressive/habitual into completed.
@@ -393,10 +400,12 @@ Rules (PROMPT_VERSION=21-NATIVE):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional compressed sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- EMOTION: affective wording ("frustrated", "loved", "hated", "excited", "dreading") stays verbatim in fact text — never neutralize or soften it; facts carrying explicit emotional weight set significant=true.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
 - SOURCE_SPAN: sourceSpan quotes the verbatim source wording around the value — dates/times/hedges exact. The span is the evidence record; never paraphrase or normalize inside it.
+- CHUNK SUMMARY: top-level "summary" = 1-2 dense sentences on what the chunk was about (topic/outcome/open threads) — the parent summary of the extracted facts, not a restatement.
 - DECISIONS: emit when a clear decision, conclusion, or agreement was reached. Each must have:
   - text: compressed description of what was decided.
   - maker: "user", "agent", or "both".
@@ -415,6 +424,7 @@ Emit strict JSON only, with no surrounding prose.
 
 Schema:
 {
+  "summary": "1-2 sentences: what this chunk was about (topic, outcome, open threads)",
   "facts": [
     { "text": "string", "importance": 0.0..1.0, "dedupKey": "kebab:case", "reasoning": "optional string", "significant": false, "certainty": "tentative|confirmed|instructional", "semantic_entropy": 1.0 }
   ],
@@ -432,7 +442,7 @@ Schema:
   ]
 }
 
-If nothing to emit, output: { "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
+If nothing to emit, output: { "summary": "", "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
 
 // ---------------------------------------------------------------------------
 // Main.
@@ -547,7 +557,7 @@ async function main() {
     `pairs parsed: ${pairs.length} (rows: ${allRows.length}); evaluating ${selected.length} (limit raw=${LIMIT_RAW})`,
   );
 
-  const systemPrompt = NATIVE ? EXTRACT_SYSTEM_PROMPT_V21_NATIVE : EXTRACT_SYSTEM_PROMPT_V21;
+  const systemPrompt = NATIVE ? EXTRACT_SYSTEM_PROMPT_V22_NATIVE : EXTRACT_SYSTEM_PROMPT_V22;
   const promptVersion = NATIVE ? "21-NATIVE" : "21";
   let errors = 0;
   let unparseable = 0;

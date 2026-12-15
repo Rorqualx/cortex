@@ -322,6 +322,16 @@ export type L2ChunkFrontmatter = {
    * time span). Added in PROMPT_VERSION=12; absent on older chunks.
    */
   deterministic?: L2DeterministicExtraction;
+  /**
+   * Parent chunk summary (CHUNK SUMMARY rule, PROMPT_VERSION=22 / QW-5,
+   * MGTM): 1–2 sentences on what the chunk was about, emitted by the same
+   * extraction call that produced the facts — the L2 chunk is a
+   * summary+child-facts parent unit at flat write-token cost. Rendered as
+   * the chunk body's `## Summary` header and consumed by the planned A-5
+   * summary-hit→child-facts fan-out. Absent on chunks written before v22;
+   * readers treat absent chunks as summary-less (facts-only).
+   */
+  summary?: string;
 };
 
 /**

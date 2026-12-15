@@ -1000,6 +1000,9 @@ export async function compactSession(params: {
     contextWindow: messages.length,
     topicSegments,
     deterministic,
+    // QW-5 (2026-12-15, MGTM): parent summary from the same extraction call —
+    // undefined on raw-archival chunks (model-free path) and pre-v22 chunks.
+    summary: extracted.summary && extracted.summary.length > 0 ? extracted.summary : undefined,
     raw: rawArchival || undefined,
   };
 
@@ -1012,6 +1015,7 @@ export async function compactSession(params: {
       extracted.decisions,
       extracted.actions,
       extracted.activeConstraints,
+      extracted.summary,
     ),
   );
 
@@ -1182,7 +1186,13 @@ function formatChunkBody(
   decisions?: ReadonlyArray<ExtractedDecision>,
   actions?: ReadonlyArray<ExtractedActionItem>,
   constraints?: ReadonlyArray<ExtractedActiveConstraint>,
+  summary?: string,
 ): string {
+  // QW-5 (2026-12-15, MGTM): the parent-summary header emitted by the same
+  // extraction call as the facts — makes the L2 chunk a true parent (summary
+  // + child facts) instead of a facts-only body. First section so readers
+  // and retrieval see it before the facts.
+  const summaryHeader = summary ? `## Summary\n${summary}` : "";
   const factSection =
     facts.length > 0
       ? `## Facts\n${facts.map((f) => `- [${f.importance.toFixed(2)}] ${f.text}`).join("\n")}`
@@ -1208,14 +1218,15 @@ function formatChunkBody(
     constraints && constraints.length > 0
       ? `## Active Constraints\n${constraints.map((c) => `- [${c.status}] ${c.text}`).join("\n")}`
       : "";
-  const summarySection = `## Conversation\n${messages.length} message(s) compacted.`;
+  const conversationSection = `## Conversation\n${messages.length} message(s) compacted.`;
   return [
+    summaryHeader,
     factSection,
     typedSection,
     decisionsSection,
     actionsSection,
     constraintsSection,
-    summarySection,
+    conversationSection,
   ]
     .filter((s) => s.length > 0)
     .join("\n\n");
@@ -1279,6 +1290,10 @@ async function extractWithOptionalSegmentation(params: {
       );
       if (ranges.length > 1) {
         const merged: ExtractResult = { facts: [], typedFacts: [], decisions: [], actions: [] };
+        // QW-5 (2026-12-15): segment summaries concatenate into the parent
+        // summary — one sentence-pair per topic segment, joined so the chunk
+        // still carries a single coherent parent header.
+        const segmentSummaries: string[] = [];
         for (const range of ranges) {
           const segmentMessages = params.messages.slice(range.start, range.end);
           if (segmentMessages.length === 0) {
@@ -1293,6 +1308,12 @@ async function extractWithOptionalSegmentation(params: {
             merged.activeConstraints ??= [];
             merged.activeConstraints.push(...segment.activeConstraints);
           }
+          if (segment.summary) {
+            segmentSummaries.push(segment.summary);
+          }
+        }
+        if (segmentSummaries.length > 0) {
+          merged.summary = segmentSummaries.join(" ");
         }
         l3debug(
           `extractWithOptionalSegmentation: ${ranges.length} topic segments over ${params.messages.length} messages`,
