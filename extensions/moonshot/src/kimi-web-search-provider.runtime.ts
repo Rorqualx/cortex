@@ -45,6 +45,24 @@ const KIMI_WEB_SEARCH_TOOL = {
   function: { name: "$web_search" },
 } as const;
 
+const KIMI_CODE_WEB_SEARCH_TOOL = {
+  type: "web_search_20250305",
+  name: "web_search",
+} as const;
+
+const KIMI_CODE_ANTHROPIC_VERSION = "2023-06-01";
+const KIMI_CODE_DEFAULT_MODEL = "kimi-for-coding";
+const KIMI_CODE_MAX_TOKENS = 2048;
+
+function isKimiCodingBaseUrl(baseUrl: string): boolean {
+  return /(^|[./])api\.kimi\.com(\/|$)/i.test(baseUrl.trim());
+}
+
+function buildKimiCodeMessagesEndpoint(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  return /\/v1$/.test(trimmed) ? trimmed + "/messages" : trimmed + "/v1/messages";
+}
+
 type KimiConfig = {
   apiKey?: string;
   baseUrl?: string;
@@ -183,6 +201,94 @@ function extractKimiToolResultContent(toolCall: KimiToolCall): string | undefine
   return rawArguments;
 }
 
+async function runKimiCodeSearch(params: {
+  query: string;
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  timeoutSeconds: number;
+  signal?: AbortSignal;
+}): Promise<KimiSearchResult> {
+  const endpoint = buildKimiCodeMessagesEndpoint(params.baseUrl);
+  const collectedCitations = new Set<string>();
+  return withTrustedWebSearchEndpoint(
+    {
+      url: endpoint,
+      timeoutSeconds: params.timeoutSeconds,
+      signal: params.signal,
+      init: {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + params.apiKey,
+          "anthropic-version": KIMI_CODE_ANTHROPIC_VERSION,
+        },
+        body: JSON.stringify({
+          model: params.model,
+          max_tokens: KIMI_CODE_MAX_TOKENS,
+          messages: [{ role: "user", content: params.query }],
+          tools: [KIMI_CODE_WEB_SEARCH_TOOL],
+        }),
+      },
+    },
+    async (res): Promise<KimiSearchResult> => {
+      if (!res.ok) {
+        throw await createProviderHttpError(res, "Kimi API error");
+      }
+      const data = (await readProviderJsonObjectResponse(res, "Kimi API error")) as Record<
+        string,
+        unknown
+      >;
+      if (data.type === "error") {
+        throw new Error(
+          "Kimi API error: " + JSON.stringify(data.error ?? "unknown error").slice(0, 400),
+        );
+      }
+      const content = data.content;
+      if (!Array.isArray(content)) {
+        throwMalformedKimiResponse();
+      }
+      const texts: string[] = [];
+      let grounded = false;
+      for (const block of content) {
+        if (!isRecord(block)) {
+          continue;
+        }
+        const blockType = normalizeOptionalString(block.type);
+        if (blockType === "text") {
+          const text = normalizeOptionalString(block.text);
+          if (text) {
+            texts.push(text);
+          }
+          continue;
+        }
+        if (blockType === "web_search_tool_result") {
+          const results = Array.isArray(block.content) ? block.content : [];
+          for (const entry of results) {
+            if (!isRecord(entry)) {
+              continue;
+            }
+            const url = normalizeOptionalString(entry.url);
+            if (url) {
+              collectedCitations.add(url);
+              grounded = true;
+            }
+          }
+        }
+      }
+      const text = texts.join("\n").trim();
+      if (!text) {
+        throwMalformedKimiResponse();
+      }
+      return {
+        content: text,
+        citations: [...collectedCitations],
+        grounded: grounded || collectedCitations.size > 0,
+      };
+    },
+  );
+}
+
 async function runKimiSearch(params: {
   query: string;
   apiKey: string;
@@ -191,6 +297,9 @@ async function runKimiSearch(params: {
   timeoutSeconds: number;
   signal?: AbortSignal;
 }): Promise<KimiSearchResult> {
+  if (isKimiCodingBaseUrl(params.baseUrl)) {
+    return runKimiCodeSearch(params);
+  }
   const endpoint = `${params.baseUrl.trim().replace(/\/$/, "")}/chat/completions`;
   const messages: Array<Record<string, unknown>> = [{ role: "user", content: params.query }];
   const collectedCitations = new Set<string>();
@@ -327,8 +436,10 @@ export async function executeKimiWebSearchProviderTool(
     max: MAX_SEARCH_COUNT,
     message: `count must be an integer from 1 to ${MAX_SEARCH_COUNT}.`,
   });
-  const model = normalizeOptionalString(kimiConfig.model) ?? DEFAULT_KIMI_SEARCH_MODEL;
   const baseUrl = resolveKimiBaseUrl(kimiConfig, ctx.config);
+  const model =
+    normalizeOptionalString(kimiConfig.model) ??
+    (isKimiCodingBaseUrl(baseUrl) ? KIMI_CODE_DEFAULT_MODEL : DEFAULT_KIMI_SEARCH_MODEL);
   const cacheKey = buildSearchCacheKey(["kimi", query, baseUrl, model]);
   const cacheTtlMs = resolveSearchCacheTtlMs(searchConfig);
   const cached = readCachedSearchPayload(cacheKey, cacheTtlMs);
