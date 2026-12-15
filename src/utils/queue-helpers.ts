@@ -10,6 +10,32 @@ export function countPendingQueueItems<T>(items: readonly T[], inFlight?: Readon
   return items.reduce((count, item) => count + (inFlight.has(item) ? 0 : 1), 0);
 }
 
+export function applyQueueRuntimeSettings<TMode extends string>(params: {
+  target: {
+    mode: TMode;
+    debounceMs: number;
+    cap: number;
+    dropPolicy: QueueDropPolicy;
+  };
+  settings: {
+    mode: TMode;
+    debounceMs?: number;
+    cap?: number;
+    dropPolicy?: QueueDropPolicy;
+  };
+}): void {
+  params.target.mode = params.settings.mode;
+  params.target.debounceMs =
+    typeof params.settings.debounceMs === "number"
+      ? Math.max(0, params.settings.debounceMs)
+      : params.target.debounceMs;
+  params.target.cap =
+    typeof params.settings.cap === "number" && params.settings.cap > 0
+      ? Math.floor(params.settings.cap)
+      : params.target.cap;
+  params.target.dropPolicy = params.settings.dropPolicy ?? params.target.dropPolicy;
+}
+
 export function applyQueueDropPolicy<T>(params: {
   queue: {
     items: T[];

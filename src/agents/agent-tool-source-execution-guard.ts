@@ -6,6 +6,7 @@ import {
 } from "../config/sessions/session-source-authority.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { copyAgentToolMetadata } from "./agent-tool-metadata.js";
+import { getGatewayToolCallerIdentity } from "./tools/gateway-caller-context.js";
 import type { AnyAgentTool } from "./agent-tools.types.js";
 
 const executionBudgetContext = resolveGlobalSingleton(
