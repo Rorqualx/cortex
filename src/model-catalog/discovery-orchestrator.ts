@@ -43,13 +43,17 @@ const MAX_PROBE_CANDIDATES = 24;
  * row (never vanish-deprecated by a later /models reconcile). Providers not
  * configured as refreshable simply never look this up.
  *
- * - DeepSeek-V4.1-Flash-1017 — the 1017 checkpoint of V4.1 Flash (763B,
- *   Image-Text-to-Text).
+ * - DeepSeek-V4.1-Flash-1214 — the 1214 snapshot of V4.1 Flash, served behind
+ *   the `deepseek-flash` alias (2026-12-15 api-docs verification; superseded
+ *   the 1017 checkpoint — the announcement cites comprehensive agent-
+ *   capability enhancement for long-horizon complex tasks; docs direct
+ *   callers to keep using `deepseek-flash` as the model name, so the probe
+ *   tests whether the snapshot id is directly addressable too).
  * - Nov-2026 landscape: GLM-5.3 (zai), Qwen3.5-397B (qwen), GPT-5.4/5.5
  *   (openai), Gemini 3.5 Flash (google), Claude Opus 4.6 (anthropic).
  */
 const LANDSCAPE_PROBE_WATCHLIST: Readonly<Record<string, readonly string[]>> = {
-  deepseek: ["DeepSeek-V4.1-Flash-1017"],
+  deepseek: ["DeepSeek-V4.1-Flash-1214"],
   zai: ["glm-5.3"],
   qwen: ["qwen3.5-397b"],
   openai: ["gpt-5.4", "gpt-5.5"],
@@ -203,8 +207,9 @@ export async function runProviderModelDiscovery(params: {
         // A requested id that the provider answered with a different served id =
         // a silent upgrade (e.g. glm-5.1 served as glm-5.2, or pins on the
         // retired DeepSeek ids deepseek-v4-flash / deepseek-v4-flash-vision-exp
-        // now served as deepseek-flash, which answers with the V4.1-Flash-1017
-        // snapshot generation — the 2026-09 consolidation of the old
+        // now served as deepseek-flash, which answers with the current
+        // V4.1-Flash snapshot generation — 1214 as of 2026-12-15, 1017 before
+        // it — the 2026-09 consolidation of the old
         // DeepSeek-V4-Flash-0731 snapshot alias).
         // Record the link even when /models also lists the served id — the
         // snapshot identity must reach doctor --fix as a distinguishable ID.

@@ -140,7 +140,7 @@ describe("runProviderModelDiscovery", () => {
         const body = JSON.parse(String((init as { body?: string }).body ?? "{}"));
         // QW7 watchlist: the provider has not shipped the landscape id yet —
         // the probe fails and is skipped gracefully (never throws).
-        if (body.model === "DeepSeek-V4.1-Flash-1017") {
+        if (body.model === "DeepSeek-V4.1-Flash-1214") {
           return new Response("not found", { status: 404 });
         }
         return new Response(JSON.stringify({ model: "DeepSeek-V4-Flash-0731" }), {
@@ -190,7 +190,7 @@ describe("runProviderModelDiscovery", () => {
       if (u.endsWith("/chat/completions")) {
         const body = JSON.parse(String((init as { body?: string }).body ?? "{}"));
         // QW7 watchlist: landscape id not shipped yet — probe fails, skipped.
-        if (body.model === "DeepSeek-V4.1-Flash-1017") {
+        if (body.model === "DeepSeek-V4.1-Flash-1214") {
           return new Response("not found", { status: 404 });
         }
         return new Response(JSON.stringify({ model: "DeepSeek-V4-Flash-0731" }), {
@@ -233,7 +233,7 @@ describe("runProviderModelDiscovery", () => {
   it("records the V4.1 snapshot re-point for the canonical deepseek-flash alias", async () => {
     // Re-point check (analysis QW-1, 2026-11-08): DeepSeek retired
     // deepseek-v4-flash and deepseek-v4-flash-vision-exp; both legacy names
-    // (and the canonical alias) now silently serve DeepSeek-V4.1-Flash-1017
+    // (and the canonical alias) now silently serve DeepSeek-V4.1-Flash-1214
     // at Flash pricing (verified on the api-docs news page). A pin riding the
     // canonical `deepseek-flash` alias must get the alias→snapshot upgrade
     // link recorded — with no deprecation, so the pin keeps riding the alias
@@ -242,7 +242,7 @@ describe("runProviderModelDiscovery", () => {
     const fetchFn = vi.fn(async (url: unknown) => {
       const u = String(url);
       if (u.endsWith("/chat/completions")) {
-        return new Response(JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017" }), {
+        return new Response(JSON.stringify({ model: "DeepSeek-V4.1-Flash-1214" }), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
@@ -267,9 +267,9 @@ describe("runProviderModelDiscovery", () => {
     });
     expect(report).toMatchObject({ ok: true, deprecated: [] });
     // The unlisted snapshot lands as a probe-sourced active row.
-    expect(report.probedAdded).toEqual(["DeepSeek-V4.1-Flash-1017"]);
+    expect(report.probedAdded).toEqual(["DeepSeek-V4.1-Flash-1214"]);
     expect(listSilentUpgrades(db, "deepseek")).toEqual([
-      { provider: "deepseek", from: "deepseek-flash", to: "DeepSeek-V4.1-Flash-1017" },
+      { provider: "deepseek", from: "deepseek-flash", to: "DeepSeek-V4.1-Flash-1214" },
     ]);
     expect(listDiscoveredModels(db, { provider: "deepseek", status: "deprecated" })).toEqual([]);
   });
@@ -323,14 +323,16 @@ describe("runProviderModelDiscovery", () => {
       });
     const first = await run();
     // Config ids first, then the provider's landscape watchlist entry
-    // (QW7 2026-11-27: DeepSeek-V4.1-Flash-1017) — config list still wins over
-    // the /models list (neither deepseek-v4-pro nor other live ids probed).
+    // (watchlist id DeepSeek-V4.1-Flash-1214 — QW7 2026-11-27 added the 1017
+    // checkpoint; refreshed to the 1214 snapshot on 2026-12-15) — config list
+    // still wins over the /models list (neither deepseek-v4-pro nor other
+    // live ids probed).
     expect(requested).toEqual([
       "deepseek-v4-flash",
       "deepseek-v4-flash-vision-exp",
-      "DeepSeek-V4.1-Flash-1017",
+      "DeepSeek-V4.1-Flash-1214",
     ]);
-    expect(first.probedAdded).toEqual(["deepseek-v4-flash-vision-exp", "DeepSeek-V4.1-Flash-1017"]);
+    expect(first.probedAdded).toEqual(["deepseek-v4-flash-vision-exp", "DeepSeek-V4.1-Flash-1214"]);
     const visionRow = listDiscoveredModels(db, { provider: "deepseek" }).find(
       (r) => r.modelId === "deepseek-v4-flash-vision-exp",
     );
