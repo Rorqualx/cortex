@@ -65,19 +65,46 @@ type AdmissionOwner = {
 // Only the recorder factory registers an owner; copied SDK values cannot bind one.
 const admissionOwners = new WeakMap<UserTurnTranscriptRecorder, AdmissionOwner>();
 
+type AdmissionOwnerSource = Pick<CreateUserTurnTranscriptRecorderParams, "message" | "input">;
+type AdmissionOwnerDetails = Omit<
+  AdmissionOwner,
+  | "inputProvenance"
+  | "inputSenderIsOwner"
+  | "captureSubmittedText"
+  | "invalidateSubmittedText"
+  | "declarePromptProjection"
+>;
+type LegacyAdmissionOwner = Pick<
+  AdmissionOwner,
+  | "pendingInput"
+  | "withdrawnInputId"
+  | "receipt"
+  | "message"
+  | "blocked"
+  | "sentToProvider"
+  | "refresh"
+  | "promptReactionSource"
+>;
+
 export function registerUserTurnTranscriptAdmissionOwner(
   recorder: UserTurnTranscriptRecorder,
-  source: Pick<CreateUserTurnTranscriptRecorderParams, "message" | "input">,
-  owner: Omit<
-    AdmissionOwner,
-    | "inputProvenance"
-    | "inputSenderIsOwner"
-    | "captureSubmittedText"
-    | "invalidateSubmittedText"
-    | "declarePromptProjection"
-  >,
+  source: AdmissionOwnerSource,
+  owner: AdmissionOwnerDetails,
+): AdmissionOwner;
+export function registerUserTurnTranscriptAdmissionOwner(
+  recorder: UserTurnTranscriptRecorder,
+  owner: LegacyAdmissionOwner,
+): AdmissionOwner;
+export function registerUserTurnTranscriptAdmissionOwner(
+  recorder: UserTurnTranscriptRecorder,
+  sourceOrOwner: AdmissionOwnerSource | LegacyAdmissionOwner,
+  ownerArg?: AdmissionOwnerDetails,
 ): AdmissionOwner {
+  const source: AdmissionOwnerSource = ownerArg === undefined ? {} : (sourceOrOwner as AdmissionOwnerSource);
+  const owner = (ownerArg ?? sourceOrOwner) as AdmissionOwnerDetails & Partial<AdmissionOwner>;
   const registered = Object.assign(owner, {
+    markInputAccepted: owner.markInputAccepted ?? (() => {}),
+    requesterOrigin: owner.requesterOrigin ?? (() => undefined),
     inputProvenance:
       !source.message && source.input?.provenance
         ? structuredClone(source.input.provenance)

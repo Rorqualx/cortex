@@ -942,7 +942,7 @@ export async function runExecProcess(opts: {
       };
     }
     // --- OS-level sandboxing (Seatbelt on macOS) when no Docker sandbox ---
-    const { shell, args: shellArgs } = getShellConfig();
+    const { shell, args: shellArgs } = await getShellConfig();
     let useOsSandbox = false;
     let osSandboxArgv: string[] | undefined;
     if (
