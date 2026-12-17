@@ -76,10 +76,18 @@ export function resolveAssistantAvatarUrl(params: {
 /** URL prefix for gateway-served Control UI avatar assets. */
 export { CONTROL_UI_AVATAR_PREFIX };
 
-/** Keeps push navigation in the receiving PWA while selecting its originating Gateway. */
-export function resolveControlUiWebPushUrl(cfg: OpenClawConfig, relativePath: string): string {
+/**
+ * Keeps push navigation in the receiving PWA while selecting its originating Gateway. A browser
+ * subscribed through the OpenClaw ID loader already reaches this Gateway from its own origin, so
+ * it gets no Gateway handoff.
+ */
+export function resolveControlUiWebPushUrl(
+  cfg: OpenClawConfig,
+  relativePath: string,
+  viaOpenClawId = false,
+): string {
   const publicOrigin = resolveGatewayPublicOrigin(cfg);
-  if (!publicOrigin) {
+  if (!publicOrigin || viaOpenClawId) {
     return relativePath;
   }
   // A remote Gateway's base path may differ from the PWA's service-worker scope.

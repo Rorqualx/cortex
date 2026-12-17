@@ -571,5 +571,5 @@ export async function runWithOwnedSessionTranscriptWrite<T>(
 }
 
 export function runWithoutOwnedSessionTranscriptWrites<T>(run: () => T): T {
-  return ownedTranscriptWriteContext.exit(() => runWithCliHistoryWriter(undefined, run));
+  return ownedTranscriptWriteContext.exit(run);
 }

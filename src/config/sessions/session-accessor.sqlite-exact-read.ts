@@ -556,7 +556,6 @@ export function loadExactSessionEntryCandidatesReadOnlyBatch(
                 database,
                 group.requests.map((request) => request.sessionKeys),
                 group.projection,
-                { clone: group.clone },
               );
               for (const [ordinal, request] of group.requests.entries()) {
                 const result = grouped[ordinal]!;

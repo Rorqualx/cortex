@@ -41,7 +41,6 @@ import type {
   VisibleActiveSessionRunSelection,
   VisibleActiveSessionRunState,
 } from "./shared-types.js";
-import type { GatewayRequestContext } from "./types.js";
 
 export type { VisibleActiveSessionRunProjector } from "./shared-types.js";
 
@@ -383,23 +382,4 @@ export function createVisibleActiveSessionRunProjector(
     return identities;
   };
   return Object.assign(project, { candidateSessionIdsOrKeys });
-}
-
-export function hasTrackedActiveSessionRun(params: {
-  context: Partial<Pick<GatewayRequestContext, "chatAbortControllers">>;
-  requestedKey: string;
-  canonicalKey: string;
-  agentId?: string;
-  defaultAgentId?: string;
-  excludeRunIds?: ReadonlySet<string>;
-}): boolean {
-  const activeRuns = collectTrackedActiveSessionRuns(params.context);
-  const sessionKeys = [params.canonicalKey, params.requestedKey];
-  return activeRuns.some(
-    (active) =>
-      !params.excludeRunIds?.has(active.runId) &&
-      sessionKeys.some((key) =>
-        isTrackedActiveSessionRunForKey(active, key, params.agentId, params.defaultAgentId),
-      ),
-  );
 }

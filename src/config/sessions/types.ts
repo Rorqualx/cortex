@@ -820,6 +820,8 @@ export type InternalSessionEntryCore = SessionEntryCore & {
   >;
   /** Upgrade-only cycle; remove once stable includes the restart redesign (#185730). */
   mainRestartRecovery?: MainRestartRecoveryState;
+  /** Original host-admitted operator basis, owned by the exact restart source claim. */
+  restartRecoveryOperatorSource?: import("../../gateway/operator-run-recovery-source.codec.js").RestartRecoveryOperatorSource;
 };
 
 export interface InternalSessionEntry extends InternalSessionEntryCore {}

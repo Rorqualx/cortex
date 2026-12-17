@@ -526,9 +526,8 @@ export function registerModelsCli(program: Command) {
     .option("--provider <id>", "Refresh a single provider (overrides refreshable opt-in)")
     .option("--json", "Output JSON", false)
     .action(async (opts, command: Command) => {
-      const runtime = await loadModelsRuntime();
-      runtime.rejectAgentScopedModelCommand(command, "refresh");
-      await runtime.runModelsCommand(async () => {
+      await withModelsRuntime(async (runtime) => {
+        runtime.rejectAgentScopedModelCommand(command, "refresh");
         const { modelsRefreshCommand } = await import("../commands/models/refresh.js");
         await modelsRefreshCommand(opts, runtime.defaultRuntime);
       });

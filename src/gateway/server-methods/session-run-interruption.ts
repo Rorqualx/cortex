@@ -1,19 +1,19 @@
 import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
+import {
+  isEmbeddedAgentRunActive,
+  waitForEmbeddedAgentRunEnd,
+} from "../../agents/embedded-agent-runner/active-run-projections.js";
 import { abortEmbeddedAgentRun } from "../../agents/embedded-agent-runner/runs.js";
-import { waitForEmbeddedAgentRunEnd } from "../../agents/embedded-agent-runner/active-run-projections.js";
-import { isEmbeddedAgentRunActive } from "../../agents/embedded-agent-runner/active-run-projections.js";
-import { tryResolveSessionCompatibilityOwnerAgentId } from "../session-request-agent.js";
-import { getWorkerInferenceSessionControl } from "../worker-environments/inference-control-internal.js";
-import { handleChatAbortRequestWithLifecycle } from "./chat-abort-handler.js";
-import { hasTrackedActiveSessionRun } from "./session-active-runs.js";
-import { resolveAbortSessionKey } from "./sessions-abort.js";
 import type {
   GatewayClient,
   GatewayRequestContext,
   GatewayRequestHandlerOptions,
 } from "./types.js";
 
-/** Hard-stop session work for lifecycle mutation callers that have already fenced admission. */
+/**
+ * Hard-stop an embedded run for lifecycle mutation callers that have already fenced admission
+ * (`interruptSessionWorkAdmissions` aborts controller-owned work before this runs).
+ */
 export async function interruptSessionRunIfActive(params: {
   req: GatewayRequestHandlerOptions["req"];
   context: GatewayRequestContext;
@@ -25,81 +25,19 @@ export async function interruptSessionRunIfActive(params: {
   sessionId?: string;
   excludeRunIds?: ReadonlySet<string>;
 }): Promise<{ interrupted: boolean; error?: ReturnType<typeof errorShape> }> {
-  const cfg = params.context.getRuntimeConfig();
-  const hasTrackedRun = hasTrackedActiveSessionRun({
-    context: params.context,
-    requestedKey: params.requestedKey,
-    canonicalKey: params.canonicalKey,
-    agentId: params.agentId,
-    defaultAgentId: tryResolveSessionCompatibilityOwnerAgentId(cfg, params.canonicalKey),
-    excludeRunIds: params.excludeRunIds,
-  });
-  const hasEmbeddedRun =
-    typeof params.sessionId === "string" && params.sessionId
-      ? isEmbeddedAgentRunActive(params.sessionId)
-      : false;
-  const hasWorkerRun =
-    typeof params.sessionId === "string" && params.sessionId
-      ? (getWorkerInferenceSessionControl(params.context.workerEnvironmentService)?.hasSession(
-          params.sessionId,
-        ) ?? false)
-      : false;
-
-  if (!hasTrackedRun && !hasEmbeddedRun && !hasWorkerRun) {
+  if (!params.sessionId || !isEmbeddedAgentRunActive(params.sessionId)) {
     return { interrupted: false };
   }
-
-  if (hasTrackedRun || hasWorkerRun) {
-    let abortOk = true;
-    let abortError: ReturnType<typeof errorShape> | undefined;
-    const abortSessionKey = resolveAbortSessionKey({
-      context: params.context,
-      requestedKey: params.requestedKey,
-      canonicalKey: params.canonicalKey,
-      agentId: params.agentId,
-      defaultAgentId: tryResolveSessionCompatibilityOwnerAgentId(cfg, params.canonicalKey),
-    });
-
-    await handleChatAbortRequestWithLifecycle(
-      {
-        req: params.req,
-        params: {
-          sessionKey: abortSessionKey,
-          ...(params.agentId ? { agentId: params.agentId } : {}),
-        },
-        respond: (ok, _payload, error) => {
-          abortOk = ok;
-          abortError = error;
-        },
-        context: params.context,
-        client: params.client,
-        isWebchatConnect: params.isWebchatConnect,
-      },
-      params.excludeRunIds ? { excludeRunIds: params.excludeRunIds } : {},
-    );
-
-    if (!abortOk) {
-      return {
-        interrupted: true,
-        error:
-          abortError ?? errorShape(ErrorCodes.UNAVAILABLE, "failed to interrupt active session"),
-      };
-    }
+  abortEmbeddedAgentRun(params.sessionId);
+  const ended = await waitForEmbeddedAgentRunEnd(params.sessionId, 15_000);
+  if (!ended) {
+    return {
+      interrupted: true,
+      error: errorShape(
+        ErrorCodes.UNAVAILABLE,
+        `Session ${params.requestedKey} is still active; try again in a moment.`,
+      ),
+    };
   }
-
-  if (hasEmbeddedRun && params.sessionId) {
-    abortEmbeddedAgentRun(params.sessionId);
-    const ended = await waitForEmbeddedAgentRunEnd(params.sessionId, 15_000);
-    if (!ended) {
-      return {
-        interrupted: true,
-        error: errorShape(
-          ErrorCodes.UNAVAILABLE,
-          `Session ${params.requestedKey} is still active; try again in a moment.`,
-        ),
-      };
-    }
-  }
-
   return { interrupted: true };
 }

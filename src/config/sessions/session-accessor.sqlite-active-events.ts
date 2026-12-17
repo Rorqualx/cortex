@@ -50,9 +50,6 @@ import {
   resolveSqliteSessionTranscriptReadFence,
   SessionTranscriptReadFenceError,
 } from "./session-transcript-read-fence.js";
-import { transcriptEventNavigationSql, transcriptEventRunIdSql } from "./transcript-payload.js";
-import { iterateSqliteQuerySync } from "../../infra/kysely-sync.js";
-import { assertTranscriptNavigationValid } from "./transcript-predicate-fields.js";
 export { waitForSessionTranscriptProjection } from "./session-transcript-reconcile.js";
 export {
   isSessionTranscriptProjectionUnavailableError,
@@ -435,73 +432,4 @@ export function readSessionTranscriptBoundedMessageTailPage(
     (projection) => readSessionTranscriptBoundedMessageTailPageFromProjection(projection, options),
     options,
   );
-}
-
-export function everySessionTranscriptUserInputFrom(
-  scope: SessionTranscriptReadScope,
-  idempotencyKey: string,
-  accept: (message: unknown) => boolean,
-  preparedProjection?: CurrentTranscriptProjection,
-): boolean {
-  const read = (projection: CurrentTranscriptProjection) => {
-    const db = getActiveTranscriptKysely(projection.database);
-    const fence = resolveSqliteSessionTranscriptReadFence({
-      database: projection.database,
-      ...projection.resolved,
-    });
-    const end = fence?.beforeActiveMessagePosition ?? projection.state.activeMessageCount;
-    const anchor = executeSqliteQueryTakeFirstSync(
-      projection.database.db,
-      db
-        .selectFrom("transcript_event_identities as identity")
-        .innerJoin("session_transcript_active_events as active", (join) =>
-          join
-            .onRef("active.session_id", "=", "identity.session_id")
-            .onRef("active.event_seq", "=", "identity.seq"),
-        )
-        .select("active.message_position")
-        .where("identity.session_id", "=", projection.resolved.sessionId)
-        .where("identity.message_idempotency_key", "=", idempotencyKey)
-        .where("active.message_position", "is not", null)
-        .where("active.message_position", "<", end)
-        .limit(1),
-    );
-    if (anchor?.message_position == null) {
-      return false;
-    }
-    const window = resolveTranscriptBoundaryWindow(projection, "history", fence?.beforeRawSeq);
-    const postStart = window?.postBoundaryMessagePosition ?? 0;
-    // Kept-tail messages remain display history, not execution authority after
-    // a reset preceding this read fence.
-    if (anchor.message_position < postStart) {
-      return false;
-    }
-    const query = selectMessageRows(projection.database, projection.resolved.sessionId, {
-      start: anchor.message_position,
-      endExclusive: end,
-    })
-      .select(
-        /* kysely-allow-raw: Stream only admission control facts, never message bodies, across the exact active input range. */
-        sql<string>`json_object('role', json_extract(${transcriptEventNavigationSql(projection.database, "event")}, '$.message.role'),
-          'idempotencyKey', json_extract(${transcriptEventNavigationSql(projection.database, "event")}, '$.message.idempotencyKey'),
-          '__openclaw', json_object('runId', ${transcriptEventRunIdSql(projection.database, "event")}),
-          'provenance', json_extract(${transcriptEventNavigationSql(projection.database, "event")}, '$.message.provenance'))`.as(
-          "message_json",
-        ),
-      )
-      .select("event.navigation_valid")
-      .where((eb) =>
-        eb.or([eb("event.message_role", "=", "user"), eb("event.navigation_valid", "=", 0)]),
-      );
-    let seen = false;
-    for (const row of iterateSqliteQuerySync(projection.database.db, query)) {
-      assertTranscriptNavigationValid(row.navigation_valid);
-      seen = true;
-      if (!accept(JSON.parse(row.message_json))) {
-        return false;
-      }
-    }
-    return seen;
-  };
-  return preparedProjection ? read(preparedProjection) : withCurrentProjectionSnapshot(scope, read);
 }

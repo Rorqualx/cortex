@@ -612,6 +612,7 @@ export async function prepareGatewayLifecycle(params: {
               stopMediaCleanup: stopMediaCleanupForClose,
               agentUnsub: runtimeState.agentUnsub,
               transcriptUnsub: runtimeState.transcriptUnsub,
+              activityRecorderUnsub: runtimeState.activityRecorderUnsub,
               lifecycleUnsub: runtimeState.lifecycleUnsub,
               chatRunState,
               clients,

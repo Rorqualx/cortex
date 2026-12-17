@@ -1,5 +1,5 @@
 import { normalizeTypeBoxValidationErrors } from "@openclaw/normalization-core/json-schema";
-import type { TSchema } from "typebox";
+import type { Static, TSchema } from "typebox";
 import { Errors } from "typebox/schema";
 import type { ValidationError } from "./validation-errors.js";
 import type { Validator as TypeBoxValidator } from "typebox/schema";
@@ -61,6 +61,16 @@ export function createProtocolValidator<T>(
   return validate;
 }
 
+// Defer TypeBox compilation because the protocol entrypoint is common on startup paths.
+export function lazyCompile<const Schema extends TSchema>(
+  schema: Schema,
+  precheck?: (data: unknown) => ValidationError | undefined,
+): ProtocolValidator<Static<Schema>>;
+// Keep compact hand-authored public types where schema-derived declarations are intentionally avoided.
+export function lazyCompile<T>(
+  schema: TSchema,
+  precheck?: (data: unknown) => ValidationError | undefined,
+): ProtocolValidator<T>;
 export function lazyCompile<T = unknown>(
   schema: TSchema,
   precheck?: (data: unknown) => ValidationError | undefined,

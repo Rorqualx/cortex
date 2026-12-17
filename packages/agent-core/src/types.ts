@@ -194,6 +194,9 @@ export type ToolLoopRecoveryState = {
 export interface AgentLoopConfig extends SimpleStreamOptions {
   repetitionGuard?: "standard" | "aggressive";
   onToolRepeat?: (verdict: import("./tool-repeat-guard.js").ToolRepeatVerdict) => void;
+  toolRepeatGuard?: boolean;
+  /** @internal Preserves the repeat streak across Agent.continue() retries. */
+  toolRepeatState?: import("./tool-repeat-guard.js").ToolRepeatState;
   toolInterruptions?: ToolInterruptions;
   model: Model;
   /** Logical thinking level retained across model changes before provider mapping. */

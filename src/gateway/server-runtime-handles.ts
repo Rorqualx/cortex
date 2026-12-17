@@ -79,5 +79,6 @@ export function createGatewayServerMutableState(): GatewayServerMutableState {
     agentUnsub: null,
     transcriptUnsub: null,
     lifecycleUnsub: null,
+    activityRecorderUnsub: null,
   };
 }

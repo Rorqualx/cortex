@@ -11,7 +11,7 @@ import { getGatewayToolCallerIdentity } from "./tools/gateway-caller-context.js"
 
 const executionBudgetContext = resolveGlobalSingleton(
   Symbol.for("openclaw.agentToolExecutionBudgetContext"),
-  () => new AsyncLocalStorage<{ admit: () => void }>(),
+  () => new AsyncLocalStorage<{ admit: () => void; assertCurrent: () => void }>(),
 );
 
 /** One invocation owns the count and closes every tool closure it created. */
@@ -53,7 +53,7 @@ export function createAgentToolExecutionBudget(params: {
     },
     async run<T>(run: () => Promise<T>): Promise<T> {
       try {
-        return await executionBudgetContext.run({ admit }, run);
+        return await executionBudgetContext.run({ admit, assertCurrent }, run);
       } finally {
         active = false;
       }
@@ -132,9 +132,7 @@ export function captureAgentToolSourceExecutionGuard(signal?: AbortSignal): Sess
   const authority = getGatewayToolCallerIdentity()?.receiptAuthority;
   const assertBudgetCurrent = executionBudgetContext.getStore()?.assertCurrent;
   const assertReceipt = Object.assign(() => {
-    if (authority?.() === false) {
-      throw new Error("tool invocation authority is no longer active");
-    }
+    authority?.();
   }, authority);
   return composeSessionSourceAssertion([assertReceipt], (assertSource) => {
     signal?.throwIfAborted();

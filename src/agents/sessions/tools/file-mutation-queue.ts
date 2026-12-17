@@ -45,6 +45,23 @@ type FileMutationQueueGuardOptions = {
   filePaths?: readonly string[] | Promise<readonly string[]>;
 };
 
+type FileMutationQueueSignalOrGuardOptions =
+  | AbortSignal
+  | (FileMutationQueueGuardOptions & { signal?: AbortSignal });
+
+function splitQueueOptions(options?: FileMutationQueueSignalOrGuardOptions): {
+  signal?: AbortSignal;
+  guard?: FileMutationQueueGuardOptions;
+} {
+  if (options === undefined) {
+    return {};
+  }
+  if (options instanceof AbortSignal) {
+    return { signal: options };
+  }
+  return { signal: options.signal, guard: options };
+}
+
 type FileMutationQueueOptions = FileMutationQueueGuardOptions & {
   /** Backend-specific physical identity resolver (for example SSH remote paths). */
   resolveQueueKey?: (absolutePath: string, signal?: AbortSignal) => string | Promise<string>;
@@ -97,7 +114,7 @@ async function claimGuardPaths(
 export async function withFileMutationQueueKeyResolution<T>(
   keyResolution: Promise<string>,
   fn: () => Promise<T>,
-  options?: FileMutationQueueGuardOptions,
+  options?: FileMutationQueueSignalOrGuardOptions,
 ): Promise<T> {
   return await withFileMutationQueueKeysResolution(
     keyResolution.then((key) => [key]),
@@ -109,8 +126,10 @@ export async function withFileMutationQueueKeyResolution<T>(
 export async function withFileMutationQueueKeysResolution<T>(
   keysResolution: Promise<readonly string[]>,
   fn: () => Promise<T>,
-  options?: FileMutationQueueGuardOptions,
+  queueOptions?: FileMutationQueueSignalOrGuardOptions,
 ): Promise<T> {
+  const { signal, guard: options } = splitQueueOptions(queueOptions);
+  signal?.throwIfAborted();
   // Observe the key resolution before any await: callers derive filePaths and keys from the
   // same path resolution, so a rejected path (e.g. a sandbox escape) must surface once through
   // filePaths instead of also leaving keysResolution as an unhandled rejection that ends the

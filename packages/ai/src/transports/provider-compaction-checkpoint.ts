@@ -1,4 +1,4 @@
-import type { AssistantMessage, ProviderReplayState } from "@openclaw/llm-core";
+import type { ProviderReplayState } from "@openclaw/llm-core";
 
 /** Whether provider replay state is a prefix-bound server compaction checkpoint. */
 export function isCompactionReplayCheckpoint(replay: unknown): replay is ProviderReplayState {
@@ -22,7 +22,9 @@ export function stripCompactionReplayCheckpointInPlace(message: {
 }
 
 /** Strip prefix-bound checkpoints after local history rewrites. */
-export function stripCompactionReplayCheckpoint(message: AssistantMessage): AssistantMessage {
+export function stripCompactionReplayCheckpoint<T extends { providerReplay?: unknown }>(
+  message: T,
+): T {
   if (!isCompactionReplayCheckpoint(message.providerReplay)) {
     return message;
   }

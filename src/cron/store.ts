@@ -1,4 +1,5 @@
 /** Public cron store load/save API backed entirely by shared SQLite state. */
+import path from "node:path";
 import { pruneMapToMaxSize } from "../infra/map-size.js";
 import type { EngineConnection } from "../infra/sql-connection.js";
 import { deferSqlitePostCommitPublication } from "../infra/sqlite-post-commit.js";

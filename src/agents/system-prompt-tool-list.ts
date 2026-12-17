@@ -94,8 +94,8 @@ export function buildSystemPromptToolingSection(params: {
   toolSchemaDirectoryPrompt?: string;
   promptSurface: AgentPromptSurfaceKind;
   /** Resolved runtime names for the fork's detailed fallback tool list. */
-  execToolName: string;
-  processToolName: string;
+  execToolName?: string;
+  processToolName?: string;
   availableTools: ReadonlySet<string>;
   webSearchUnconfigured?: boolean;
   mcpServerInstructions?: readonly McpServerInstruction[];
@@ -117,8 +117,8 @@ export function buildSystemPromptToolingSection(params: {
             ? toolLines.join("\n")
             : buildOpenClawToolFallbackText({
                 surface: promptSurface,
-                execToolName: params.execToolName,
-                processToolName: params.processToolName,
+                execToolName: params.execToolName ?? "exec",
+                processToolName: params.processToolName ?? "process",
               }),
           ...(toolSchemaDirectoryPrompt
             ? ["", "### Deferred Tool Schemas", toolSchemaDirectoryPrompt]

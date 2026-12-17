@@ -515,6 +515,7 @@ export function createGatewayNodeSessionRuntime(params: {
     closeHostStats,
     sessionEventSubscribers,
     sessionMessageSubscribers,
+    activitySubscribers,
     nodeHasSessionSubscribers: (sessionKey: string) => sessionSubscribers.has(sessionKey.trim()),
     nodeSendToSession,
     nodeSendToAllSubscribed,

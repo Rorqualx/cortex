@@ -25,6 +25,7 @@ type ExternalContentSource =
   | "channel_metadata"
   | "web_search"
   | "web_fetch"
+  | "mcp"
   | "unknown";
 
 const EXTERNAL_SOURCE_LABELS: Record<ExternalContentSource, string> = {
@@ -35,6 +36,7 @@ const EXTERNAL_SOURCE_LABELS: Record<ExternalContentSource, string> = {
   channel_metadata: "Channel metadata",
   web_search: "Web Search",
   web_fetch: "Web Fetch",
+  mcp: "MCP tool",
   unknown: "External",
 };
 

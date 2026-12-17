@@ -91,7 +91,7 @@ export type PluginMetadataSnapshotScopeRunner = <T>(
 
 export function resolvePluginMetadataControlPlaneFingerprint(
   config?: OpenClawConfig,
-  options: Omit<ResolvePluginControlPlaneContextParams, "config"> = {},
+  options: Omit<NonNullable<Parameters<typeof resolvePluginControlPlaneFingerprint>[0]>, "config"> = {},
 ): string {
   return resolvePluginControlPlaneFingerprint({ config, ...options });
 }

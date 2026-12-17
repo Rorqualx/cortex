@@ -11,10 +11,9 @@ export {
 } from "./provider-compaction-checkpoint.js";
 
 /** Preserve the covered prefix and reindex checkpoints after known content removals. */
-export function replaceCompactionReplayOwnerContent(
-  message: AssistantMessage,
-  content: AssistantMessage["content"],
-): AssistantMessage {
+export function replaceCompactionReplayOwnerContent<
+  T extends { content: AssistantMessage["content"]; providerReplay?: unknown },
+>(message: T, content: AssistantMessage["content"]): T {
   const next = { ...message, content };
   const replay = message.providerReplay;
   if (!isCompactionReplayCheckpoint(replay)) {

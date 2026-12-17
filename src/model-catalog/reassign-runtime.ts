@@ -190,8 +190,7 @@ export async function buildRuntimeReassignmentPlan(
   const defaultRef = resolveConfiguredModelRef({
     cfg,
     defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
+  }) ?? { provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL };
   const deprecatedReplacements = buildReplacementDecisions({
     deprecated: deprecated.map((row) => ({ provider: row.provider, modelId: row.modelId })),
     candidates,

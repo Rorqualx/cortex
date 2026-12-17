@@ -61,5 +61,5 @@ export function isDurablyRetryableInboundMediaError(err: unknown): boolean {
     : err.code === "fetch_failed" &&
         (isAbortError(err) ||
           isAbortError(err.cause) ||
-          isRecoverableTelegramNetworkError(err, { context: "polling" }));
+          isRecoverableTelegramNetworkError(err));
 }

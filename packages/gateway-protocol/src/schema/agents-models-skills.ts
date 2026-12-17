@@ -1,10 +1,15 @@
 // Gateway Protocol schema module defines protocol validation shapes.
 import type { Static } from "typebox";
 import { Type } from "typebox";
-import { AgentKindSchema, AgentOwnershipSchema } from "./agent-summary-enums.js";
+import {
+  AgentCreatedViaSchema,
+  AgentKindSchema,
+  AgentOwnershipSchema,
+} from "./agent-summary-enums.js";
 import { AgentsListPlacementProperties } from "./agents-list-session-placement.js";
 import { closedObject } from "./closed-object.js";
 import { NonEmptyString, Sha256String } from "./primitives.js";
+import { RecommendedPromptsSchema } from "./recommended-prompts.js";
 import { GitHubSetupHandleSchema } from "./secrets.js";
 import { GatewayAgentRuntimeSchema } from "./session-row.js";
 import { SessionPermissionModeSchema } from "./sessions-row.js";
@@ -90,7 +95,12 @@ export const AgentSummarySchema = closedObject({
     ]),
   ),
   kind: Type.Optional(AgentKindSchema),
+  createdVia: Type.Optional(AgentCreatedViaSchema),
+  creatorAgentId: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+  createdAt: Type.Optional(Type.Integer({ minimum: 0 })),
   name: Type.Optional(NonEmptyString),
+  description: Type.Optional(NonEmptyString),
+  recommendedPrompts: Type.Optional(RecommendedPromptsSchema),
   identity: Type.Optional(
     closedObject({
       name: Type.Optional(NonEmptyString),
@@ -121,8 +131,10 @@ export const AgentSummarySchema = closedObject({
   ),
   thinkingOptions: Type.Optional(Type.Array(NonEmptyString)),
   thinkingDefault: Type.Optional(NonEmptyString),
+  thinkingInheritedDefault: Type.Optional(NonEmptyString),
   // Configured posture for display only, never an authorization decision.
   defaultPermissionMode: Type.Optional(SessionPermissionModeSchema),
+  newSessionPermissionMode: Type.Optional(SessionPermissionModeSchema),
 });
 
 /** Agent list result including the default agent and session scoping mode. */
@@ -642,6 +654,7 @@ export const GitHubIdentityFactsSchema = closedObject({
     Type.Literal("native"),
     Type.Literal("managed-pat"),
     Type.Literal("managed-oauth"),
+    Type.Literal("app-installation"),
   ]),
   credentialState: Type.Union([
     Type.Literal("available"),

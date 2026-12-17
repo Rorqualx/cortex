@@ -51,7 +51,7 @@ export interface WriteOperations {
   /** Write content to a file */
   writeFile: (absolutePath: string, content: string) => Promise<void>;
   /** Create directory recursively */
-  mkdir: (dir: string) => Promise<void>;
+  mkdir?: (dir: string) => Promise<void>;
   /** Optional readback used to recover when a write succeeded but the tool aborted before returning */
   readFile?: (absolutePath: string) => Promise<Buffer | string>;
   /** Optional stat used to avoid reporting success for files that already matched before execution */
@@ -425,7 +425,7 @@ export function createWriteToolDefinition(
             };
           }
           try {
-            await ops.mkdir(dir);
+            await ops.mkdir?.(dir);
             if (signal?.aborted) {
               throw new Error("Operation aborted");
             }

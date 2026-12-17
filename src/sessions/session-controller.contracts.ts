@@ -805,6 +805,8 @@ export type ReplyOperationRunState = {
   /** The Gateway accepted this question answer or rejected its values before commitment. */
   questionInputHandled?: true;
   messageInjectionAborted?: true;
+  /** Closed execution status, independent of later reply delivery. */
+  agentTurn?: "ok" | "failed" | "cancelled";
   agentTurnOwner?: ReplyOperation;
   messagingToolSentTargets?: MessagingToolSend[];
   backgroundWorkStarted?: boolean;

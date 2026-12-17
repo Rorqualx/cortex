@@ -11,7 +11,6 @@ import type {
 import type { SessionEntry } from "../config/sessions/types.js";
 import { loadExactSessionEntryCandidatesReadOnlyBatch } from "../config/sessions/session-accessor.js";
 import { expectDefined } from "@openclaw/normalization-core";
-import { ok } from "@openclaw/normalization-core/result";
 
 /** Request-local, read-only views avoid rematerializing a store for each sharing lookup. */
 type GatewaySessionStoreView = {
@@ -162,10 +161,11 @@ export function loadGatewaySessionStoreReads(reads: readonly GatewaySessionStore
   for (const [index, read] of pending.entries()) {
     const result = expectDefined(results[index], "exact batch lookup result");
     // Consume failures per logical target so prepared callers retain independent results.
-    read.result = result.ok
-      ? ok(Object.fromEntries(result.value.map(({ sessionKey, entry }) => [sessionKey, entry])))
-      : result;
-    if (!result.ok) {
+    if (result.ok) {
+      read.result = Object.fromEntries(
+        result.value.map(({ sessionKey, entry }) => [sessionKey, entry]),
+      );
+    } else {
       read.readSource = undefined;
     }
   }

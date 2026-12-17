@@ -5,6 +5,7 @@ import type {
   ReplyOperationRunState,
   ReplyPreRunRejectionCode,
 } from "../../sessions/session-controller.contracts.js";
+import { resolveAgentTurnExecutionStatus } from "./agent-runner-execution-status.js";
 import type { SessionEventExecution } from "./session-event-contract.js";
 import { isReplyOperationSuperseded } from "./reply-operation-abort.js";
 export type {
@@ -56,6 +57,9 @@ export function recordReplyOperationAgentTurn(
       },
 ): void {
   for (const state of states ?? []) {
+    state.agentTurn = resolveAgentTurnExecutionStatus(
+      outcome ?? (owner?.result?.kind === "aborted" ? owner.result : undefined),
+    );
     if (outcome?.kind === "settled") {
       state.messagingToolSentTargets = outcome.result.messagingToolSentTargets;
       state.backgroundWorkStarted = Boolean(

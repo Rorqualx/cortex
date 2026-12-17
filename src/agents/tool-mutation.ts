@@ -574,9 +574,11 @@ function fileTargetsEqual(a: FileTarget, b: FileTarget): boolean {
 export function buildToolMutationState(
   toolName: string,
   args: unknown,
-  meta?: string,
-  options?: { ownerKey?: string },
+  metaOrOptions?: string | { ownerKey?: string },
+  maybeOptions?: { ownerKey?: string },
 ): ToolMutationState {
+  const meta = typeof metaOrOptions === "string" ? metaOrOptions : undefined;
+  const options = typeof metaOrOptions === "string" ? maybeOptions : metaOrOptions;
   const ownerKey = options?.ownerKey;
   // Bind recovery to both the concrete plugin owner and exact call arguments.
   // A different plugin or fact must never clear an unresolved durable-state failure.

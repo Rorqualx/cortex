@@ -589,7 +589,7 @@ export type SessionLifecycleTranscriptInfo = {
 export type ReplySessionInitializationCommitResult =
   | {
       ok: true;
-      previousSessionTranscript: SessionLifecycleTranscriptInfo;
+      previousSessionTranscript?: SessionLifecycleTranscriptInfo;
       sessionEntry: SessionEntry;
       sessionStoreView: Record<string, SessionEntry>;
     }

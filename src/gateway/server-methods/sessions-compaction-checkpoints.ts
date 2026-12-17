@@ -273,12 +273,10 @@ function createCheckpointHandler(action: CheckpointAction): GatewayRequestHandle
         });
         // Queue retirement is irreversible; failed restores must leave accepted work usable.
         if (result.status === "created") {
-          clearSessionQueues([
-            key,
-            current.canonicalKey,
-            current.sessionStoreKey,
-            current.entry.sessionId,
-          ]);
+          clearSessionQueues(
+            [key, current.canonicalKey, current.sessionStoreKey, current.entry.sessionId],
+            "compact",
+          );
         }
         complete(result, current.canonicalKey);
       },

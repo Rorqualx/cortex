@@ -5,6 +5,7 @@
  * (or whichever DatabaseSync is provided) instead of its own file.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { sqlPublicationAnchor } from "../infra/sql-connection.js";
 import { openOpenClawStateDatabase } from "../state/openclaw-state-db.js";
 import type {
   PersistedWorkboardAttachment,
@@ -141,7 +142,8 @@ export function createWorkboardCoreDbStores(db: DatabaseSync): CoreDbWorkboardSt
  */
 export function openWorkboardCoreStore(env?: NodeJS.ProcessEnv): WorkboardStore {
   const stateDb = openOpenClawStateDatabase(env ? { env } : {});
-  const stores = createWorkboardCoreDbStores(stateDb.db);
+  const db = sqlPublicationAnchor(stateDb.db);
+  const stores = createWorkboardCoreDbStores(db);
   return new WorkboardStore(stores.cards, {
     boards: stores.boards,
     subscriptions: stores.subscriptions,
@@ -149,7 +151,7 @@ export function openWorkboardCoreStore(env?: NodeJS.ProcessEnv): WorkboardStore 
     // data_version bumps on commits from other connections (CLI vs gateway),
     // letting the change-event service surface external board writes.
     dataVersion: () => {
-      const row = stateDb.db.prepare("PRAGMA data_version").get() as
+      const row = db.prepare("PRAGMA data_version").get() as
         | { data_version?: number | bigint }
         | undefined;
       return Number(row?.data_version ?? 0);
