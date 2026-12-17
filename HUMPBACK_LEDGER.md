@@ -71,3 +71,28 @@ Stage count (cumulative): 3. Error trajectory: STILL NOT MEASURED. No build or d
 2. Cluster the dts log by TS code and file. The playbook is in `~/.openclaw/workspace/memory/2026-12-13.md`.
 3. Apply the family policies, running the esbuild gate per batch, one commit per stage.
 4. Regenerate the generated docs and schema and `fork-config-baseline.json` once the build settles, then rebuild.
+
+## Round 3 — 2026-12-17 (build-all GREEN, exit 0, dts = 0 errors)
+
+Booking `b-40228d` went live early (10:38); released 10:55 after the build. Total build wall-clock 5m08s on the final run.
+
+### Stages
+4. `humpback stage 4` (d410f293db8): `scripts/build-all.mts` dropped stale `controlUiAssetsPrepared` arg (fork's step shape has no such param; ReferenceError at runSteps). `packages/agent-core/src/agent-loop.ts` was a hybrid that no longer compiled (TS2304 commitInputMessages/resetToolRepeatState/turnTaint) -> took upstream wholesale per the stage-1 policy. Regenerated `packages/gateway-protocol/src/compiled/protocol.generated` via `node scripts/prepare-protocol-validators.mjs gateway` (the committed output was stale; fork's build-all has no protocol-validators step, so it must be run by hand after schema changes).
+5. `humpback stage 5`: duplicate `OpenClawConfig` import in `update-admission.ts`; `TSDOWN_MAX_OLD_SPACE_MB_ENV` was both imported and redeclared in `tsdown-build.mts` (now re-exported); 8 missing validator re-exports in the fork's hand-curated `packages/gateway-protocol/src/index.ts` (templates scripts review/enable, plugins recipes, session member tool grant revoke, systems history, first-run welcome x2); `update.ts` imports `renderUpdateRunNotice` from `update-run-conversation-notice.js` (upstream moved it out of `update-run-notice.js`).
+
+Stage count (cumulative): 5.
+
+### Error trajectory
+Round 1-2: not measured. Round 3: build-all failed at the script, then tsdown-packages (7 TS errors), then tsdown (1 parse error, then 8 + 3 missing exports), then GREEN. The predicted fork-only-symbol dts clusters did not materialise: the dts phases (write-unified-entry-dts 2m28s, cache miss; write-plugin-sdk-entry-dts 58.9s) reported 0 `error TS`.
+
+### Not done / caveats
+- Only `build-all` was run. Tests, `tsc` over test files (test-file debt from stage 1's upstream-take of 71 test files), fork-subsystem tests, and `pnpm check` have NOT been run.
+- Generated docs/config baselines and `fork-config-baseline.json` not regenerated yet.
+- `extensions/diffs/assets/viewer-runtime.js` was modified by the build (generated asset); left uncommitted.
+- Duplicate-declaration scan (TS API, top-level import/decl names) over changed files only found overload false positives plus the two fixed; esbuild syntax gate alone does not catch duplicate imports.
+
+### Next steps
+1. Decide whether to commit the regenerated `viewer-runtime.js`.
+2. Regenerate docs/.generated/config-baseline.*, postgres-schema.generated, fork-config-baseline.json; rebuild.
+3. Typecheck test files and run fork subsystem tests (memory-l3, attestation, exec-policy/seatbelt) and the unit/gateway suites; revisit stage-1 test debt.
+4. Behavior check: start gateway from this build on an isolated port.

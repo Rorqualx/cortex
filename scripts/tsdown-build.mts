@@ -59,7 +59,7 @@ import {
 } from "./lib/tsdown-runtime-cache.mts";
 
 // --- Fork exports ported in (sandbox experiment) ---
-export const TSDOWN_MAX_OLD_SPACE_MB_ENV = "OPENCLAW_TSDOWN_MAX_OLD_SPACE_MB";
+export { TSDOWN_MAX_OLD_SPACE_MB_ENV };
 
 export const TSDOWN_DECLARATION_TOOL_INPUTS = [
   "package.json",

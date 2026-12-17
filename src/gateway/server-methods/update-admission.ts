@@ -30,7 +30,6 @@ import { resolveStartupInstallStatus } from "../../infra/update-install-status.j
 import { resolveUpdateInstallSurface } from "../../infra/update-runner-install-surface.js";
 import type { UpdateRequester } from "../../infra/update-requester-authority.js";
 import type { PreparedCommandOwnerAuthority } from "../../auto-reply/command-owner-facts.js";
-import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { isRestartEnabled } from "../../config/commands.flags.js";
 
 export async function admitGatewayUpdateRequest(
