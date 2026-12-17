@@ -126,11 +126,11 @@ function resetEvaluatedModules(
       return;
     }
     const key = repositoryTestApiPublications.get(node.file);
-    const sqliteKey = sqliteTestSingletonPublications.get(node.file);
+    const sqliteKeys = sqliteTestSingletonPublications.get(node.file) ?? [];
     const executionId = node.id.startsWith("mock:") ? node.id.slice(5) : node.id;
     const execution = executions.get(executionId);
     if (
-      (key || (sqliteKey && !retainedSqlite)) &&
+      (key || (sqliteKeys.length > 0 && !retainedSqlite)) &&
       execution &&
       !execution.external &&
       !retiredExecutions.has(execution)
@@ -141,8 +141,10 @@ function resetEvaluatedModules(
       if (key && publication?.configurable && "value" in publication) {
         Reflect.deleteProperty(globalThis, key);
       }
-      if (sqliteKey && !retainedSqlite) {
-        retireSqliteTestSingleton(sqliteKey, testFiles);
+      if (!retainedSqlite) {
+        for (const sqliteKey of sqliteKeys) {
+          retireSqliteTestSingleton(sqliteKey, testFiles);
+        }
       }
     }
     if (mocked) {
