@@ -5,7 +5,6 @@ import {
   type StageTimingSummary,
 } from "../../../shared/stage-timing.js";
 
-
 export const EMBEDDED_RUN_ATTEMPT_DISPATCH_STAGE = {
   workspace: "attempt-workspace",
   prompt: "attempt-prompt",
@@ -54,22 +53,7 @@ export function logEmbeddedRunStageSummary(
   }
 }
 
-export function formatEmbeddedRunStageSummary(prefix: string, summary: StageTimingSummary): string {
+function formatEmbeddedRunStageSummary(prefix: string, summary: StageTimingSummary): string {
   const stages = formatStageTimings(summary.stages);
   return `${prefix} pid=${process.pid} threadId=${threadId} isMainThread=${isMainThread} totalMs=${summary.totalMs} stages=${stages}`;
-}
-
-export function shouldWarnEmbeddedRunStageSummary(
-  summary: StageTimingSummary,
-  options?: {
-    totalThresholdMs?: number;
-    stageThresholdMs?: number;
-  },
-): boolean {
-  const totalThresholdMs = options?.totalThresholdMs ?? EMBEDDED_RUN_STAGE_WARN_TOTAL_MS;
-  const stageThresholdMs = options?.stageThresholdMs ?? EMBEDDED_RUN_STAGE_WARN_STAGE_MS;
-  return (
-    summary.totalMs >= totalThresholdMs ||
-    summary.stages.some((stage) => stage.durationMs >= stageThresholdMs)
-  );
 }

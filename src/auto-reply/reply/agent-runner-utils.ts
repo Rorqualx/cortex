@@ -53,7 +53,6 @@ import { resolveOriginMessageProvider } from "./origin-routing.js";
 import type { FollowupRun } from "./queue.js";
 import type { InternalFollowupRun } from "./queue/types.js";
 import { readChannelSourceTurnId } from "./source-turn-id.js";
-import { selectApplicableRuntimeConfig, getRuntimeConfigSnapshot, getRuntimeConfigSourceSnapshot } from "../../config/config.js";
 export { resolveModelFallbackOptions } from "./agent-runner-run-params.js";
 
 type EmbeddedReplyRoute = Pick<
@@ -543,14 +542,4 @@ export async function buildEmbeddedRunExecutionParams(params: {
     promptCacheKey: params.promptCacheKey,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
   };
-}
-
-export function resolveQueuedReplyRuntimeConfig(config: OpenClawConfig): OpenClawConfig {
-  return (
-    selectApplicableRuntimeConfig({
-      inputConfig: config,
-      runtimeConfig: getRuntimeConfigSnapshot(),
-      runtimeSourceConfig: getRuntimeConfigSourceSnapshot(),
-    }) ?? config
-  );
 }

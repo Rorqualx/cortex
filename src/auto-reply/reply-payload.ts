@@ -389,16 +389,6 @@ export type ReplyPayloadMetadata = {
   modelFallbackNotice?: true;
   /** Runtime queue decision; successful acceptance can use a client's queue presentation. */
   queueAdmissionNotice?: true | "queued";
-  /** Unresolved mutating tool failure that makes a heartbeat run terminally failed. */
-  heartbeatTerminalToolFailure?: {
-    toolName: string;
-  };
-
-  /** Private scratch must survive reply copies without becoming serializable channel data. */
-  heartbeatScratchProposal?: string;
-
-  /** Host-projected monitoring final; notification policy already normalized its text. */
-  heartbeatReply?: true;
 };
 
 // Source Gateways and native plugin SDK chunks must share the same payload identity.

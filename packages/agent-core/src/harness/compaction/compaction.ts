@@ -5,7 +5,6 @@ import type { CompactionDetails } from "./compaction-details.js";
 import { prepareCompactionEntries } from "./compaction-preparation.js";
 import type { FileOperations } from "./utils.js";
 
-
 export {
   calculateContextTokens,
   getLastAssistantUsage,
@@ -72,7 +71,3 @@ export function prepareCompaction(
 }
 
 export { serializeConversation } from "./utils.js";
-
-export type CompactionSummaryPrompt =
-  | { kind: "turn-prefix" }
-  | { kind: "custom"; instructions: string };

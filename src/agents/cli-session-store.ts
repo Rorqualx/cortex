@@ -24,7 +24,6 @@ import {
 } from "./cli-session.js";
 import type { EmbeddedAgentRunResult } from "./embedded-agent-runner/types.js";
 
-
 type CliSessionStoreTarget = {
   agentId: string;
   provider: string;
@@ -427,12 +426,4 @@ export async function clearCliSessionInStore(
     update: clearEntry,
     onCommitted: clearCachedEntries,
   });
-}
-
-export async function restoreCliSessionForkInStore(
-  params: CliSessionForkStoreParams,
-): Promise<SessionEntry | undefined> {
-  return await patchCliSessionForkBinding(params, (binding) =>
-    binding.forkNextResume === true ? undefined : { ...binding, forkNextResume: true },
-  );
 }

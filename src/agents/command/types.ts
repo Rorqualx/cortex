@@ -271,10 +271,6 @@ export type AgentCommandOpts = {
   suppressPromptPersistence?: boolean;
   /** Gateway/channel ingress can provide a canonical user-turn persistence owner. */
   userTurnTranscriptRecorder?: UserTurnTranscriptRecorder;
-  forceCodeModeTools?: boolean;
-
-  /** Restrict this reconstructed run to restart-safe tools. */
-  forceRestartSafeTools?: boolean;
 };
 
 /** Public ingress clears the same host-owned fields its option type excludes. */

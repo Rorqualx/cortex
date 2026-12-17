@@ -58,7 +58,6 @@ import {
   captureOwnedTranscriptWriteAssertion,
   withOwnedSessionTranscriptWriterFence,
 } from "./transcript-write-context.js";
-import { replaceSessionWithBranchedTranscriptInTransaction } from "./session-accessor.sqlite-transcript-write.kernel.js";
 
 /** Rewrites exact transcript rows after atomically validating their generation and bytes. */
 export async function rewriteTranscriptEventRowsExact(

@@ -30,7 +30,6 @@ import {
 import {
   resolvePluginControlPlaneFingerprint,
   resolvePluginDiscoveryContext,
-  type ResolvePluginControlPlaneContextParams,
 } from "./plugin-control-plane-context.js";
 import {
   createPluginExecutionFrame,

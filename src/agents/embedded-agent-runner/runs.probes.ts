@@ -3,7 +3,6 @@
 import { diagnosticLogger as diag } from "../../logging/diagnostic-runtime.js";
 import type { EmbeddedAgentQueueHandle } from "../../sessions/session-controller.contracts.js";
 
-
 type CompactionProbe = { isCompacting?: () => boolean };
 const reportedCompactingProbeFailures = new WeakSet<CompactionProbe>();
 
@@ -66,13 +65,4 @@ export function resolveEmbeddedRunCompactionSteeringRejection(
     : compacting && handle.messageInjectionV2?.version !== 2
       ? "compaction_in_progress"
       : undefined;
-}
-
-export function canSteerEmbeddedRunDuringCompaction(
-  sessionId: string,
-  handle: CompactionProbe & Pick<EmbeddedAgentQueueHandle, "messageInjectionV2">,
-): boolean {
-  const compacting = isEmbeddedRunHandleCompacting(sessionId, handle);
-  // Only guarded V2 injection can revalidate final dispatch during compaction.
-  return compacting !== undefined && (!compacting || handle.messageInjectionV2?.version === 2);
 }

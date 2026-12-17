@@ -11,7 +11,6 @@ import { normalizeAgentId } from "../routing/session-key.js";
 import { setAgentEffectiveModelPrimary, type AgentModelPrimaryWriteTarget } from "./agent-scope.js";
 import { runOutsidePreparedModelRuntimePluginGenerationScope } from "./prepared-model-runtime-generation-scope.js";
 
-
 const log = createSubsystemLogger("agents/sticky-model-selection");
 let warnedImmutableConfig = false;
 
@@ -105,5 +104,3 @@ export function persistStickyModelSelectionBestEffort(params: {
   });
   return "requested";
 }
-
-export type StickyModelSelectionTarget = ModelSelectionScope;

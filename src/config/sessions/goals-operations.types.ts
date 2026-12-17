@@ -4,7 +4,6 @@ import type {
 } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
 import type { SessionEntry } from "./types.js";
 
-
 export type SessionGoalOperation = { operationId: string } & (
   | {
       action: "start";
@@ -49,10 +48,4 @@ export type SessionGoalManagementCommit = {
   result: SessionGoalOperationResult;
   sessionEntry?: SessionEntry;
   previous?: SessionEntry;
-};
-
-export type SessionGoalOperationLookup = {
-  sessionKey: string;
-  expectedSessionId: string;
-  operation: SessionGoalOperation;
 };

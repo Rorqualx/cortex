@@ -29,7 +29,6 @@ import type { ResolvedSessionMaintenanceConfig } from "./store-maintenance.js";
 import type { TranscriptEntryAnchor } from "./transcript-entry-anchor.js";
 import type { InternalSessionEntry as SessionEntry, SessionCompactionCheckpoint } from "./types.js";
 
-
 /**
  * Session access API for callers that need entries or transcripts without
  * depending on the persisted store layout. Callers provide stable session
@@ -906,10 +905,7 @@ export type {
   SessionLifecycleArtifactCleanupResult,
   SessionLifecycleStoreTarget,
   DeletedAgentSessionEntryPurgeParams,
-  SessionArchivedTranscriptCleanupRule,
   SessionEntryLifecycleMutationResult,
   SessionEntryLifecycleRemoval,
   SessionEntryLifecycleUpsert,
 } from "./session-accessor.lifecycle-types.js";
-
-export type SessionTranscriptWriteTransactionContext = SessionTranscriptRuntimeTarget;

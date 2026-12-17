@@ -26,28 +26,9 @@ export type AgentContextPruningConfig = NonNullable<SchemaAgentDefaultsConfig["c
 export type AgentContextLimitsConfig = NonNullable<SchemaAgentDefaultsConfig["contextLimits"]>;
 
 export type AgentDefaultsConfig = Omit<SchemaAgentDefaultsConfig, "sandbox"> & {
-  /**
-   * Fork: outer run loop retry iteration boundaries. Type-only (not in the strict
-   * schema); read by the embedded runner's retry budget.
-   */
-  runRetries?: AgentRunRetriesConfig;
   /** @deprecated Doctor input only; proactive checks are ordinary automation jobs. */
   heartbeat?: LegacyHeartbeatConfig;
   sandbox?: AgentSandboxConfig;
-};
-export type AgentCompactionMode = NonNullable<AgentCompactionConfig["mode"]>;
-export type AgentCompactionIdentifierPolicy = NonNullable<
-  AgentCompactionConfig["identifierPolicy"]
->;
-export type AgentRunRetriesConfig = {
-  /** Base number of run retry iterations (default: 24). */
-  base?: number;
-  /** Additional run retry iterations per fallback profile (default: 8). */
-  perProfile?: number;
-  /** Minimum limit for run retry iterations (default: 32). */
-  min?: number;
-  /** Maximum limit for run retry iterations (default: 160). */
-  max?: number;
 };
 export type AgentCompactionConfig = NonNullable<SchemaAgentDefaultsConfig["compaction"]>;
 

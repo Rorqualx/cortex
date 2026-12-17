@@ -1,7 +1,6 @@
 import type { Command } from "commander";
 import type { MachineOutputResolver } from "../machine-output-argv.js";
 
-
 export type NamedCommandDescriptor = {
   name: string;
   description: string;
@@ -14,33 +13,3 @@ export type NamedCommandDescriptor = {
 export type RegisteredCommandDescriptor<TArgs extends unknown[] = []> = NamedCommandDescriptor & {
   register: (program: Command, ...args: TArgs) => Promise<void> | void;
 };
-
-export type CommandGroupDescriptorSpec<TArgs extends unknown[] = []> = readonly [
-  commandNames: readonly string[],
-  register: (program: Command, ...args: TArgs) => Promise<void> | void,
-];
-
-export function buildCommandGroupEntries<TArgs extends unknown[]>(
-  descriptors: readonly NamedCommandDescriptor[],
-  specs: readonly CommandGroupDescriptorSpec<TArgs>[],
-  ...args: TArgs
-) {
-  const descriptorsByName = new Map(descriptors.map((descriptor) => [descriptor.name, descriptor]));
-  return specs.flatMap(([commandNames, register]) => {
-    const placeholders: NamedCommandDescriptor[] = [];
-    for (const name of commandNames) {
-      const descriptor = descriptorsByName.get(name);
-      if (!descriptor) {
-        return [];
-      }
-      placeholders.push(descriptor);
-    }
-    return [
-      {
-        names: commandNames,
-        placeholders,
-        register: (program: Command) => register(program, ...args),
-      },
-    ];
-  });
-}

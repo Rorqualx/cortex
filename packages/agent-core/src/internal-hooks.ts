@@ -257,10 +257,6 @@ export function acknowledgeInternalToolResult(value: object): void {
 
 type InternalReadyToolCall = { toolCallId: string; args: unknown };
 
-export function getInternalBeforeToolBatch(agent: object): InternalBeforeToolBatchHook | undefined {
-  return beforeToolBatchByAgent.get(agent);
-}
-
 export type InternalBeforeToolBatchHook = NonNullable<AgentLoopConfig["beforeToolBatch"]>;
 
 const beforeToolBatchByAgent = new WeakMap<object, InternalBeforeToolBatchHook>();

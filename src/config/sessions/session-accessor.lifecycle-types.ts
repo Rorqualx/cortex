@@ -9,7 +9,6 @@ import type { SessionEntryCommitContext } from "./session-entry-commit-context.j
 import type { SessionResetBoundaryRequest } from "./session-reset-boundary-event.js";
 import type { InternalSessionEntry as SessionEntry } from "./types.js";
 
-
 /** Reset is an append: an empty transcript needs the caller's workspace for its header. */
 export type SessionResetBoundaryWrite = SessionResetBoundaryRequest & {
   /** Caller-prepared identity when a lifecycle consumer must reopen this exact window. */
@@ -216,9 +215,4 @@ export type DeletedAgentSessionEntryPurgeParams = {
   agentId: string;
   storeAgentId: string;
   storePath: string;
-};
-
-export type SessionArchivedTranscriptCleanupRule = {
-  reason: "deleted" | "reset";
-  olderThanMs: number;
 };

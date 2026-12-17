@@ -2,8 +2,6 @@
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { CommandQueueAdmissionOptions, CommandQueueWait } from "./command-queue.types.js";
 import { CommandLane, SUBAGENT_LANE_PREFIX, SWARM_LANE_PREFIX } from "./lanes.js";
-import type { CommandQueueEnqueueOptions } from "./command-queue.types.js";
-
 
 export function getDefaultLaneConcurrency(lane: string): number {
   if (lane === "restart-recovery") {
@@ -35,17 +33,6 @@ export type QueueEntry = CommandQueueWait & {
   sessionTarget?: CommandQueueAdmissionOptions["sessionTarget"];
   onWait?: (waitMs: number, queuedAhead: number) => void;
   releaseQueuedAbort?: () => void;
-  taskTimeoutAbortGraceMs?: number;
-
-  taskTimeoutAbortSignal?: AbortSignal;
-
-  taskTimeoutMs?: number;
-
-  taskTimeoutProgressAtMs?: () => number | undefined;
-
-  taskTimeoutReleaseSignal?: AbortSignal;
-
-  taskTimeoutSubscribe?: CommandQueueEnqueueOptions["taskTimeoutSubscribe"];
 };
 
 type QueueFifo = {
@@ -98,7 +85,7 @@ function createQueueFifo(): QueueFifo {
   return { head: undefined, tail: undefined };
 }
 
-export function createLaneQueue(): LaneQueue {
+function createLaneQueue(): LaneQueue {
   return {
     background: createQueueFifo(),
     normal: createQueueFifo(),
@@ -210,9 +197,3 @@ export function getQueueState() {
 export function normalizeLane(lane: string): string {
   return lane.trim() || CommandLane.Main;
 }
-
-export type CommandLaneTaskMarker = Readonly<{
-  lane: string;
-  taskId: number;
-  generation: number;
-}>;

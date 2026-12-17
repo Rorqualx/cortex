@@ -314,10 +314,9 @@ export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | 
   ) {
     backfillCronRunLogEntryJson(db);
   }
-  // Fork: model-catalog response-probe discovery provenance.
-  ensureColumn(db, "model_catalog_discovered", "source TEXT NOT NULL DEFAULT 'models'");
-  if (ensureColumns(db, columns.acpReplay).length > 0 || repairHistoricalRows) {
-    backfillAcpReplayEstimatedBytes(db);
+  const addedAcpReplayColumns = ensureColumns(db, columns.acpReplay).length > 0;
+  if (addedAcpReplayColumns || repairHistoricalRows) {
+    backfillAcpReplayEstimatedBytes(db, addedAcpReplayColumns);
   }
   const addedCronJobColumns = ensureColumns(db, columns.cronJobs);
   if (

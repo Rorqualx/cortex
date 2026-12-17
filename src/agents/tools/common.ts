@@ -13,7 +13,6 @@ import type {
 } from "../../../packages/agent-core/src/types.js";
 import { readSnakeCaseParamRaw } from "../../param-key.js";
 import { ToolAuthorizationError, ToolInputError } from "../tool-input-error.js";
-import { textResult } from "./tool-results.js";
 
 export { ToolAuthorizationError, ToolInputError };
 export { asNonArrayRecord as asToolParamsRecord } from "@openclaw/normalization-core/record-coerce";
@@ -412,11 +411,4 @@ export function parseAvailableTags(raw: unknown): AvailableTag[] | undefined {
     );
   // Return undefined instead of empty array to avoid accidentally clearing all tags
   return result.length ? result : undefined;
-}
-
-export function failedTextResult<TDetails extends { status: "failed" }>(
-  text: string,
-  details: TDetails,
-): AgentToolResult<TDetails> {
-  return textResult(text, details);
 }

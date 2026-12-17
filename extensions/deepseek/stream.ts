@@ -1,10 +1,5 @@
 import type { ProviderWrapStreamFnContext } from "openclaw/plugin-sdk/plugin-entry";
-import {
-  createDeepSeekV4OpenAICompatibleThinkingWrapper,
-  type DeepSeekV4ReasoningEffort,
-  type DeepSeekV4ThinkingLevel,
-} from "openclaw/plugin-sdk/provider-stream-shared";
-import { isDeepSeekV4ModelRef } from "./models.js";
+import { createDeepSeekV4OpenAICompatibleThinkingWrapper } from "openclaw/plugin-sdk/provider-stream-shared";
 
 // api.deepseek.com accepts the full reasoning_effort enum {low,medium,high,xhigh,
 // max} (verified live), so pass the level through instead of collapsing to
@@ -36,7 +31,12 @@ export function createDeepSeekV4ThinkingWrapper(
   return createDeepSeekV4OpenAICompatibleThinkingWrapper({
     baseStreamFn,
     thinkingLevel,
-    shouldPatchModel: isDeepSeekV4ModelRef,
-    resolveReasoningEffort: resolveDeepSeekReasoningEffort,
+    shouldPatchModel: (model) => model.provider === "deepseek" && model.reasoning,
+    resolveReasoningEffort: (level) => {
+      if (level === "minimal" || level === "low") {
+        return "low";
+      }
+      return level === "max" ? "max" : "high";
+    },
   });
 }

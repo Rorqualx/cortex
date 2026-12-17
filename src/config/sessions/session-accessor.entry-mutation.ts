@@ -59,7 +59,6 @@ import { captureSessionStoreReadCandidates } from "./session-store-target-invent
 import { normalizeStoreSessionKey } from "./store-entry.js";
 import { captureSessionTranscriptStorageEnvironment } from "./transcript-target-binding.js";
 import type { InternalSessionEntry as SessionEntry } from "./types.js";
-
 export {
   recordInboundSessionMeta,
   updateSessionLastRoute,
@@ -594,12 +593,4 @@ export async function markSessionAbortTarget(params: {
     }
     throw error;
   }
-}
-
-export function cloneSessionEntries(
-  store: Record<string, SessionEntry>,
-): Record<string, SessionEntry> {
-  return Object.fromEntries(
-    Object.entries(store).map(([sessionKey, entry]) => [sessionKey, { ...entry }]),
-  );
 }

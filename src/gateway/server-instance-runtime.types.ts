@@ -16,7 +16,6 @@ import type { AgentRunRequest } from "./server-methods/agent-request-types.js";
 import type { GatewayClient } from "./server-methods/client-types.js";
 
 
-
 export type GatewayInstanceAgentDispatchOptions = {
   /** Host-issued source authority for independently accepted native work. */
   operatorRunAuthority?: AdmittedRunOperatorAuthority;

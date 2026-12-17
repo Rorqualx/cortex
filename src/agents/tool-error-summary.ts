@@ -6,6 +6,7 @@
 import { normalizeOptionalLowercaseString } from "@openclaw/normalization-core/string-coerce";
 import type { FileTarget } from "./tool-mutation.js";
 
+
 export type ProcessTerminalDiagnostic = {
   kind: "process";
   sessionId: string;
@@ -20,7 +21,11 @@ export type ProcessTerminalDiagnostic = {
 
 export type ToolErrorSummary = {
   toolName: string;
+  /** The catalog tool a Tool Search dispatcher called; warnings name it instead of the dispatcher. */
+  dispatchedToolName?: string;
   executionStarted?: boolean;
+  /** The call named no tool this run has, so no later call can share its tool identity. */
+  unknownTool?: true;
   meta?: string;
   errorCode?: string;
   error?: string;
@@ -35,13 +40,9 @@ export type ToolErrorSummary = {
   terminalDiagnostic?:
     | ProcessTerminalDiagnostic
     | { kind: "timeout"; timeoutMs: number; partialResults?: number };
-  /** The call named no tool this run has, so no later call can share its tool identity. */
-  unknownTool?: true;
 };
 
-export type ToolRecoverySummary = Pick<ToolErrorSummary, "toolName">;
-
-const EXEC_LIKE_TOOL_NAMES = new Set(["exec", "bash"]);
+const EXEC_LIKE_TOOL_NAMES = new Set(["exec", "bash", "node_exec", "gateway_exec", "sandbox_exec"]);
 
 /** Detects shell-execution tools that share retry and mutation semantics. */
 export function isExecLikeToolName(toolName: string): boolean {
@@ -91,3 +92,5 @@ export function createToolValidationErrorSummary(toolName: string): string | und
 export function summarizeToolValidationError(summary: ToolErrorSummary): string | undefined {
   return readToolValidationErrorSummary(summary.validationErrorSummary);
 }
+
+export type ToolRecoverySummary = Pick<ToolErrorSummary, "toolName">;

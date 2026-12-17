@@ -79,7 +79,7 @@ import {
   resolveSessionSubscriptionKey,
   resolveSessionSubscriptionKeys,
 } from "./session-subscription-keys.js";
-import type { ChatAbortControllerEntry } from "./chat-abort.types.js";
+
 
 export { resolveAgentRunExpiresAtMs, resolveChatRunExpiresAtMs } from "./chat-run-deadline.js";
 
@@ -694,16 +694,5 @@ export type RestartRecoveryCandidate = {
   sessionKey: string;
   sessionId: string;
   observedAt?: number;
-}
-
-export function isChatAbortControllerEntryAbortable(entry: ChatAbortControllerEntry): boolean {
-  if (entry.controller.signal.aborted) {
-    return false;
-  }
-  try {
-    return entry.isAbortable?.(entry) !== false;
-  } catch {
-    return false;
-  }
 }
 export type { ChatAbortControllerEntry } from "./chat-abort.types.js";

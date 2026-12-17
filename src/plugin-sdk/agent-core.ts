@@ -123,7 +123,6 @@ export type {
   BranchSummaryResult,
   CompactionDetails,
   CompactionPreparation,
-  CompactionSummaryPrompt,
   CompactionResult,
   CompactionSettings,
   ContextUsageEstimate,

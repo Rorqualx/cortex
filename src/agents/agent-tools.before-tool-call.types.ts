@@ -16,7 +16,6 @@ import type { SessionControllerWatchdogAttempt } from "../sessions/session-contr
 import type { SkillSnapshot, SkillTelemetrySource, SkillUsagePath } from "../skills/types.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import type { ToolOutcomeObserver } from "./tool-outcome-observation.js";
-import type { AgentTool } from "./runtime/index.js";
 
 export type HookContext = {
   /** Host-owned workspace attribution barrier, captured for this exact run. */
@@ -127,14 +126,3 @@ export type HookOutcome =
       approvalResolution?: PluginApprovalResolution;
       deferredApproval?: DeferredPluginToolApproval;
     };
-
-export type ToolOutcomeObservation = {
-  toolName: string;
-  argsHash: string;
-  resultHash: string;
-  resultContentSource?: AgentTool["resultContentSource"];
-  /** Monotonic model-call order within the owning embedded run. */
-  toolCallOrdinal?: number;
-  terminalPresentation?: string;
-  presentationOnly?: boolean;
-}

@@ -9,7 +9,6 @@ import type { SessionParticipantIdentity } from "./session-participant-identity.
 import type { SessionSharingExpectedEntry } from "./session-sharing-authority.types.js";
 import type { SessionEntry, SessionProfileInvolvement } from "./types.js";
 
-
 export type SessionMetadataExpectedEntry = SessionSharingExpectedEntry &
   Pick<SessionEntry, "lifecycleRevision">;
 export type SessionOwnerAssignParams = {
@@ -192,8 +191,3 @@ export type SessionSharingCommitReceipt = {
   /** Private producer postimages; never included in session row notifications. */
   entryMetadata?: readonly SessionEntryMetadataReceipt[];
 };
-
-export type SessionCollaborationMutation = Exclude<
-  keyof SessionSharingWorkerOperations,
-  "category.prepare" | "category.apply" | "involvement"
->;

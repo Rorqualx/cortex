@@ -3,7 +3,6 @@ import {
   readAgentRunAbortCause,
 } from "../agents/run-termination.js";
 
-
 /** The owner's recorded cause, else the cause the abort reason carries. */
 export function resolveChatAbortDiagnosticReason(
   signal: AbortSignal,
@@ -11,5 +10,4 @@ export function resolveChatAbortDiagnosticReason(
 ): ChatAbortDiagnosticReason {
   return entry?.abortDiagnosticReason ?? readAgentRunAbortCause(signal.reason);
 }
-
-export type { ChatAbortDiagnosticReason };
+export type { ChatAbortDiagnosticReason } from "../agents/run-termination.js";

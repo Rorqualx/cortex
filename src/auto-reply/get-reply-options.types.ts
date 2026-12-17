@@ -356,15 +356,10 @@ export type GetReplyOptions = {
   streamReasoningInNonStreamModes?: boolean;
   /** Called when a thinking/reasoning block ends. */
   onReasoningEnd?: () => Promise<ProgressCallbackResult> | ProgressCallbackResult;
-  /** Called when a new assistant message starts (e.g., after tool call or thinking block). */
-  onAssistantMessageStart?: () => Promise<ProgressCallbackResult> | ProgressCallbackResult;
-  /**
-   * Called when a model-visible assistant turn commits to the transcript. Lets a
-   * channel deliver turns produced outside an active dispatch (e.g. a steered
-   * follow-up turn injected into an already-running embedded run). Receives the
-   * persisted assistant message.
-   */
-  onAssistantMessagePersisted?: (message: unknown) => Promise<void> | void;
+  /** Opens a new preview scope. When supplied, the index also identifies its delivered replies. */
+  onAssistantMessageStart?: (
+    assistantMessageIndex?: number,
+  ) => Promise<ProgressCallbackResult> | ProgressCallbackResult;
   /** Called synchronously when a block reply is logically emitted, before async
    * delivery drains. Useful for channels that need to rotate preview state at
    * block boundaries without waiting for transport acks. */
@@ -535,8 +530,4 @@ export type GetReplyOptions = {
   timeoutOverrideSeconds?: number;
   /** Millisecond run timeout override; takes precedence over seconds (0 = no timeout). */
   timeoutOverrideMs?: number;
-  isHeartbeat?: boolean;
-
-  /** Wording only; heartbeat visibility/suppression semantics stay on isHeartbeat. */
-  useHeartbeatFailureCopy?: boolean;
 };

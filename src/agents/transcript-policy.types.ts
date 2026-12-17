@@ -25,7 +25,4 @@ export type TranscriptPolicy = {
   validateGeminiTurns: boolean;
   validateAnthropicTurns: boolean;
   allowSyntheticToolResults: boolean;
-  appendOnlyRuntimeContext?: boolean;
-
-  inHistorySystemUpdates?: boolean;
 };

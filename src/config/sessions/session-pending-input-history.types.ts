@@ -1,7 +1,6 @@
 import type { SessionPendingInputRow } from "./session-pending-input.types.js";
 import type { InternalSessionEntry, PersistedSessionRunStatus } from "./types.js";
 
-
 export type PendingInputHistoryTerminalCheck = (
   runId: string,
   status: PersistedSessionRunStatus,
@@ -44,20 +43,3 @@ export type PendingInputOrphansWorkerInput = Omit<
   lifecycleGeneration: string;
 };
 export type PendingInputOrphanTarget = { sessionKey: string; sessionId: string };
-
-export type PendingInputCustodyCandidate = Pick<
-  SessionPendingInputRow,
-  "input_id" | "session_key" | "session_id" | "lifecycle_generation"
->;
-
-export type PendingInputHistoryGrant = {
-  kind: "pending-input-history-custody";
-  candidates: PendingInputCustodyCandidate[];
-  currentSessionId?: string;
-  protected?: SharedArrayBuffer;
-};
-
-export type PendingInputHistoryReceipt = {
-  kind: "pending-input-history-interrupted";
-  ids: string[];
-};

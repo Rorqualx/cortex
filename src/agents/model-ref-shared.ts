@@ -2,8 +2,6 @@ import { normalizeProviderId } from "@openclaw/model-catalog-core/provider-id";
 import { normalizeLowercaseStringOrEmpty } from "@openclaw/normalization-core/string-coerce";
 import type { ManifestModelIdNormalizationSource } from "../plugins/manifest-model-id-normalization.js";
 import { modelKey } from "../shared/model-key.js";
-import { createStaticProviderModelIdNormalizer } from "./model-selection-normalize.js";
-import { normalizeConfiguredProviderCatalogModelRef } from "@openclaw/model-catalog-core/provider-model-id-normalization";
 export {
   findNormalizedProviderKey,
   normalizeProviderId,
@@ -49,15 +47,4 @@ export function formatLiteralProviderPrefixedModelRef(provider: string, modelRef
     return trimmedRef;
   }
   return normalizedRef.startsWith(`${providerId}/`) ? `${providerId}/${trimmedRef}` : trimmedRef;
-}
-
-export function createConfiguredProviderCatalogModelIdNormalizer(
-  options: ProviderModelIdNormalizationOptions = {},
-): (provider: string, model: string) => string {
-  let normalizeStatic: ReturnType<typeof createStaticProviderModelIdNormalizer> | undefined;
-  return (provider, model) =>
-    normalizeConfiguredProviderCatalogModelRef(
-      // Empty operations never prepare policies; default scalar readers retain their current scope.
-      (normalizeStatic ??= createStaticProviderModelIdNormalizer(options))(provider, model),
-    );
 }

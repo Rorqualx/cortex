@@ -1,4 +1,6 @@
-import { escapeRegExp } from "../shared/regexp.js";/** Token that marks a heartbeat response as an acknowledgement with no user notification. */
+import { escapeRegExp } from "../shared/regexp.js";
+
+/** Token that marks a heartbeat response as an acknowledgement with no user notification. */
 export const HEARTBEAT_TOKEN = "HEARTBEAT_OK";
 /** Token that marks an auto-reply response as intentionally silent. */
 export const SILENT_REPLY_TOKEN = "NO_REPLY";
@@ -14,11 +16,9 @@ export function isInternalFormattingArtifact(text: string | undefined): boolean 
 }
 
 /** Returns true only for the exact, case-insensitive whole-reply control token. */
-export function isSilentReplyText(text?: string): boolean {
+export function isSilentReplyText(text?: string, token: string = SILENT_REPLY_TOKEN): boolean {
   const trimmed = text?.trim();
-  return (
-    trimmed?.length === SILENT_REPLY_TOKEN.length && trimmed.toUpperCase() === SILENT_REPLY_TOKEN
-  );
+  return trimmed?.length === token.length && trimmed.toUpperCase() === token.toUpperCase();
 }
 
 function isSilentReplyJsonText(text: string | undefined, token: string): boolean {

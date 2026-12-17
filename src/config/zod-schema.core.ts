@@ -445,8 +445,6 @@ const ModelsConfigObjectSchema = z.strictObject({
   mode: z.union([z.literal("merge"), z.literal("replace")]).optional(),
   providers: ModelProvidersSchema.optional(),
   catalogRefresh: ModelCatalogRefreshConfigSchema,
-  // Gateway background model-discovery cadence in hours (default 24, 0 = off).
-  refreshIntervalHours: z.number().min(0).optional(),
   usage: z.strictObject({ cacheTtlMs: z.number().int().nonnegative().optional() }).optional(),
 });
 

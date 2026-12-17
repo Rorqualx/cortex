@@ -633,27 +633,6 @@ export const OpenClawSchemaShape = {
           maxSkillFileBytes: z.number().int().min(0).optional(),
         })
         .optional(),
-      // Fork: Skill Workshop was replaced by Skill Forge; skills.workshop is a
-      // retired key repaired by the skills.workshop->skills.forge doctor migration.
-      forge: z
-        .strictObject({
-          // Fork: Skill Forge promote/retire approval (src/skill-forge/approval-policy.ts).
-          approvalPolicy: z.union([z.literal("pending"), z.literal("auto")]).optional(),
-          // Fork: auto-invoke promoted recovery skills on matching tool errors.
-          autoInvoke: z.boolean().optional(),
-          /** Autonomous Skill Workshop learning. */
-          autonomous: z
-            .strictObject({
-              /** "auto" lets agents save and update Workshop skills; "off" disables autonomous learning. */
-              mode: z.union([z.literal("off"), z.literal("auto")]).optional(),
-              /** Post background review notices to supported channels. Default: false. */
-              channelNotices: z.boolean().optional(),
-            })
-            .optional(),
-          /** Maximum Workshop skill file size in bytes. */
-          maxSkillBytes: z.number().int().min(1).optional(),
-        })
-        .optional(),
       entries: z.record(z.string(), SkillEntrySchema).optional(),
     })
     .optional(),

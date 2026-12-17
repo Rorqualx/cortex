@@ -1,5 +1,4 @@
-import type { HeartbeatRunner } from "../infra/heartbeat-runner.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";export type GatewayRuntimeServiceLogger = {
+export type GatewayRuntimeServiceLogger = {
   child: (name: string) => {
     info: (message: string) => void;
     warn: (message: string) => void;
@@ -7,10 +6,3 @@ import type { OpenClawConfig } from "../config/types.openclaw.js";export type Ga
   };
   error: (message: string) => void;
 };
-
-export function createNoopHeartbeatRunner(): HeartbeatRunner {
-  return {
-    stop: () => {},
-    updateConfig: (_cfg: OpenClawConfig) => {},
-  };
-}

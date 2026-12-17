@@ -1,6 +1,5 @@
 import type { ModelFetchOptions } from "@openclaw/ai";
 
-
 /** Max bytes for an entire JSON body synthesized into SSE frames. Prevents OOM
  *  when a hostile streaming endpoint returns a never-ending JSON response
  *  without Content-Length. */
@@ -242,14 +241,4 @@ export function prepareOpenAISdkSseResponse(
 
 export function isProviderJsonContentType(contentType: string): boolean {
   return /\bapplication\/json\b/i.test(contentType) || /\+json\b/i.test(contentType);
-}
-
-export function findSseEventBoundary(
-  buffer: string,
-  startIndex = 0,
-): { index: number; length: number } | undefined {
-  const delimiter = /\r\n\r\n|\n\n|\r\r/g;
-  delimiter.lastIndex = startIndex;
-  const match = delimiter.exec(buffer);
-  return match ? { index: match.index, length: match[0].length } : undefined;
 }

@@ -25,7 +25,7 @@ import {
   type SessionTranscriptTree,
 } from "../../config/sessions/transcript-tree.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { loadSessionEntry } from "../session-utils.js";
+import { loadGatewaySessionEntryReadOnlyInWorker } from "../session-utils-store-worker.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -317,7 +317,11 @@ async function handleChatBranchRequest(opts: GatewayRequestHandlerOptions): Prom
   } = params as ChatBranchParams;
   const agentIdOverride = typeof agentId === "string" ? agentId : undefined;
 
-  const { entry, storePath } = loadSessionEntry(sessionKey, { agentId: agentIdOverride });
+  const { entry, storePath } = await loadGatewaySessionEntryReadOnlyInWorker({
+    cfg: opts.context.getRuntimeConfig(),
+    key: sessionKey,
+    agentId: agentIdOverride,
+  });
   const sessionId = entry?.sessionId;
   if (!sessionId) {
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "Session not found"));
@@ -470,7 +474,11 @@ async function handleChatBranchesRequest(opts: GatewayRequestHandlerOptions): Pr
   const { sessionKey, agentId } = params as ChatBranchesParams;
   const agentIdOverride = typeof agentId === "string" ? agentId : undefined;
 
-  const { entry, storePath } = loadSessionEntry(sessionKey, { agentId: agentIdOverride });
+  const { entry, storePath } = await loadGatewaySessionEntryReadOnlyInWorker({
+    cfg: opts.context.getRuntimeConfig(),
+    key: sessionKey,
+    agentId: agentIdOverride,
+  });
   const sessionId = entry?.sessionId;
   // Session not yet created (new thread with no messages) — return empty branches
   if (!sessionId) {

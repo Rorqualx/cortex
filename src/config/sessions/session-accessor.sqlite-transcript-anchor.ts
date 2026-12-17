@@ -32,8 +32,6 @@ import {
 import { readMessageIdempotencyKey } from "./transcript-message-identity.js";
 import { TRANSCRIPT_INSERT_BATCH_SIZE } from "./transcript-payload.js";
 import type { InternalSessionEntry } from "./types.js";
-import { resolveSqliteTranscriptScope, toDatabaseOptions } from "./session-accessor.sqlite-scope.js";
-import { openOpenClawAgentDatabase } from "../../state/openclaw-agent-db.js";
 
 export type TranscriptSourceAuthority = Pick<
   InternalSessionEntry,
@@ -420,21 +418,5 @@ export function createTranscriptEntryAnchor(params: {
     effectiveParentId: row.parent_id,
     activeMessagePosition: row.message_position,
     ...(idempotencyKey ? { idempotencyKey } : {}),
-  });
-}
-
-export function readActiveTranscriptEntryAnchor(params: {
-  agentId?: string;
-  sessionId: string;
-  sessionKey: string;
-  storePath?: string;
-  entryId: string;
-}): TranscriptEntryAnchor | undefined {
-  const resolved = resolveSqliteTranscriptScope(params);
-  const database = openOpenClawAgentDatabase(toDatabaseOptions(resolved));
-  return readActiveTranscriptEntryAnchorInTransaction({
-    database,
-    resolved,
-    entryId: params.entryId,
   });
 }

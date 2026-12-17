@@ -13,10 +13,6 @@ export type SessionTranscriptTurnExpectedState = {
   expectedWriterRunId?: string;
   abortedLastRun: boolean | undefined;
   status: PersistedSessionRunStatus | undefined;
-  /** Fences recovery-only transcript writes against concurrent ownership changes. */
-  mainRestartRecoveryCycleId: string | undefined;
-
-  mainRestartRecoveryRevision: number | undefined;
 };
 
 /** Lifecycle fields committed with an accepted transcript turn. */
@@ -36,5 +32,4 @@ export type SessionTranscriptTurnLifecyclePatch = {
   startedAt?: number;
   status?: PersistedSessionRunStatus;
   updatedAt?: number;
-  mainRestartRecovery?: SessionEntry["mainRestartRecovery"];
 };

@@ -25,14 +25,6 @@ export function stripToolMessages(messages: unknown[], { allResultRoles = false 
   });
 }
 
-/**
- * Sanitize text content to strip tool call markers and thinking tags.
- * This ensures user-facing text doesn't leak internal tool representations.
- */
-export function sanitizeTextContent(text: string): string {
-  return sanitizeAssistantVisibleTextWithProfile(text, "history");
-}
-
 export function extractStoredAssistantText(message: unknown): string | undefined {
   const entry = asOptionalObjectRecord(message);
   if (entry?.role !== "assistant") {

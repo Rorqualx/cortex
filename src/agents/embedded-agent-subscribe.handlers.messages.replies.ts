@@ -7,7 +7,6 @@ import type { ReplyDirectiveParseResult } from "../auto-reply/reply/reply-direct
 import type { BlockReplyPayload } from "./embedded-agent-payloads.js";
 import type { EmbeddedAgentSubscribeState } from "./embedded-agent-subscribe.handlers.types.js";
 
-
 type PendingToolMediaState = Pick<
   EmbeddedAgentSubscribeState,
   | "pendingToolMediaUrls"
@@ -212,24 +211,4 @@ export function resolveManagedStreamMediaUrls(
   return uniqueStrings(
     mediaUrls.filter((url) => state.pendingToolMediaTrustByUrl.get(url.trim()) === true),
   );
-}
-
-export function mergeReplyDirectiveResults(
-  first: ReplyDirectiveParseResult | null | undefined,
-  second: ReplyDirectiveParseResult | null | undefined,
-): ReplyDirectiveParseResult | null {
-  if (!first) {
-    return second ?? null;
-  }
-  if (!second) {
-    return first;
-  }
-  return {
-    text: `${first.text ?? ""}${second.text ?? ""}`,
-    replyToId: second.replyToId ?? first.replyToId,
-    replyToCurrent: first.replyToCurrent || second.replyToCurrent,
-    replyToTag: first.replyToTag || second.replyToTag,
-    audioAsVoice: first.audioAsVoice || second.audioAsVoice || undefined,
-    isSilent: first.isSilent || second.isSilent,
-  };
 }

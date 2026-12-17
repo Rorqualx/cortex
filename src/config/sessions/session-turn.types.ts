@@ -27,7 +27,6 @@ import type {
   SessionTranscriptTurnLifecyclePatch,
 } from "./session-transcript-turn-lifecycle.types.js";
 import type { SessionEntry } from "./types.js";
-
 export type SqliteExpectedSessionTranscriptTurnResult = {
   runtimeTarget?: ResolvedSessionTranscriptRuntimeTarget;
   voiceSession?: ClientVoiceSessionRecord;
@@ -114,12 +113,4 @@ export type SessionTurnCommitted = {
   custody?: SessionPendingInputWorkerReceipt;
   authority?: import("./session-pending-input-authority.js").SessionPendingInputAuthorityFacts;
   publication?: SessionEntryReplacementPublication;
-};
-
-export type IncognitoSessionTurnOperations = {
-  "session.turn.prepare": {
-    input: SessionTurnPlan;
-    output: ReturnType<typeof import("./session-turn.worker.js").prepareSessionTurn>;
-  };
-  "session.turn.commit": { input: SessionTurnPlan; output: SessionTurnCommitted };
 };

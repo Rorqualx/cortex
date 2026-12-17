@@ -1,6 +1,5 @@
 import type { DatabaseFileIdentity } from "../infra/sqlite-worker-identity.js";
 
-
 export type TrajectoryRuntimeRetentionPolicy = {
   maxGlobalRuntimeBytes?: number;
   trajectoryArchiveGuard?: boolean;
@@ -47,5 +46,3 @@ export type TrajectoryRetentionWorkerInput = {
   input: TrajectoryRuntimeRetentionInput;
   now: number;
 };
-
-export type TrajectoryRuntimeRetentionLease = { trajectoryRetentionLease: SharedArrayBuffer };

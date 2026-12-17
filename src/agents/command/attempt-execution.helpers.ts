@@ -362,16 +362,14 @@ function formatFallbackTurns(
 }
 
 /** Prefer the harvested summary, then retain recent turns within the fallback prompt budget. */
-export function buildClaudeCliFallbackContextPrelude(params: {
-  cliSessionId: string | undefined;
-  homeDir?: string;
-  charBudget?: number;
-}): string {
-  const sessionId = params.cliSessionId?.trim();
-  if (!sessionId) {
+export async function buildClaudeCliFallbackContextPrelude(
+  entry: Parameters<typeof resolveClaudeCliHistoryBinding>[0],
+): Promise<string> {
+  const binding = resolveClaudeCliHistoryBinding(entry);
+  if (!binding) {
     return "";
   }
-  const seed = readClaudeCliFallbackSeed({ cliSessionId: sessionId, homeDir: params.homeDir });
+  const seed = await readClaudeCliFallbackSeed(binding);
   if (!seed) {
     return "";
   }
