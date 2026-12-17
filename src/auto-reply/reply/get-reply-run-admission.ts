@@ -409,50 +409,7 @@ export async function prepareReplyRunAdmission(context: PreparedReplyRunContext)
       ? embeddedAgentRuntime?.resolveActiveEmbeddedRunBySessionFile(
           preparedSessionState.sessionFile,
         )
-      : "not-heartbeat";
-  if (heartbeatPreemption === "timed-out") {
-    return finishReplyPreparation(typing, () => ({ text: REPLY_RUN_STILL_SHUTTING_DOWN_TEXT }));
-  }
-  const visibleTurnPreemptsHeartbeat = heartbeatPreemption === "drained";
-  if (visibleTurnPreemptsHeartbeat && rawActiveSessionIdForInterrupt) {
-    // Steering-delta capture (daily-research 2026-08-30 QW-C): the moment a
-    // visible turn redirects an in-flight heartbeat run is high-signal data
-    // for skill distillation. Queue a throttled, best-effort forge capture —
-    // never blocks or throws into the reply path.
-    queueSteeringPreemptCapture({
-      sessionId: rawActiveSessionIdForInterrupt,
-      sessionFile: preparedSessionState.sessionFile,
-      sessionKey,
-      workspaceDir: context.workspaceDir,
-      debug: (message) => logVerbose(message),
-    });
-  }
-  if (
-    activeRunQueueMode === "interrupt" &&
-    !isRoomEvent &&
-    sessionLaneKey &&
-    (laneSize > 0 || activeSessionIdForInterrupt)
-  ) {
-    // Keyless runs use an incarnation-unique sessionId lane; session-key lanes can be shared.
-    const cleared = sessionKey
-      ? (await import("./queue/cleanup.js")).clearSessionLifecycleLanes({
-          keys: [sessionKey],
-          agentId,
-          sessionKey,
-          assertCurrent: () => {},
-        })
-      : clearCommandLane(sessionLaneKey);
-    logVerbose(`Cleared ${cleared} queued command(s) before interrupting ${sessionLaneKey}`);
-  }
-  const agentHarnessPolicy = useFastReplyRuntime
-    ? undefined
-    : resolveAgentHarnessPolicy({
-        provider,
-        modelId: model,
-        config: cfg,
-        agentId,
-        sessionKey: context.runtimePolicySessionKey,
-      });
+      : undefined;
   const resolveRuntimeAuthProfile = async () => {
     const job = opts?.scheduledAutomation?.job;
     const payloadModel = job?.payload.kind === "agentTurn" ? job.payload.model : undefined;
