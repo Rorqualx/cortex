@@ -26,6 +26,13 @@ export type ChatModelSelectState = {
   defaultDisplay: string;
   defaultLabel: string;
   options: ChatModelSelectOption[];
+  /**
+   * Display-only label for the model that actually served the latest run when
+   * an automatic model fallback made it differ from the selected model. Never
+   * used as the picker value — the picker keeps showing/committing the
+   * selected model so `/model` remains the source of the override.
+   */
+  activeModelLabel: string;
 };
 
 function resolveActiveSessionRow(state: ChatModelSelectStateInput) {
@@ -86,6 +93,39 @@ function buildChatModelOptions(
   return options;
 }
 
+/**
+ * Resolve the display label for the model that actually served the latest run.
+ * Returns "" when no distinct fallback-active model is recorded (the selected
+ * model is then the honest answer).
+ */
+export function resolveChatActiveModelLabel(state: ChatModelSelectStateInput): string {
+  const catalog = state.chatModelCatalog ?? [];
+  const activeRow = resolveActiveSessionRow(state);
+  if (!activeRow) {
+    return "";
+  }
+  const activeModel = resolvePreferredServerChatModelValue(
+    activeRow.activeModel,
+    activeRow.activeModelProvider,
+    catalog,
+  );
+  if (!activeModel) {
+    return "";
+  }
+  const selectedModel = resolvePreferredServerChatModelValue(
+    activeRow.model,
+    activeRow.modelProvider,
+    catalog,
+  );
+  if (activeModel === selectedModel) {
+    return "";
+  }
+  const displayLookup = buildCatalogDisplayLookup(
+    catalog.filter((entry) => entry.available !== false),
+  );
+  return formatCatalogChatModelDisplayFromLookup(activeModel, displayLookup) || activeModel;
+}
+
 export function resolveChatModelSelectState(
   state: ChatModelSelectStateInput,
 ): ChatModelSelectState {
@@ -101,5 +141,6 @@ export function resolveChatModelSelectState(
     defaultDisplay,
     defaultLabel: defaultModel ? `Default (${defaultDisplay})` : "Default model",
     options: buildChatModelOptions(catalog, displayLookup, currentOverride, defaultModel),
+    activeModelLabel: resolveChatActiveModelLabel(state),
   };
 }

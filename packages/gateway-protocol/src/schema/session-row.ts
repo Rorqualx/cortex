@@ -295,6 +295,9 @@ const gatewaySessionRowOptionalFields = {
   placement: Type.Optional(SessionPlacementSchema),
   modelProvider: Type.Optional(Type.String()),
   model: Type.Optional(Type.String()),
+  /** Model that actually served the latest run when it differs from the selected model (auto-fallback). */
+  activeModel: Type.Optional(Type.String()),
+  activeModelProvider: Type.Optional(Type.String()),
   modelSelectionLocked: Type.Optional(Type.Boolean()),
   agentRuntime: Type.Optional(GatewayAgentRuntimeSchema),
   contextTokens: Type.Optional(Type.Number()),

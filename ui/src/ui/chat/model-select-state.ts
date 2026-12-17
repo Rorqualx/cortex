@@ -1,12 +1,5 @@
 // Chat model select state derivation.
 import { formatFastModeCurrentStatus } from "../../../../src/shared/fast-mode.js";
-import type {
-  FastMode,
-  GatewaySessionRow,
-  ModelCatalogEntry,
-  SessionsListResult,
-} from "../types.ts";
-import { pushUniqueTrimmedSelectOption } from "../select-options.ts";
 import {
   buildCatalogDisplayLookup,
   buildChatModelOptionFromLookup,
@@ -17,6 +10,13 @@ import {
   normalizeChatModelOverrideValue,
   resolvePreferredServerChatModelValue,
 } from "../chat-model-ref.ts";
+import { pushUniqueTrimmedSelectOption } from "../select-options.ts";
+import type {
+  FastMode,
+  GatewaySessionRow,
+  ModelCatalogEntry,
+  SessionsListResult,
+} from "../types.ts";
 
 type ChatModelSelectStateInput = {
   agentDefaultModel?: string;
@@ -38,6 +38,13 @@ type ChatModelSelectState = {
   defaultDisplay: string;
   defaultLabel: string;
   options: ChatModelSelectOption[];
+  /**
+   * Display-only label for the model that actually served the latest run when
+   * an automatic model fallback made it differ from the selected model. Never
+   * used as the picker value — the picker keeps showing/committing the
+   * selected model so `/model` remains the source of the override.
+   */
+  activeModelLabel: string;
 };
 
 export type ChatFastModeSelectValue = "" | "on" | "off" | "auto";
@@ -75,6 +82,39 @@ const FAST_MODE_PROVIDER_IDS = new Set(["anthropic", "minimax", "minimax-portal"
 
 function resolveActiveSessionRow(state: ChatModelSelectStateInput) {
   return state.sessionsResult?.sessions?.find((row) => row.key === state.sessionKey);
+}
+
+/**
+ * Resolve the display label for the model that actually served the latest run.
+ * Returns "" when no distinct fallback-active model is recorded (the selected
+ * model is then the honest answer).
+ */
+export function resolveChatActiveModelLabel(state: ChatModelSelectStateInput): string {
+  const catalog = state.chatModelCatalog ?? [];
+  const activeRow = resolveActiveSessionRow(state);
+  if (!activeRow) {
+    return "";
+  }
+  const activeModel = resolvePreferredServerChatModelValue(
+    activeRow.activeModel,
+    activeRow.activeModelProvider,
+    catalog,
+  );
+  if (!activeModel) {
+    return "";
+  }
+  const selectedModel = resolvePreferredServerChatModelValue(
+    activeRow.model,
+    activeRow.modelProvider,
+    catalog,
+  );
+  if (activeModel === selectedModel) {
+    return "";
+  }
+  const displayLookup = buildCatalogDisplayLookup(
+    catalog.filter((entry) => entry.available !== false),
+  );
+  return formatCatalogChatModelDisplayFromLookup(activeModel, displayLookup) || activeModel;
 }
 
 export function resolveChatModelOverrideValue(state: ChatModelSelectStateInput): string {
@@ -246,6 +286,7 @@ export function resolveChatModelSelectState(
     defaultDisplay,
     defaultLabel: defaultModel ? `Default (${defaultDisplay})` : "Default model",
     options: buildChatModelOptions(catalog, displayLookup, currentOverride, defaultModel),
+    activeModelLabel: resolveChatActiveModelLabel(state),
   };
 }
 
