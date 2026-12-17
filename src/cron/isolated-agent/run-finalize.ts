@@ -327,8 +327,10 @@ export async function finalizeCronRun(params: {
     didSendViaMessageTool: finalRunResult.didSendViaMessagingTool,
     messageToolSentTargets: finalRunResult.messagingToolSentTargets,
   });
+  // "silent-empty" means the model produced no visible reply — that is an
+  // empty result, not deliberate silence. Only an explicit silent token counts
+  // as intentional; otherwise an empty one-shot skips delivery and retires.
   const hasIntentionalSilentReply =
-    finalRunResult.meta?.terminalReplyKind === "silent-empty" ||
     isSilentReplyPayloadText(finalRunResult.meta?.finalAssistantRawText) ||
     isSilentReplyPayloadText(finalRunResult.meta?.finalAssistantVisibleText);
   if (hasFatalStructuredErrorPayload && prepared.deliveryRequested) {
