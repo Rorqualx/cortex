@@ -33,6 +33,7 @@ import type { DecisionPromptBuildFields } from "./attempt-decision-prefilter.js"
 import { attachCompactionAccountingRecorder } from "./compaction-accounting-bridge.js";
 import type { EmbeddedRunAttemptParams } from "./types.js";
 
+
 export type ResolvedPromptBuildHookResult = PluginHookBeforePromptBuildResult & {
   decisionPromptBuildFields?: DecisionPromptBuildFields;
   hasPendingNonPromptBuildContext: boolean;
@@ -491,4 +492,10 @@ export function buildAfterTurnRuntimeContextFromUsage(
     ...params,
     currentTokenCount: deriveContextPromptTokens({ lastCallUsage: params.lastCallUsage }),
   });
+}
+
+export function forgetPromptBuildDrainCacheForRun(runId: string | undefined): void {
+  if (runId) {
+    promptBuildDrainCache.delete(runId);
+  }
 }

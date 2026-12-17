@@ -30,3 +30,9 @@ export * from "./sessions/disk-budget.js";
 export * from "./sessions/targets.js";
 export * from "./sessions/cleanup-service.js";
 export * from "./sessions/context-token-provenance.js";
+
+export function isRestartRecoveryTombstone(
+  entry: SessionWorkStartEntry | null | undefined,
+): boolean {
+  return entry?.mainRestartRecovery?.tombstone !== undefined;
+}

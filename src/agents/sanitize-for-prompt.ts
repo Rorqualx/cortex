@@ -15,6 +15,7 @@
  */
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 
+
 export function sanitizeForPromptLiteral(value: string): string {
   return value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "");
 }
@@ -128,4 +129,8 @@ export function wrapPromptDataBlock(params: PromptDataBlockParams): string {
     escaped = units.join("");
   }
   return [`${params.label}:`, "<prompt-data>", escaped, "</prompt-data>"].join("\n");
+}
+
+export function wrapUntrustedPromptDataBlock(params: PromptDataBlockParams): string {
+  return wrapPromptDataBlockWithTag({ ...params, tagName: "untrusted-text" });
 }

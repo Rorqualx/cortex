@@ -1,6 +1,7 @@
 import type { UpdateRecovery } from "../infra/update-recovery.js";
 import type { NodeVersionManager } from "./version-manager-path.js";
 
+
 export type UpdateRecoveryStep =
   | { kind: "preserve-context" | "select-runtime" | "continue-update"; command: string }
   | {
@@ -118,4 +119,22 @@ export function isVerifiedUpdateRollback(result: { recovery?: UpdateRecovery }):
     result.recovery.packageRollbackVerified === true &&
     result.recovery.service === "healthy"
   );
+}
+
+export function classifyUpdateOutcome(outcome: {
+  status?: string;
+  reason?: string;
+}): "succeeded" | "pending" | "noop" | "failed" | undefined {
+  if (outcome.status === "ok") {
+    return "succeeded";
+  }
+  if (outcome.status === "error") {
+    return "failed";
+  }
+  if (outcome.status !== "skipped") {
+    return undefined;
+  }
+  return outcome.reason !== undefined && Object.hasOwn(SKIPPED_UPDATE_OUTCOMES, outcome.reason)
+    ? SKIPPED_UPDATE_OUTCOMES[outcome.reason]
+    : "failed";
 }

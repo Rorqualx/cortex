@@ -26,6 +26,7 @@ import {
 } from "./pre-adoption-heartbeat.js";
 import type { FollowupRun } from "./types.js";
 
+
 type FollowupLifecycleSource = Pick<
   FollowupRun,
   "operatorAuthority" | "turnAdoptionLifecycle" | "userTurnTranscriptRecorder" | "controllerClaim"
@@ -288,6 +289,22 @@ export async function refuseCollaborativeSteering(
       consumeParked();
     } else {
       completeFollowupRunLifecycle(run, "consumed");
+    }
+  }
+}
+
+export function completeFollowupRuns(
+  items: Iterable<FollowupLifecycleRun>,
+  onError?: (error: unknown) => void,
+): void {
+  for (const item of items) {
+    try {
+      completeFollowupRunLifecycle(item);
+    } catch (error) {
+      if (!onError) {
+        throw error;
+      }
+      onError(error);
     }
   }
 }

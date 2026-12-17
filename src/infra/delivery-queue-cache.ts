@@ -1,6 +1,7 @@
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { notifyListeners } from "../shared/listeners.js";
 import type { SqliteDatabaseAdmissionKey } from "./sqlite-database-admission.js";
+import { registerListener } from "../shared/listeners.js";
 
 export const outboundDeliveryNotifications = resolveGlobalSingleton(
   Symbol.for("openclaw.outboundDeliveryEnqueued"),
@@ -53,3 +54,6 @@ export function isDeliveryQueueTombstonePruneDue(
 ): boolean {
   return expiry === undefined || (expiry !== null && expiry.enqueuedAt < now - expiry.maxAgeMs);
 }
+
+export const onOutboundDeliveryEnqueued = (listener: (stateDir: string) => void) =>
+  registerListener(enqueued, listener);

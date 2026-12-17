@@ -58,6 +58,10 @@ import {
   captureOwnedTranscriptWriteAssertion,
   withOwnedSessionTranscriptWriterFence,
 } from "./transcript-write-context.js";
+import type { SessionTranscriptRuntimeTarget } from "./session-accessor.types.js";
+import type { SessionTranscriptContextVersion } from "./session-accessor.sqlite-contract.js";
+import { readSessionEntryRow } from "./session-accessor.sqlite-entry-store.js";
+import { prepareSessionIdentityPublication } from "./session-accessor.sqlite-identity.js";
 
 /** Rewrites exact transcript rows after atomically validating their generation and bytes. */
 export async function rewriteTranscriptEventRowsExact(
@@ -399,5 +403,61 @@ async function runNativeTranscriptWriteLock<T>(
       );
     },
     "session.transcript.locked-write",
+  );
+}
+
+export async function replaceSessionWithBranchedTranscript(
+  scope: SessionTranscriptRuntimeTarget,
+  branch: { sessionId: string; events: TranscriptEvent[] },
+  onCommitted: (
+    target: SessionTranscriptRuntimeTarget,
+    version: SessionTranscriptContextVersion,
+  ) => void,
+  assertActive?: () => void,
+): Promise<void> {
+  const fencedScope = withOwnedSessionTranscriptWriterFence(scope);
+  const resolved = resolveSqliteTranscriptScope(fencedScope);
+  const { restoreSessionColdTranscript } = await import("./session-cold-storage.js");
+  await restoreSessionColdTranscript({ ...fencedScope, sessionId: resolved.sessionId });
+  const databaseOptions = toDatabaseOptions(resolved);
+  const expectedLifecycleRevision = readSessionEntryRow(
+    openOpenClawAgentDatabase(databaseOptions),
+    resolved.sessionKey,
+  )?.entry.lifecycleRevision;
+  const nextScope = { ...fencedScope, sessionId: branch.sessionId };
+  await runExclusiveSqliteSessionWrite(
+    resolved,
+    async () => {
+      assertActive?.();
+      const committed = runOpenClawAgentWriteTransaction(
+        (database) => {
+          assertActive?.();
+          const result = replaceSessionWithBranchedTranscriptInTransaction(
+            database,
+            fencedScope,
+            branch,
+            expectedLifecycleRevision,
+            assertActive,
+          );
+          return {
+            version: result.version,
+            publish: prepareSessionIdentityPublication(
+              database,
+              resolved.agentId,
+              result.identity.previous,
+              result.identity.current,
+            ),
+          };
+        },
+        databaseOptions,
+        { operationLabel: "session.transcript.branch" },
+      );
+      try {
+        onCommitted(nextScope, committed.version);
+      } finally {
+        committed.publish();
+      }
+    },
+    "session.transcript.branch",
   );
 }

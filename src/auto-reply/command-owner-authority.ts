@@ -3,6 +3,7 @@ import type { SessionSourceAssertion } from "../config/sessions/session-source-a
 import type { CommandOwnerReference } from "../state/user-channel-authorization-reference.js";
 import type { UserChannelIdentity } from "../state/user-profiles.types.js";
 
+
 const COMMAND_OWNER_AUTHORITY = Symbol("openclaw.commandOwnerAuthority");
 type CommandOwnerAuthority = Readonly<{
   isCurrent: () => boolean;
@@ -61,4 +62,21 @@ export function transferCommandOwnerAuthorityToSuccessor(
   }
   bindCommandOwnerAuthority(context, authority.successor);
   return "transferred";
+}
+
+export function captureCommandOwnerAssertion(context: object): CommandOwnerAssertion | undefined {
+  const authority = getCommandOwnerAuthority(context);
+  if (!authority) {
+    return undefined;
+  }
+  return Object.assign(
+    () => {
+      if (!authority.isCurrent()) {
+        throw new CommandOwnerRevokedError(
+          "Channel operator authority changed; send a new request.",
+        );
+      }
+    },
+    { recoveryReference: authority.recoveryReference ?? null },
+  );
 }

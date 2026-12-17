@@ -15,6 +15,7 @@ import type {
 import type { AgentRunRequest } from "./server-methods/agent-request-types.js";
 import type { GatewayClient } from "./server-methods/client-types.js";
 
+
 export type GatewayInstanceAgentDispatchOptions = {
   /** Host-issued source authority for independently accepted native work. */
   operatorRunAuthority?: AdmittedRunOperatorAuthority;
@@ -110,3 +111,48 @@ export type GatewayInstanceRuntime = {
   isAvailable: () => boolean;
   close: () => void;
 };
+
+export type GatewayRecoveryRuntime = {
+  /** Healthy boots are ready synchronously; safe mode returns its owner's pause deadline. */
+  prepareRestartRecovery: (signal?: AbortSignal) => Promise<number | undefined> | undefined;
+  dispatchSessionMethod: <T = unknown>(
+    method: GatewayRecoverySessionMethod,
+    params: unknown,
+    options?: { timeoutMs?: number; signal?: AbortSignal; assertCurrent?: () => void },
+  ) => Promise<T>;
+  startRecoveryTyping?: (params: GatewayRecoveryTypingParams) => () => void;
+  dispatchAgent: <T = unknown>(
+    params: AgentRunRequest,
+    timeoutMs?: number,
+    options?: GatewayInstanceAgentDispatchOptions,
+  ) => Promise<T>;
+  waitForAgent: <T = unknown>(
+    params: AgentWaitParams,
+    timeoutMs?: number,
+    signal?: AbortSignal,
+  ) => Promise<T>;
+  sendRecoveryNotice: (
+    params: {
+      channel: string;
+      to: string;
+      accountId?: string;
+      threadId?: string | number;
+      text: string;
+      idempotencyKey: string;
+    } & (
+      | {
+          /** Main-session announcements cannot outlive their process-local owner. */
+          liveOnly: true;
+          isCurrent: (cfg: OpenClawConfig) => boolean;
+        }
+      | {
+          /** Existing callers retain durable retry and deduplication by default. */
+          liveOnly?: false;
+          isCurrent?: (cfg: OpenClawConfig) => boolean;
+        }
+    ),
+  ) => Promise<{
+    /** True when delivery produced zero platform results (policy/channel suppression). */
+    suppressed: boolean;
+  }>;
+}

@@ -18,6 +18,7 @@ import type {
 import type { CronSessionRowWriter, MutableCronSession } from "./run-session-state.js";
 import { logWarn } from "./run.runtime.js";
 import type { CronLaneWaitCallback, RunCronAgentTurnResult } from "./run.types.js";
+import { SILENT_REPLY_TOKEN } from "../../auto-reply/tokens.js";
 
 export type RunCronAgentTurnParams = {
   manualRun?: boolean;
@@ -212,4 +213,20 @@ export async function retireRolledCronSessionMcpRuntime(params: {
       );
     },
   });
+}
+
+export function appendCronUnattendedRunPreamble(
+  commandBody: string,
+  opts: { externalHook: boolean },
+) {
+  // Keep the suffix static for prompt caching. External hooks cannot override
+  // this trusted guidance or gain permission to remove jobs through fenced content.
+  const core = `This is an unattended scheduled run. Nobody is present to clarify or approve, so complete the task with what you have. Your final reply is the deliverable — not a plan, an acknowledgement, or a request for input. If nothing needs doing, reply exactly ${SILENT_REPLY_TOKEN}. If you cannot complete the task, explain what blocked it and what you tried.`;
+  const trustedExtra =
+    " Where the job's own instructions conflict with this preamble, the job's instructions win (a question or plan the job explicitly requests is a valid deliverable). If this job is no longer needed, remove it if your available tools allow.";
+  return `${commandBody}\n\n${core}${opts.externalHook ? "" : trustedExtra}`;
+}
+
+export async function loadCronExternalContentRuntime() {
+  return await cronExternalContentRuntimeLoader.load();
 }

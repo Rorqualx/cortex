@@ -41,6 +41,7 @@ import type {
 import { setSessionRuntimeModel } from "./run.runtime.js";
 import type { CronLaneWaitCallback } from "./run.types.js";
 import { loadCronSessionEntryLatest, type resolveCronSession } from "./session.js";
+import { beginSessionWorkAdmission } from "../../sessions/session-lifecycle-admission.js";
 
 /** Hold the controller claim through preparation, inference, delivery, and cleanup. */
 export async function withCronSessionPreparation<T>(
@@ -571,4 +572,48 @@ export function syncCronSessionLiveSelection(params: {
   delete params.entry.authProfileOverride;
   delete params.entry.authProfileOverrideSource;
   delete params.entry.authProfileOverrideCompactionCount;
+}
+
+export async function beginCronSessionWorkAdmission(params: {
+  agentId: string;
+  cronSession: MutableCronSession;
+  agentSessionKey: string;
+  runSessionKey: string;
+  signal?: AbortSignal;
+  onInterrupt: () => void;
+}) {
+  const { cronSession, agentSessionKey, runSessionKey } = params;
+  const initialSessionEntry = cronSession.initialSessionEntry;
+  // Claim before async model prep so maintenance cannot delete this session generation.
+  return await beginSessionWorkAdmission({
+    agentId: params.agentId,
+    scope: cronSession.storePath,
+    identities: [
+      agentSessionKey,
+      initialSessionEntry?.sessionId,
+      cronSession.sessionEntry.sessionId,
+      resolveCronLifecycleRevisionIdentity(cronSession.lifecycleRevision),
+      runSessionKey,
+    ],
+    signal: params.signal,
+    onInterrupt: params.onInterrupt,
+    assertAllowed: async (signal) => {
+      const currentEntry = await loadCronSessionEntryLatest(cronSession.storePath, agentSessionKey);
+      signal.throwIfAborted();
+      const changed = initialSessionEntry
+        ? !currentEntry ||
+          !isDeepStrictEqual(
+            projectCronOwnershipFields(currentEntry),
+            projectCronOwnershipFields(initialSessionEntry),
+          )
+        : Boolean(currentEntry);
+      if (changed) {
+        throw new CronSessionLifecycleClaimError(agentSessionKey);
+      }
+      const archivedSessionError = resolveSessionWorkStartError(agentSessionKey, currentEntry);
+      if (archivedSessionError) {
+        throw new CronSessionLifecycleClaimError(agentSessionKey, archivedSessionError);
+      }
+    },
+  });
 }

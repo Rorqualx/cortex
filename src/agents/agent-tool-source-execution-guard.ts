@@ -7,6 +7,7 @@ import {
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { copyAgentToolMetadata } from "./agent-tool-metadata.js";
 import type { AnyAgentTool } from "./agent-tools.types.js";
+import { getGatewayToolCallerIdentity } from "./tools/gateway-caller-context.js";
 
 const executionBudgetContext = resolveGlobalSingleton(
   Symbol.for("openclaw.agentToolExecutionBudgetContext"),
@@ -122,5 +123,22 @@ export function runWithBoundAgentToolSourceExecutionScope<T>(
   return runWithAgentToolSourceExecutionScope(tool[SOURCE_EXECUTION_GUARD], async () => {
     runAgentToolSourceExecutionGuard(tool);
     return run();
+  });
+}
+
+export function captureAgentToolSourceExecutionGuard(signal?: AbortSignal): SessionSourceAssertion {
+  // This host closure checks the exact delegated claim, even with audit disabled;
+  // neither diagnostic identity tokens nor their collection grant authority.
+  const authority = getGatewayToolCallerIdentity()?.receiptAuthority;
+  const assertBudgetCurrent = executionBudgetContext.getStore()?.assertCurrent;
+  const assertReceipt = Object.assign(() => {
+    if (authority?.() === false) {
+      throw new Error("tool invocation authority is no longer active");
+    }
+  }, authority);
+  return composeSessionSourceAssertion([assertReceipt], (assertSource) => {
+    signal?.throwIfAborted();
+    assertBudgetCurrent?.();
+    assertSource();
   });
 }
