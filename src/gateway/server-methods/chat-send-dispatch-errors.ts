@@ -66,7 +66,7 @@ import type { PreparedChatSendSession } from "./chat-send-session.js";
 import { emitSessionsChanged } from "./session-change-event.js";
 import type { GatewayRequestContext, RespondFn } from "./types.js";
 
-function formatReturnedAgentErrors(params: {
+export function formatReturnedAgentErrors(params: {
   payloads: Pick<ReplyPayload, "text">[];
   runtimeError?: string;
   fallbackError?: string;

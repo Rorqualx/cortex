@@ -31,13 +31,9 @@ import type { PluginMetadataSnapshot } from "../../plugins/plugin-metadata-snaps
 import { isSubagentSessionKey } from "../../routing/session-key.js";
 import { resolveSessionPinnedHarnessId } from "../../sessions/agent-harness-session-key.js";
 import { annotateInterSessionPromptText } from "../../sessions/input-provenance.js";
-import {
-  buildPersistedUserTurnMessage,
-  preparePersistedUserTurnMessageForTranscriptWrite,
-  type PersistedUserTurnMessage,
-  type UserTurnInput,
-  type UserTurnTranscriptRecorder,
-} from "../../sessions/user-turn-transcript.js";
+import { buildPersistedUserTurnMessage, preparePersistedUserTurnMessageForTranscriptWrite, type UserTurnTranscriptRecorder } from "../../sessions/user-turn-transcript.js";
+import type { UserTurnInput } from "../../sessions/user-turn-input.types.js";
+import type { PersistedUserTurnMessage } from "../../sessions/user-turn-input.types.js";
 import type { SkillSnapshot } from "../../skills/types.js";
 import { resolveUserPath } from "../../utils.js";
 import { resolveMessageChannel } from "../../utils/message-channel.js";
@@ -107,15 +103,9 @@ import { DEFAULT_MAX_LIVE_TOOL_RESULT_CHARS } from "../tool-result-limits.js";
 import type { ContextUsage } from "../usage.js";
 import { resolveCommandAuthProfileSelection } from "./attempt-auth-selection.js";
 import { emitAgentAttemptRuntimeStart } from "./attempt-callbacks.js";
-import {
-  buildClaudeCliFallbackContextPrelude,
-  resolveCompletionToolPolicy,
-  isClaudeCliProvider,
-  claudeCliSessionTranscriptHasContent,
-  resolveCommandReplyExpectation,
-  resolveFallbackRetryPrompt,
-  rebaseExecApprovalContinuationPromptRange,
-} from "./attempt-execution.helpers.js";
+import { buildClaudeCliFallbackContextPrelude, resolveCompletionToolPolicy, claudeCliSessionTranscriptHasContent, resolveFallbackRetryPrompt, rebaseExecApprovalContinuationPromptRange } from "./attempt-execution.helpers.js";
+import { resolveCommandReplyExpectation } from "../reply-completion.js";
+import { isClaudeCliProvider } from "../cli-output-records.js";
 import type { AgentCommandOpts, AgentRunContext } from "./types.js";
 
 const log = createSubsystemLogger("agents/agent-command");

@@ -49,18 +49,8 @@ import {
   type RunCronAgentTurnParams,
   type WithRunSession,
 } from "./run-prepare-runtime.js";
-import {
-  CronSessionLifecycleClaimError,
-  beginCronSessionWorkAdmission,
-  withCronSessionPreparation,
-  createCronRunContinuationSession,
-  beginCronPreparationEffect,
-  createPersistCronSessionEntry,
-  setCronSessionRuntimeModel,
-  setCronSessionAgentHarnessId,
-  type CronSessionRowWriter,
-  type MutableCronSession,
-} from "./run-session-state.js";
+import { beginCronSessionWorkAdmission, withCronSessionPreparation, createCronRunContinuationSession, beginCronPreparationEffect, createPersistCronSessionEntry, setCronSessionRuntimeModel, setCronSessionAgentHarnessId, type CronSessionRowWriter, type MutableCronSession } from "./run-session-state.js";
+import { CronSessionLifecycleClaimError } from "../run-authority.js";
 import { resolveCronRunSessionKeys } from "./session-key.js";
 import { resolveCronRunTimeoutOverrideMs } from "./run-timeout.js";
 import { resolveSessionModelOverrideSource } from "../../config/sessions/model-override-provenance.js";

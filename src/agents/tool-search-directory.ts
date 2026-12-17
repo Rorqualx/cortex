@@ -10,15 +10,11 @@ import {
   visibleCatalogEntries,
 } from "./tool-search-catalog.js";
 import { resolveToolSearchConfig } from "./tool-search-config.js";
-import {
-  TOOL_SCHEMA_DIRECTORY_CONTROL_TOOL_NAMES,
-  TOOL_SEARCH_RAW_TOOL_NAME,
-  type CatalogVisibilityOptions,
-  type ToolSearchCatalogEntry,
-  type ToolSearchCatalogRef,
-  type ToolSearchMode,
-  type ToolSearchToolContext,
-} from "./tool-search-types.js";
+import { type ToolSearchCatalogEntry, type ToolSearchCatalogRef, type ToolSearchToolContext } from "./tool-search-types.js";
+import type { ToolSearchMode } from "./tool-search-protocol.js";
+import { TOOL_SEARCH_RAW_TOOL_NAME } from "./tool-search-protocol.js";
+import { TOOL_SCHEMA_DIRECTORY_CONTROL_TOOL_NAMES } from "./tool-search-protocol.js";
+import type { CatalogVisibilityOptions } from "./tool-search-protocol.js";
 import type { AnyAgentTool } from "./tools/common.js";
 import { isAgentToolExecutionAvailable } from "./agent-tool-availability.js";
 

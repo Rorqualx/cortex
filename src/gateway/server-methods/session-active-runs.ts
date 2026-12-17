@@ -1,8 +1,6 @@
 import { listActiveEmbeddedRunSessionIds } from "../../agents/embedded-agent-runner/active-run-projections.js";
-import {
-  isEmbeddedAgentRunActive,
-  resolveEmbeddedAgentSessionProgressState,
-} from "../../agents/embedded-agent-runner/runs.js";
+import { resolveEmbeddedAgentSessionProgressState } from "../../agents/embedded-agent-runner/runs.js";
+import { isEmbeddedAgentRunActive } from "../../agents/embedded-agent-runner/active-run-projections.js";
 import { getSubagentRunsForChildSession } from "../../agents/subagents/registry/subagent-registry-memory.js";
 import {
   getLatestLiveSubagentRunByChildSessionKey,

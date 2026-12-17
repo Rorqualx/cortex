@@ -19,13 +19,8 @@ import { getPluginToolMeta } from "../plugins/tool-metadata.js";
 import { isPlainObject } from "../utils.js";
 import { runAgentToolSourceExecutionGuard } from "./agent-tool-source-execution-guard.js";
 import type { HookContext } from "./agent-tools.before-tool-call.js";
-import {
-  buildBlockedToolResult,
-  isToolWrappedWithBeforeToolCallHook,
-  recordAdjustedParamsForToolCall,
-  recordStructuredReplayTrustForToolCall,
-  runBeforeToolCallHook,
-} from "./agent-tools.before-tool-call.js";
+import { buildBlockedToolResult, isToolWrappedWithBeforeToolCallHook, recordStructuredReplayTrustForToolCall, runBeforeToolCallHook } from "./agent-tools.before-tool-call.js";
+import { recordAdjustedParamsForToolCall } from "./agent-tools.before-tool-call.state.js";
 import {
   finalizeBeforeToolCallExecutionParams,
   prepareBeforeToolCallExecutionParams,

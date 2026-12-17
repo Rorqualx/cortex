@@ -16,7 +16,7 @@ import {
 } from "../agents/main-session-recovery/main-session-recovery-state.js";
 import { markOrphanedMainSessionForRecovery } from "../agents/main-session-recovery/main-session-restart-recovery-marking.js";
 import { createAgentRunDirectAbortError } from "../agents/run-termination.js";
-import { recoverSessionEntryFromRestartTombstone } from "../config/sessions/session-accessor.js";
+import { recoverSessionEntryFromRestartTombstone } from "../config/sessions/session-accessor.sqlite-recovery.js";
 import {
   buildSessionCreationStamp,
   inheritSessionCreationPolicy,

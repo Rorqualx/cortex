@@ -1,10 +1,7 @@
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { captureExecRequestCancellation } from "../../agents/bash-process-control.js";
-import {
-  abortEmbeddedAgentRun,
-  isEmbeddedAgentRunActive,
-  resolveActiveEmbeddedRunOwner,
-} from "../../agents/embedded-agent-runner/runs.js";
+import { abortEmbeddedAgentRun, resolveActiveEmbeddedRunOwner } from "../../agents/embedded-agent-runner/runs.js";
+import { isEmbeddedAgentRunActive } from "../../agents/embedded-agent-runner/active-run-projections.js";
 import { createAgentRunDirectAbortError } from "../../agents/run-termination.js";
 import type { SubagentRequestSessionOrigin } from "../../agents/subagents/registry/subagent-exec-request-ownership.js";
 import { getAgentEventLifecycleGeneration } from "../../infra/agent-events.js";

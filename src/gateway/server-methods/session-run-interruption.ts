@@ -1,9 +1,7 @@
 import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
-import {
-  abortEmbeddedAgentRun,
-  isEmbeddedAgentRunActive,
-  waitForEmbeddedAgentRunEnd,
-} from "../../agents/embedded-agent-runner/runs.js";
+import { abortEmbeddedAgentRun } from "../../agents/embedded-agent-runner/runs.js";
+import { waitForEmbeddedAgentRunEnd } from "../../agents/embedded-agent-runner/active-run-projections.js";
+import { isEmbeddedAgentRunActive } from "../../agents/embedded-agent-runner/active-run-projections.js";
 import { tryResolveSessionCompatibilityOwnerAgentId } from "../session-request-agent.js";
 import { getWorkerInferenceSessionControl } from "../worker-environments/inference-control-internal.js";
 import { handleChatAbortRequestWithLifecycle } from "./chat-abort-handler.js";

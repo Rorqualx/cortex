@@ -61,19 +61,8 @@ import {
   resolveUserTurnTranscriptTarget,
   type CommittedUserTurnTranscript,
 } from "./user-turn-transcript.persistence.js";
-import type {
-  CreateUserTurnTranscriptRecorderParams,
-  NativeSteerInputIdentity,
-  PersistedUserTurnMessage,
-  UserTurnMessagePersistenceParams,
-  UserTurnTranscriptAdmissionReceipt,
-  UserTurnOriginalInputCommit,
-  UserTurnTranscriptPersistResult,
-  UserTurnTranscriptFileTarget,
-  UserTurnTranscriptRecorder,
-  UserTurnTranscriptTarget,
-  UserTurnTranscriptUpdateMode,
-} from "./user-turn-transcript.types.js";
+import type { CreateUserTurnTranscriptRecorderParams, NativeSteerInputIdentity, UserTurnMessagePersistenceParams, UserTurnTranscriptAdmissionReceipt, UserTurnOriginalInputCommit, UserTurnTranscriptPersistResult, UserTurnTranscriptFileTarget, UserTurnTranscriptRecorder, UserTurnTranscriptTarget, UserTurnTranscriptUpdateMode } from "./user-turn-transcript.types.js";
+import type { PersistedUserTurnMessage } from "./user-turn-input.types.js";
 
 export type { UserTurnTranscriptRecorder } from "./user-turn-transcript.types.js";
 

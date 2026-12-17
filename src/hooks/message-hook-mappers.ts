@@ -21,12 +21,10 @@ import type {
 } from "../plugins/hook-message.types.js";
 import { internalSessionConversationId } from "../utils/message-channel-constants.js";
 import { stripChannelPrefix } from "../utils/string-readers.js";
-import type {
-  MessagePreprocessedHookContext,
-  MessageReceivedHookContext,
-  MessageSentHookContext,
-  MessageTranscribedHookContext,
-} from "./internal-hook-types.js";
+import type { MessageTranscribedHookContext } from "./internal-hooks.js";
+import type { MessageSentHookContext } from "./internal-hooks.js";
+import type { MessageReceivedHookContext } from "./internal-hooks.js";
+import type { MessagePreprocessedHookContext } from "./internal-hooks.js";
 import { projectMessageHookMediaFacts, type MessageHookMediaFact } from "./message-hook-media.js";
 
 type CanonicalSentMessageHookContext = MessageSentHookContext &
