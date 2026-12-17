@@ -39,6 +39,7 @@ import {
 import { LiveSessionModelSwitchError } from "./live-model-switch-error.js";
 import {
   extractModelResetTimestamp,
+  hydrateModelAvailabilityFromAuthStore,
   orderModelFallbackCandidatesByAvailability,
 } from "./model-availability.js";
 import {
@@ -235,6 +236,9 @@ async function runWithModelFallbackInternal<T>(
         return blockedUntil > 0 ? blockedUntil : undefined;
       },
     });
+  }
+  if (authStore) {
+    hydrateModelAvailabilityFromAuthStore(authStore);
   }
   const attempts: FallbackAttempt[] = [];
   const profileIdsByCandidate = new Map<ModelFallbackCandidate, string[]>();
@@ -711,8 +715,9 @@ async function runWithModelFallbackInternal<T>(
           agentDir: params.agentDir,
           runId: params.runId,
         });
+        hydrateModelAvailabilityFromAuthStore(authStore);
         log.warn(
-          `Model availability reset recorded: provider=${candidate.provider} model=${candidate.model} profile=${resetProfileId} blockedUntil=${new Date(reset.untilMs).toISOString()} source=${reset.source} tzAssumed=${reset.tzAssumed} evidence="${reset.evidence}"`,
+          `Model availability reset recorded: provider=${candidate.provider} model=${candidate.model} profile=${resetProfileId} blockedUntil=${new Date(reset.untilMs).toISOString()} source=${reset.source} tzAssumed=${reset.tzAssumed}${reset.tzUncertain ? " tzUncertain=true" : ""} evidence="${reset.evidence}"`,
         );
       }
     }

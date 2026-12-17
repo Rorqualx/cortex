@@ -27,6 +27,7 @@ import { resolveContextTokensForModelFromCache } from "./context-resolution.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
 import { extractObservedOverflowTokenCount } from "./embedded-agent-helpers/context-overflow-observation.js";
 import { isFailoverError } from "./failover/error.js";
+import { applyModelAvailabilityOrdering } from "./model-availability.js";
 import type {
   ModelCandidate,
   ModelFallbackCandidate,
@@ -201,7 +202,7 @@ export function resolveModelCandidateChain(
   const { cacheKey, manifestPlugins } = resolveFallbackCandidateContext(params);
   const cached = cacheKey ? fallbackCandidateCache.get(cacheKey) : undefined;
   if (cached) {
-    return cached.map((candidate) => Object.assign({}, candidate));
+    return applyModelAvailabilityOrdering(cached.map((candidate) => Object.assign({}, candidate)));
   }
   const candidates = resolveFallbackCandidatesUncached({ ...params, manifestPlugins });
   if (cacheKey) {
@@ -211,7 +212,7 @@ export function resolveModelCandidateChain(
     );
     pruneMapToMaxSize(fallbackCandidateCache, MAX_FALLBACK_CANDIDATE_CACHE_ENTRIES);
   }
-  return candidates;
+  return applyModelAvailabilityOrdering(candidates);
 }
 
 function getFallbackContextId(value: object): number {
