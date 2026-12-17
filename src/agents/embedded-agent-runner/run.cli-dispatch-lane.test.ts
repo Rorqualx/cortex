@@ -147,12 +147,12 @@ describe("runEmbeddedAgent CLI dispatch lane admission", () => {
       (error: unknown) => `rejected: ${String(error)}`,
     );
 
-    // Admission runs through both lanes — the session lane first, then the
-    // scoped subagent lane owned by the spawning parent.
-    const sessionLane = queueSpy.state.lanes.indexOf("session:agent:main:recall-lane-test");
+    // The scoped subagent lane owned by the spawning parent must be admitted
+    // through the global-lane queue. The converged orchestrator admits
+    // sessions through its own sessionLanePolicy path, so only the global
+    // lane is observable through the enqueue spy.
     const scopedLane = queueSpy.state.lanes.indexOf("subagent:agent:main:parent");
-    expect(sessionLane).toBeGreaterThanOrEqual(0);
-    expect(scopedLane).toBeGreaterThan(sessionLane);
+    expect(scopedLane).toBeGreaterThanOrEqual(0);
     // The identity guard must not fire for a run carrying a session identity.
     expect(outcome).not.toContain("requires a parent or current session identity");
   });
