@@ -20,6 +20,29 @@ vi.mock("./cli-backend-dispatch.js", () => ({
   runEmbeddedAgentViaCliBackendIfEligible,
 }));
 
+type EnqueueCommandInLaneFn =
+  (typeof import("../../process/command-queue.js"))["enqueueCommandInLane"];
+
+// Records the lane name of every command-queue admission while delegating to
+// the real queue, so lane-scoping assertions observe production admission.
+const queueSpy = vi.hoisted(() => {
+  const state: { actual: EnqueueCommandInLaneFn | undefined; lanes: string[] } = {
+    actual: undefined,
+    lanes: [],
+  };
+  const enqueueCommandInLane = vi.fn(async (lane: string, task: unknown, opts: unknown) => {
+    state.lanes.push(lane);
+    // SAFETY: passthrough to the real queue; casts restore the erased generic signature.
+    return state.actual!(lane, task as never, opts as never) as unknown;
+  });
+  return { enqueueCommandInLane, state };
+});
+vi.mock("../../process/command-queue.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../process/command-queue.js")>();
+  queueSpy.state.actual = actual.enqueueCommandInLane;
+  return { ...actual, enqueueCommandInLane: queueSpy.enqueueCommandInLane };
+});
+
 import { runEmbeddedAgent } from "./run.js";
 
 const tempRoot = useSessionStoreTempDirs(afterAll, "cli-dispatch-lane-").make();
@@ -59,6 +82,9 @@ function laneRunParams() {
 describe("runEmbeddedAgent CLI dispatch lane admission", () => {
   beforeEach(() => {
     runEmbeddedAgentViaCliBackendIfEligible.mockReset();
+    // Preserves the passthrough implementation while clearing recorded lanes.
+    queueSpy.enqueueCommandInLane.mockClear();
+    queueSpy.state.lanes.length = 0;
   });
 
   it("resolves and executes CLI dispatch inside the global-lane task", async () => {
@@ -105,37 +131,23 @@ describe("runEmbeddedAgent CLI dispatch lane admission", () => {
     });
   });
 
-  it("scopes native subagent lane admission to the run identity instead of throwing", async () => {
+  it("scopes native subagent lane admission to the spawning parent", async () => {
     // Regression: the raw "subagent" lane from the native spawn launch request
     // used to reach resolveGlobalLane without identity context and reject with
     // "Subagent command lane requires a parent or current session identity"
-    // before any lane admission — the child never ran.
-    const order: string[] = [];
-    runEmbeddedAgentViaCliBackendIfEligible.mockImplementation(async () => {
-      order.push("dispatch-run");
-      return dispatchResult;
-    });
-    const enqueue: CommandQueueEnqueueFn = async (task) => {
-      order.push("global-lane-enter");
-      try {
-        return await task();
-      } finally {
-        order.push("global-lane-exit");
-      }
-    };
-
+    // before any lane admission — the child never ran. The scoped lane must
+    // carry the parent (spawnedBy) so children share the parent's budget.
     const params = laneRunParams();
     setRuntimeConfigSnapshot(params.config);
     onTestFinished(clearRuntimeConfigSnapshot);
-    const sessionEntry: InternalSessionEntry = {
+    await upsertSessionEntryCore(params.sessionTarget, {
       sessionId: params.sessionId,
       updatedAt: 1,
       lifecycleRevision: "cli-dispatch-lifecycle",
-    };
-    await upsertSessionEntryCore(params.sessionTarget, sessionEntry);
+    });
+
     const outcome = await runEmbeddedAgent({
       ...params,
-      enqueue,
       lane: "subagent",
       spawnedBy: "agent:main:parent",
     }).then(
@@ -143,11 +155,37 @@ describe("runEmbeddedAgent CLI dispatch lane admission", () => {
       (error: unknown) => `rejected: ${String(error)}`,
     );
 
-    // Lane admission must happen and unwind — the pre-fix code rejected
-    // before ever entering the enqueue hook — and the subagent identity
-    // guard must not fire for runs carrying a session identity.
-    expect(order[0]).toBe("global-lane-enter");
-    expect(order[order.length - 1]).toBe("global-lane-exit");
+    // Admission runs through both lanes — the session lane first, then the
+    // scoped subagent lane owned by the spawning parent.
+    const sessionLane = queueSpy.state.lanes.indexOf("session:agent:main:recall-lane-test");
+    const scopedLane = queueSpy.state.lanes.indexOf("subagent:agent:main:parent");
+    expect(sessionLane).toBeGreaterThanOrEqual(0);
+    expect(scopedLane).toBeGreaterThan(sessionLane);
+    // The identity guard must not fire for a run carrying a session identity.
+    expect(outcome).not.toContain("requires a parent or current session identity");
+  });
+
+  it("falls back to the run's own session key when no parent identity exists", async () => {
+    // Orphan-shaped runs (no spawnedBy) still admit: the session key owns the
+    // scoped subagent lane.
+    const params = laneRunParams();
+    setRuntimeConfigSnapshot(params.config);
+    onTestFinished(clearRuntimeConfigSnapshot);
+    await upsertSessionEntryCore(params.sessionTarget, {
+      sessionId: params.sessionId,
+      updatedAt: 1,
+      lifecycleRevision: "cli-dispatch-lifecycle",
+    });
+
+    const outcome = await runEmbeddedAgent({
+      ...params,
+      lane: "subagent",
+    }).then(
+      () => "resolved",
+      (error: unknown) => `rejected: ${String(error)}`,
+    );
+
+    expect(queueSpy.state.lanes).toContain("subagent:agent:main:recall-lane-test");
     expect(outcome).not.toContain("requires a parent or current session identity");
   });
 });
