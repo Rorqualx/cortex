@@ -13,9 +13,9 @@
 
 | Database | Object        | Total | Translated | Reported |
 | -------- | ------------- | ----: | ---------: | -------: |
-| state    | table         |   139 |        139 |        0 |
-| state    | column        |  1450 |       1448 |        2 |
-| state    | index         |   297 |        297 |        0 |
+| state    | table         |   148 |        148 |        0 |
+| state    | column        |  1515 |       1513 |        2 |
+| state    | index         |   310 |        310 |        0 |
 | state    | foreignKey    |    33 |         33 |        0 |
 | state    | check         |   302 |        302 |        0 |
 | state    | trigger       |     0 |          0 |        0 |
@@ -74,7 +74,7 @@
 - column `session_transcript_fts.message_id`: Parent table omitted; pendingCapability: search. Source: ``
 - column `session_transcript_fts.role`: Parent table omitted; pendingCapability: search. Source: ``
 - column `session_transcript_fts.timestamp`: Parent table omitted; pendingCapability: search. Source: ``
-- column `session_transcript_fts.session_transcript_fts`: Parent table omitted; pendingCapability: search. Source: ``
+- column `session_transcript_fts.session_transcript_fts`: Parent table omitted; pendingCapability: search. Source: `BLOB`
 - column `session_transcript_fts.rank`: Parent table omitted; pendingCapability: search. Source: ``
 - internalTable `session_transcript_fts_config.session_transcript_fts_config`: SQLite-owned storage is not translated; pendingCapability: search. Source: `CREATE TABLE 'session_transcript_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID`
 - column `session_transcript_fts_config.k`: Parent table omitted; pendingCapability: search. Source: ``
@@ -108,7 +108,7 @@
 - column `sqlite_sequence.seq`: Parent table omitted. Source: ``
 - virtualTable `standing_intents_fts.standing_intents_fts`: FTS5 is not translated; pendingCapability: search; FTS sync; tsvector + GIN; preserve tokenizer/ranking semantics separately. Source: `CREATE VIRTUAL TABLE standing_intents_fts USING fts5(   trigger_keywords,   content = 'standing_intents',   content_rowid = 'intent_key',   tokenize = 'unicode61 remove_diacritics 2' )`
 - column `standing_intents_fts.trigger_keywords`: Parent table omitted; pendingCapability: search. Source: ``
-- column `standing_intents_fts.standing_intents_fts`: Parent table omitted; pendingCapability: search. Source: ``
+- column `standing_intents_fts.standing_intents_fts`: Parent table omitted; pendingCapability: search. Source: `BLOB`
 - column `standing_intents_fts.rank`: Parent table omitted; pendingCapability: search. Source: ``
 - internalTable `standing_intents_fts_config.standing_intents_fts_config`: SQLite-owned storage is not translated; pendingCapability: search. Source: `CREATE TABLE 'standing_intents_fts_config'(k PRIMARY KEY, v) WITHOUT ROWID`
 - column `standing_intents_fts_config.k`: Parent table omitted; pendingCapability: search. Source: ``

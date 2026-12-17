@@ -439,28 +439,28 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // memory-body-fts-v1-unicode61
   "0ab7773eb3198fc86adb541fe032581ce24b93cd39b7aa229fdf50c8b3f9fe6c": [
     "memory-body-fts-v1-unicode61",
-    "c16bed5072a5a006ca243b73fefb1fc86bce894f87a6c8713e87dced77493eb2",
+    "ea041dc5eca845ea74767f856c6d5f71d9902f32f7bf4b149b937067dd346586",
     [34, 35, 36, 37, 38, 39],
     [],
   ],
   // memory-path-fts-v1-unicode61
   "315cb6d0263f5aff152863d03d253f867104d86d5028ad2c51e348d10fba2f1a": [
     "memory-path-fts-v1-unicode61",
-    "b18b06cf6a1ea0655eeff9c0451fae13336f2ac280468680e7d91370016cf23b",
+    "61ac17afd750165a892d5e546755208417b18cda4de38f5b0bb5913ca247caa2",
     [40, 41, 42, 43, 44, 45],
     [],
   ],
   // memory-body-fts-v1-trigram
   "32a102b66f747e2fb75d4b23b2a83928c69d086604e997a29a713eac7a62ec46": [
     "memory-body-fts-v1-trigram",
-    "15c47771111fc5beb3af779b2f20333755c0069b7bb113ac6aac160f6aabef7f",
+    "c489712b34f5247c71ad9c67272463dcba152934a649d1cf67a0fd8605b5b0fa",
     [46, 35, 36, 37, 38, 39],
     [],
   ],
   // memory-path-fts-v1-trigram
   "02ae4f88ed6c87a22d6eaeb0e4e0a4ececc8d7dd37017aa04659494fd8481ccd": [
     "memory-path-fts-v1-trigram",
-    "e2b47e11cf4fa6228471d8f6be5654a6d35ec80d5e0c9e7fd5d6654f47ac200e",
+    "b970e6e6814e52e769133a6071d6d718487185f1dc35892881987371f5e9be16",
     [47, 41, 42, 43, 44, 45],
     [],
   ],
