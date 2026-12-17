@@ -6,7 +6,6 @@ import type {
 } from "@openclaw/acp-core/types";
 import { asNonNegativeFiniteNumber } from "@openclaw/normalization-core/number-coercion";
 import { normalizeOptionalString, type FastMode } from "@openclaw/normalization-core/string-coerce";
-import type { SessionGoal } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
 import type {
   SessionEntryArchiveReason,
   SessionRow,
@@ -223,6 +222,14 @@ export interface QuotaSuspension {
 
 export type { SessionGoalStatus } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
 export type SessionGoal = PublicSessionGoal & { budgetWindow?: number };
+import type { MainRestartRecoveryState } from "./main-session-recovery.types.js";
+import type { SessionRestartRecoveryState } from "./restart-recovery-types.js";
+
+export type SessionCompactionCheckpointReason =
+  | "manual"
+  | "auto-threshold"
+  | "overflow-retry"
+  | "timeout-retry";
 
 type SessionCompactionTranscriptReference = {
   sessionId: string;
