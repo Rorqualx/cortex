@@ -196,6 +196,8 @@ export type EmbeddedAgentRunMeta = {
   /** An exact, successfully settled tool batch intentionally completed the turn without a reply. */
   intentionalTerminalCompletion?: "tool-batch";
   terminalReply?: AgentRunTerminalReplySnapshot;
+  /** Fork (cron fail-loudly): the runner detected the terminal reply as silent-empty. */
+  terminalReplyKind?: "silent-empty";
   terminalReplyExpectation?: ReplyExpectation;
   /** Retain a failed internal result without a user-facing retry notice. */
   suppressErrorNotice?: boolean;

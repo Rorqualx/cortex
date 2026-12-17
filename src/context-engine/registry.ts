@@ -265,7 +265,7 @@ function wrapResolvedContextEngine(
             logContextEngineQuarantineFallback({
               engineId: metadata.engineId,
               operation: methodName,
-              defaultEngineId: fallback.defaultEngineId,
+              defaultEngineId: fallback?.defaultEngineId ?? metadata.engineId,
             });
           }
           const fallbackEngine = await legacyForCall(beforeFactory);
