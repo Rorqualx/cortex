@@ -34,6 +34,7 @@ function findCurrentSubmittedProgress(props: ChatRunWorkingProps) {
   );
 }
 
+// Shared by the thread, composer, pane activity, and header presentation.
 export function isChatRunWorking(
   props: ChatRunWorkingProps,
   hasCurrentSubmittedProgress?: boolean,

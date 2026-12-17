@@ -1,6 +1,7 @@
 import type { SessionSplitDiffRow } from "./session-diff-split.ts";
 import type { DiffLine } from "./tool-call-diff.ts";
 
+/** Complete syntax ranges within one known, contiguous source side. */
 export type DiffSyntaxFold = {
   start: DiffLine;
   end: DiffLine;
@@ -17,6 +18,7 @@ export type DiffCodeFold = {
   removed: number;
 };
 
+/** Index once: projecting nested syntax nodes must not scan the diff per node. */
 export function projectDiffCodeFolds(
   rows: readonly SessionSplitDiffRow[],
   syntax: readonly DiffSyntaxFold[],
@@ -77,6 +79,7 @@ export function projectDiffCodeFolds(
     )
     .map(({ fold }) => fold)
     .toSorted((a, b) => a.from - b.from || b.to - a.to);
+  // Crossing ranges cannot hide both sides safely. Nested ranges remain independent.
   const result: DiffCodeFold[] = [],
     stack: DiffCodeFold[] = [];
   for (const fold of folds) {

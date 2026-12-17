@@ -1,3 +1,5 @@
+// Only inference is synthetic; file writes, publication,
+// durable history, download authorization, and the browser sandbox are production paths.
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -232,9 +234,11 @@ suite.define(() => {
         const frame = panel.locator(".chat-html-preview__frame");
         const document = frame.contentFrame().frameLocator("iframe");
         await document.getByRole("heading", { name: "Parent revision", exact: true }).waitFor();
+        // The preview retires its loader after the inner document's load acknowledgment.
         await panel
           .locator("openclaw-chat-html-preview [role=status]")
           .waitFor({ state: "hidden" });
+        // Inner-frame readiness does not settle the enclosing panel's layout transition.
         await page
           .locator('[data-region="side"]')
           .filter({ has: panel })

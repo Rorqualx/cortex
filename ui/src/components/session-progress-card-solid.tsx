@@ -32,6 +32,7 @@ import "../styles/chat/task-progress-details.css";
 export type SessionProgressCardProps = {
   card: ProgressCard | null | undefined;
   placement: "board" | "composer" | "details";
+  /** Explicit native desktop Details presentation; legacy/mobile callers retain their behavior. */
   desktopDetails?: boolean;
   onDismiss?: (card: ProgressCard) => void;
   sessionStatus?: SessionRunStatus;
@@ -72,6 +73,7 @@ function CardAction(props: { card: ProgressCard; onAction?: (card: ProgressCard)
 
 function CardMenu(props: CardProps) {
   const id = createUniqueId();
+  // Resolve presentation props before Menu reads open during lifecycle setup.
   const disabled = createMemo(() => props.menuOptions?.disabled);
   const pending = () => props.refreshAction?.state === "pending";
   const retry = () =>
@@ -258,6 +260,7 @@ export type ProgressDetailsContentProps = Pick<
   "card" | "sessionStatus" | "startedAt" | "endedAt" | "hasActiveRun" | "runtime"
 >;
 
+/** The same saved plan and native step states, without composer or board chrome. */
 export function ProgressDetailsContent(
   props: ProgressDetailsContentProps & { hideRuntime?: boolean },
 ) {
@@ -370,6 +373,7 @@ function DetailsCard(props: CardProps) {
     if (!props.desktopDetails || view().counts || !props.card.markdown) {
       return "";
     }
+    // Reuse the full note's parser; the collapsed text preview omits progress bars.
     return progressCardNoteSummary(
       toSanitizedMarkdownHtml(props.card.markdown, {
         progressBars: true,
@@ -420,6 +424,8 @@ function DetailsCard(props: CardProps) {
     if (element.open === wasOpen) {
       return;
     }
+    // The native disclosure still owns the choice. Only its painted height is animated.
+    // Sample before cancelling so a second click reverses from the visible position.
     finishMotion();
     if (event.detail === 0) {
       return;
@@ -434,6 +440,7 @@ function DetailsCard(props: CardProps) {
     body.style.opacity = expanded ? "1" : "0";
     body.style.marginTop = expanded ? "2px" : "0px";
     if (!reduced) {
+      // The collapsed summary has a second row; include that change in the same layout motion.
       shellAnimation = element.animate(
         [{ height: `${fromShell}px` }, { height: `${element.getBoundingClientRect().height}px` }],
         DETAILS_SECTION_MOTION,

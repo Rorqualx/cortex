@@ -18,7 +18,16 @@ const STARTUP_TIMEOUT_RECOVERY =
 
 function formatCronTimeoutMessage(message: string, execution?: CronAgentExecutionStarted): string {
   const phase = formatEmbeddedAgentExecutionPhase(execution?.phase);
-  return phase ? `${message} (last phase: ${phase})` : message;
+  const attribution = [
+    execution?.provider ? `provider=${execution.provider}` : undefined,
+    execution?.model ? `model=${execution.model}` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const detail = [phase ? `last phase: ${phase}` : undefined, attribution || undefined]
+    .filter(Boolean)
+    .join("; ");
+  return detail ? `${message} (${detail})` : message;
 }
 
 export function isCronTerminalAbortReasonText(error: string): boolean {

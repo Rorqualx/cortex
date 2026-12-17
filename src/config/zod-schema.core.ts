@@ -210,6 +210,7 @@ const ConfiguredModelProviderRequestSchema = z
   .strictObject({
     ...ConfiguredProviderRequestFields,
     allowPrivateNetwork: z.boolean().optional(),
+    maxConcurrentRequests: z.number().int().positive().optional(),
   })
   .optional();
 
@@ -338,6 +339,8 @@ const ModelProviderSchema = z.strictObject({
   authHeader: z.boolean().optional(),
   request: ConfiguredModelProviderRequestSchema,
   models: z.array(ModelDefinitionSchema).optional(),
+  // Opts a configured provider into live /models discovery (default static).
+  discovery: z.union([z.literal("static"), z.literal("refreshable")]).optional(),
 });
 
 const ModelProvidersSchema = z
@@ -405,6 +408,9 @@ export const IdentitySchema = z
     theme: z.string().optional(),
     emoji: z.string().optional(),
     avatar: z.string().optional(),
+    // Display-only role label (e.g. "Commander"); surfaced in the UI agent
+    // profile, never written into IDENTITY.md.
+    role: z.string().optional(),
   })
   .optional();
 

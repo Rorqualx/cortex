@@ -23,7 +23,6 @@ import { liveValue } from "../../../lib/reactive/live-value.ts";
 import { createScrollPosition } from "../../../lib/reactive/scroll-state.ts";
 import { sessionWorkspaceFileKey } from "../../../lib/sessions/workspace.ts";
 import { WorkspaceTranscriptAttachments } from "./chat-session-workspace-attachments.tsx";
-import { workspaceFolderTrail } from "./chat-session-workspace-catalog.ts";
 import { createSessionWorkspaceRead } from "./chat-session-workspace-read.ts";
 import type { SessionWorkspaceProps } from "./chat-sidebar-view-types.ts";
 import { hasTranscriptAttachments, representedArtifactIds } from "./chat-transcript-attachments.ts";
@@ -36,6 +35,7 @@ type File = SessionWorkspaceListResult["files"][number];
 type Artifact = NonNullable<SessionWorkspaceListResult["artifacts"]>[number];
 type BrowserEntry = NonNullable<SessionWorkspaceListResult["browser"]>["entries"][number];
 
+/** Already filtered by the workspace owner; this view does not search or sort another catalog. */
 type SessionWorkspaceMobileGroup = { expanded: boolean } & (
   | { kind: "changed" | "read"; files: readonly File[] }
   | { kind: "artifacts"; artifacts: readonly Artifact[] }
@@ -46,6 +46,7 @@ type SessionWorkspaceMobileLocation =
   | { kind: "root" }
   | {
       kind: "folder";
+      /** Includes the workspace root; paths are owner-issued navigation targets. */
       breadcrumbs: readonly { path: string; label: string }[];
       backLabel: string;
       searchLabel: string;
@@ -167,6 +168,7 @@ function MobileFolderHeader(props: {
   onBrowsePath: SessionWorkspaceProps["onBrowsePath"];
 }) {
   const [trail, setTrail] = createSignal<HTMLDivElement>();
+  // Each folder destination reveals its current crumb without scrolling the outer host.
   createScrollPosition(() => ({
     restore: {
       identity: [trail(), props.location.breadcrumbs.at(-1)?.path],
@@ -315,6 +317,7 @@ export function MobileWorkspaceContents(props: {
     workspace: createMemo(() => props.workspace.mobileNavigation?.expandedGroups.workspace ?? true),
   };
   const onRetry = () => props.workspace.onRetry?.();
+  /** Mobile keeps native groups; desktop's tree is a different presentation of the same owner. */
   const model = createMemo(() => {
     const workspace = {
       sessionKey: sessionKey(),
@@ -338,6 +341,7 @@ export function MobileWorkspaceContents(props: {
     };
     const workspaceList = workspace.list;
     const searchQuery = workspace.browserSearch.trim();
+    // The server echo check below stays byte-exact; local candidate matching compares NFC.
     const matchQuery = foldSearchCase(searchQuery).normalize("NFC");
     const browserPath = workspace.browserPath;
     const listed = workspaceList?.browser;
@@ -402,6 +406,8 @@ export function MobileWorkspaceContents(props: {
       }
     }
     if (browser && (browserPath || workspace.filter === "all")) {
+      // Native search is bounded and global. Restrict real results to this folder;
+      // retain its truncation warning instead of claiming a complete subtree search.
       const entries =
         browserPath && searchQuery
           ? browser.entries.filter((entry) => entry.path.startsWith(`${browserPath}/`))
@@ -453,20 +459,26 @@ export function MobileWorkspaceContents(props: {
     return { groups, status };
   });
   const onBrowsePath = (next: string) => props.workspace.onBrowsePath(next);
-  const onBack = () => onBrowsePath(workspaceFolderTrail(path()).parent);
+  const onBack = () => onBrowsePath(path().slice(0, Math.max(0, path().lastIndexOf("/"))));
   const location = createMemo<SessionWorkspaceMobileLocation>(() => {
     if (!path()) {
       return { kind: "root" };
     }
-    const { folders } = workspaceFolderTrail(path());
+    const segments = path().split("/");
     return {
       kind: "folder",
       backLabel: t("chat.workspaceFiles.parentFolder"),
       onBack,
       searchLabel: t("chat.workspaceFiles.mobile.searchFolder", {
-        folder: folders.at(-1)?.label ?? path(),
+        folder: segments.at(-1) ?? path(),
       }),
-      breadcrumbs: [{ path: "", label: t("chat.workspaceFiles.root") }, ...folders],
+      breadcrumbs: [
+        { path: "", label: t("chat.workspaceFiles.root") },
+        ...segments.map((label, index) => ({
+          path: segments.slice(0, index + 1).join("/"),
+          label,
+        })),
+      ],
     };
   });
   const [scrollElement, onScrollElement] = createSignal<HTMLDivElement | null>(null);
@@ -489,6 +501,7 @@ export function MobileWorkspaceContents(props: {
       props.workspace.onMobileScroll?.(top);
     }
   };
+  /** Controlled catalog only. The mobile host mounts the retained reader for a file destination. */
   function View(view: { status: SessionWorkspaceMobileStatus; refreshing?: boolean }) {
     let scroll!: HTMLDivElement;
     let content!: HTMLDivElement;
@@ -690,7 +703,7 @@ export function MobileWorkspaceContents(props: {
     >
       <Loading on={scope()} fallback={<View status={{ kind: "loading" }} />}>
         {read()}
-        {}
+        {/* The owner retains accepted listings, including empty and unavailable results. */}
         <View status={model().status} refreshing={isPending(read)} />
       </Loading>
     </Errored>

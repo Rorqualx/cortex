@@ -1,6 +1,7 @@
 import type { RouteLocation } from "@openclaw/uirouter";
 
-type PortalsRouteData = { portalId: string | null; expanded: boolean };
+/** `?portal=<id or permanent name>` selects a portal; `&view=expanded` fills the content area with it. */
+export type PortalsRouteData = { portalId: string | null; expanded: boolean };
 
 export function readPortalsRoute(location: Pick<RouteLocation, "search">): PortalsRouteData {
   const search = new URLSearchParams(location.search);

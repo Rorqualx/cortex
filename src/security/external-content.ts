@@ -21,6 +21,7 @@ type ExternalContentSource =
   | "device_notification"
   | "web_search"
   | "web_fetch"
+  | "mcp"
   | "unknown";
 
 const EXTERNAL_SOURCE_LABELS: Record<ExternalContentSource, string> = {
@@ -32,6 +33,7 @@ const EXTERNAL_SOURCE_LABELS: Record<ExternalContentSource, string> = {
   device_notification: "Device notification",
   web_search: "Web Search",
   web_fetch: "Web Fetch",
+  mcp: "MCP tool",
   unknown: "External",
 };
 
@@ -289,7 +291,7 @@ export function truncateSanitizedExternalContent(
   return { text, truncated: true, retainedRawChars };
 }
 
-function sanitizeExternalContentText(content: string): string {
+export function sanitizeExternalContentText(content: string): string {
   return sanitizeModelSpecialTokens(replaceMarkers(content));
 }
 

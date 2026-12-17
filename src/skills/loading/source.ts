@@ -12,7 +12,7 @@ export function resolveSkillSource(skill: Partial<Pick<Skill, "source" | "source
 
 export function resolveSkillTelemetrySourceValue(value: unknown): SkillTelemetrySource {
   const source = normalizeOptionalString(value) ?? "";
-  if (source === "bundled" || source === "openclaw-bundled" || source === "openclaw-custodian") {
+  if (source === "bundled" || source === "openclaw-bundled") {
     return "bundled";
   }
   if (
@@ -21,6 +21,7 @@ export function resolveSkillTelemetrySourceValue(value: unknown): SkillTelemetry
     source === "openclaw-workshop" ||
     source === "openclaw-managed" ||
     source === "openclaw-extra" ||
+    source === "openclaw-skill-forge" ||
     source === "agents-skills-personal" ||
     source === "agents-skills-project"
   ) {

@@ -98,12 +98,12 @@ async function submitReviewedUpload() {
   return view;
 }
 
-async function consentDialog() {
-  await vi.dynamicImportSettled();
-  return within(
-    await within(document.body).findByRole("dialog", { name: "Import Example briefing?" }),
+const consentDialog = async () =>
+  within(
+    await waitFor(() =>
+      within(document.body).getByRole("dialog", { name: "Import Example briefing?" }),
+    ),
   );
-}
 
 describe("TemplateUpload", () => {
   it("uses the mobile header, confirms reviewed consent, and opens the installed chat automatically", async ({
@@ -196,30 +196,26 @@ describe("TemplateUpload", () => {
     expect(slot.querySelector("button")).toBeNull();
   });
 
-  it.each([false, true])("opens the saved chat (late reply %s)", async (pending) => {
+  it("retries opening the saved chat without applying the archive again", async () => {
     gateway.plan.mockResolvedValue(plan);
     gateway.apply.mockResolvedValue({
       status: "complete",
-      greetingPending: pending || undefined,
       agentId: "example-2",
       sessionKey: "agent:example-2:welcome",
     });
-    if (!pending) {
-      gateway.refreshList.mockResolvedValueOnce(null);
-    }
-    gateway.refreshList.mockResolvedValueOnce(
-      makeBootRoster({ agents: [{ id: "example-2", name: "Example briefing 2" }] }),
-    );
+    gateway.refreshList
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(
+        makeBootRoster({ agents: [{ id: "example-2", name: "Example briefing 2" }] }),
+      );
     const view = await submitReviewedUpload();
     await waitFor(() =>
-      expect(view.getByRole(pending ? "status" : "alert").textContent).toBe(
-        pending
-          ? "Your agent was added. Its first reply is taking longer than usual."
-          : "The agent was added, but its chat didn’t open. Select Retry opening chat.",
+      expect(view.getByRole("alert").textContent).toBe(
+        "The agent was added, but its chat didn’t open. Select Retry opening chat.",
       ),
     );
     expect(gateway.navigate).not.toHaveBeenCalled();
-    view.button(pending ? "Open chat" : "Retry opening chat").click();
+    view.button("Retry opening chat").click();
     await waitFor(() =>
       expect(gateway.navigate).toHaveBeenCalledWith("chat", {
         pathname: "/chat/example-2/welcome",

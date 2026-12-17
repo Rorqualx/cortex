@@ -1,4 +1,7 @@
 import "../../styles/exec-approval-card.css";
+// "Move to new keys" from the account menu, on the computer that runs the claw: the recovery
+// code typed here signs the new binding in this browser (lib/openclaw-id/rebind.ts), the
+// owner confirms the key fingerprints, and the Gateway stores it and publishes the new keys.
 import { createSignal, Match, onSettled, Show, Switch } from "solid-js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import { registerOpenClawIdDialogsEnglish } from "../../i18n/locales/en-openclaw-id-dialogs.ts";
@@ -27,7 +30,8 @@ import { OpenClawIdErrorMessage } from "./error-message.tsx";
 registerEnglishCatalog(registerOpenClawIdDialogsEnglish);
 registerEnglishCatalog(registerOpenClawIdEnglish);
 
-function rebindRefusalMessage(refusal: RebindRefusal, hostname: string): string {
+/** Plain copy for a signing refusal; nothing was signed. */
+export function rebindRefusalMessage(refusal: RebindRefusal, hostname: string): string {
   switch (refusal.code) {
     case "bad_kit":
       return t("openclawId.moveKeysBadKit");
@@ -55,6 +59,7 @@ function KeyRow(props: { label: string; from: string; to: string }) {
   );
 }
 
+/** Resolves true once the claw moved to new keys, false when closed without moving. */
 export function showMoveKeysDialog(params: {
   client: GatewayBrowserClient;
   signedIn: OpenClawIdSignedIn;
@@ -73,9 +78,15 @@ export function showMoveKeysDialog(params: {
       const [refused, setRefused] = createSignal<string | null>(null);
       const [error, setError] = createSignal<OpenClawIdUiError | null>(null);
       const fail = (cause: unknown) => setError(openClawIdUiError(cause, "setup"));
+      // Plain, not a signal: dismissal must see an operation the moment it starts. While one
+      // runs the dialog stays open, so a commit's outcome is always shown, never dropped.
       let inFlight = false;
       let committing = false;
       let retired = false;
+      // Byte secrets are zeroed where they are made: signRebind zeroes the kit secret S and the
+      // derived seed, and R stays a non-extractable CryptoKey that is dropped. The typed code and
+      // the signed binding are JS strings, which cannot be overwritten: on close they are
+      // released here and scrubbed from the field, so nothing keeps them reachable.
       let input: HTMLInputElement | undefined;
       const retire = () => {
         retired = true;
@@ -85,6 +96,7 @@ export function showMoveKeysDialog(params: {
           input.value = "";
           input.defaultValue = "";
         }
+        // Once dispatched, a commit owns settlement even after Labs or account retirement.
         if (!committing) {
           modal.finish(false);
         }

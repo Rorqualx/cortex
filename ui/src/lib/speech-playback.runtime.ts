@@ -11,6 +11,7 @@ export function speechPlaybackBlob(result: TtsSpeakResult): Blob {
     return new Blob([bytes], { type: result.mimeType });
   }
 
+  // Give the primed audio element mono S16LE WAV, independent of browser G.711 support.
   const [, encoding, rate] = raw;
   let pcm = bytes;
   if (encoding !== "pcm") {

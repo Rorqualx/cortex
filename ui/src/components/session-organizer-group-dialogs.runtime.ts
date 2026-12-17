@@ -91,6 +91,7 @@ export async function renameSessionGroupDialog(
           ? (deps.sessionData.sessionMutationError ?? t("sessionsView.renameGroupFailed"))
           : t("sessionsView.renameSessionStale");
       }
+      // Collapse keys follow only a confirmed Gateway rename.
       onRenamed(next);
       return null;
     },

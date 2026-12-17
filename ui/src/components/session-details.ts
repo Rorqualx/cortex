@@ -15,6 +15,7 @@ type DetailBinding = {
 };
 type DetailRead = { binding: DetailBinding; result: Promise<string | undefined> };
 
+/** The expanded view holds a descriptor; the session capability owns its row facts. */
 export function createSessionDetails<Scope extends DetailScope>(options: {
   captureScope: () => Scope | null;
   isCurrent: (scope: Scope) => boolean;
@@ -51,6 +52,7 @@ export function createSessionDetails<Scope extends DetailScope>(options: {
       rowChanged();
     }
   };
+  // This primitive releases its observation synchronously, including during held reads.
   onCleanup(release);
 
   function synchronize() {
@@ -66,6 +68,7 @@ export function createSessionDetails<Scope extends DetailScope>(options: {
     const { key, sessionId } = row;
     const agentId = options.agentId(row, scope);
     const retired = Promise.withResolvers<undefined>();
+    // Registration may notify before the observation handle is returned.
     let observation: SessionRowObservation | null = null;
     const binding = {
       matches: () => {
@@ -110,6 +113,7 @@ export function createSessionDetails<Scope extends DetailScope>(options: {
         }
         return undefined;
       };
+      // The owner admits once; the presentation observes it and consumes late failures.
       setReceipt({ binding, result: Promise.race([request(), retired.promise]) });
     };
     activeBinding = binding;

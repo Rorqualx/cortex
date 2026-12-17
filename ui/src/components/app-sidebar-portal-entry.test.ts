@@ -29,6 +29,7 @@ it("shows a portal's config icon on its pin and falls back to the initial withou
     sidebar.querySelector<HTMLElement>(
       '.sidebar-rail [data-sidebar-entry="portal:notes"] a .sidebar-portal-glyph',
     );
+  // Portal links load lazily, off the boot path; their directory then follows portal events.
   await vi.dynamicImportSettled();
   await waitForSolid(() => expect(glyph()).not.toBeNull());
   const icon = "data:image/svg+xml;base64,PHN2Zy8+";

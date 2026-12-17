@@ -148,6 +148,8 @@ export type EmbeddedAgentRunMeta = {
   agentHarnessResultClassification?: "empty" | "reasoning-only" | "planning-only";
   intentionalTerminalCompletion?: "tool-batch";
   terminalReply?: AgentRunTerminalReplySnapshot;
+  /** Fork (cron fail-loudly): the runner detected the terminal reply as silent-empty. */
+  terminalReplyKind?: "silent-empty";
   terminalReplyExpectation?: ReplyExpectation;
   suppressErrorNotice?: boolean;
   yielded?: boolean;

@@ -10,6 +10,7 @@ import {
   createAssistantMessage,
   createMessageGroup,
   type TestMessage,
+  type TestMessageEntry,
 } from "./chat-message.test-support.ts";
 
 const harness = createChatMessageHarness();
@@ -37,14 +38,13 @@ describe("grouped chat rendering", () => {
     });
   }
 
-  function renderAssistantEntry(
-    key: string,
-    message: TestMessage,
+  function renderAssistantMessageEntries(
+    entries: TestMessageEntry[],
     opts: Partial<RenderMessageGroupOptions> = {},
   ) {
-    const group = createMessageGroup(message, "assistant", {
+    const group = createMessageGroup(entries[0]?.message, "assistant", {
       key: "assistant-group",
-      messages: [{ key, message }],
+      messages: entries,
       timestamp: Date.now(),
     });
     render(renderTestMessageGroup(group, opts));
@@ -61,7 +61,7 @@ describe("grouped chat rendering", () => {
         __openclaw: { id: "media-recovery", seq: 1, truncated: true },
       });
       markdownRenderMock.withImplementation(renderMarkdownHtml, () => {
-        renderAssistantEntry("media-order", message, {
+        renderAssistantMessageEntries([{ key: "media-order", message }], {
           sessionKey: "agent:main:main",
           ...(mode !== "live"
             ? {
@@ -116,10 +116,14 @@ describe("grouped chat rendering", () => {
 
   it("keeps list structure across an assistant image", async () => {
     markdownRenderMock.withImplementation(renderMarkdownHtml, () => {
-      renderAssistantEntry(
-        "list-image",
-        createAssistantMessage("1. First\nMEDIA:https://example.com/first.png\n1. Second"),
-      );
+      renderAssistantMessageEntries([
+        {
+          key: "list-image",
+          message: createAssistantMessage(
+            "1. First\nMEDIA:https://example.com/first.png\n1. Second",
+          ),
+        },
+      ]);
     });
     const list = requireElement(".chat-text ol", HTMLOListElement);
     expect(list.querySelectorAll(":scope > li")).toHaveLength(2);
@@ -159,8 +163,11 @@ describe("grouped chat rendering", () => {
         `**Before**\nMEDIA:https://example.com/stream.png\n\n${tail}`,
         { timestamp: 1000 },
       );
-      const group = createMessageGroup(message, "assistant", { key: "stream-media", isStreaming });
-      render(renderTestMessageGroup(group));
+      render(
+        renderTestMessageGroup(
+          createMessageGroup(message, "assistant", { key: "stream-media", isStreaming }),
+        ),
+      );
     };
     await markdownRenderMock.withImplementation(renderMarkdownHtml, async () => {
       await streamingMarkdownRenderMock.withImplementation(renderStreamingMarkdown, async () => {

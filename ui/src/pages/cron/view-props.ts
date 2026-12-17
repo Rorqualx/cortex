@@ -21,6 +21,7 @@ type CronModelSource = {
 
 export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
   const channels = page.inventories.channels.read();
+  // Event sources list MCP servers from the runtime config; track its arrival.
   page.inventories.runtimeConfig.read();
   const cron = page.cron();
   const agentsList = page.inventories.agents.read().agentsList;
@@ -31,9 +32,12 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
   let accountSuggestions: string[] = [];
   let failureAlertToSuggestions: string[] = [];
   let deliveryToSuggestions: string[] = [];
+  // Only the editor consumes these inventories; list updates must not rebuild them.
   if (cron.cronCreateOpen || (cron.cronEditingJob && page.detailTab() !== "history")) {
     const conversations = page.deliveryDirectory.conversations;
     const accountId = page.cron().cronForm.deliveryAccountId.trim();
+    // The bounded directory cannot prove a unique account/topic route. Only the
+    // operator's explicit account supplies plain targets; never infer routing.
     const conversationTargets = accountId
       ? normalizeSortedUniqueTrimmedStringList(
           conversations
@@ -110,6 +114,7 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
     getActionRetired: page.getActionRetired,
     onRunMount: page.registerRun,
     listError: page.cron().cronJobsError,
+    /** Canonical gateway capability for every mutation-capable cron control. */
     canManage,
     ownerOptions,
     connected: page.cron().connected,
@@ -118,6 +123,7 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
     jobs: page.cron().cronJobs,
     reads: page.reads,
     editingJob: page.cron().cronEditingJob,
+    /** A copy starts from its source's name, so its create form shows the name field. */
     cloning: page.cron().cronCloningJob !== null,
     createOpen: page.cron().cronCreateOpen,
     activityOpen: page.activityOpen(),
@@ -141,6 +147,7 @@ export function buildCronViewProps(page: ReturnType<typeof createCronPage>) {
     runsError: page.cron().cronRunsError,
     highlightedRunId: page.cron().cronRunsRunId,
     runsHasMore: page.cron().cronRunsHasMore,
+    scriptOffer: page.cron().cronRunsScriptOffer,
     runsLoadingMore: page.cron().cronRunsLoadingMore,
     runsStatuses: page.cron().cronRunsStatuses,
     runsDeliveryStatuses: page.cron().cronRunsDeliveryStatuses,

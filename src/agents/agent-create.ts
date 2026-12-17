@@ -111,6 +111,8 @@ type CreateAgentParams = {
   model?: string;
   emoji?: unknown;
   avatar?: unknown;
+  /** Human-readable agent description persisted on the agent entry. */
+  description?: unknown;
   agentDir?: string;
   skipBootstrap?: boolean;
   skipOptionalBootstrapFiles?: OptionalBootstrapFileName[];
@@ -277,7 +279,9 @@ export async function createAgent(params: CreateAgentParams): Promise<CreateAgen
   const safeName = sanitizeAgentIdentityLine(rawName);
   const name = isBootstrapMain && !params.entry?.name && !params.name ? undefined : safeName;
   const model = normalizeOptionalString(params.model);
-  const identity =
+  const role = normalizeOptionalString(params.role);
+  const description = normalizeOptionalString(params.description);
+  const baseIdentity =
     (template ? { ...template.identity, ...params.entry?.identity } : undefined) ??
     params.entry?.identity ??
     createAgentIdentityConfig({
@@ -285,6 +289,9 @@ export async function createAgent(params: CreateAgentParams): Promise<CreateAgen
       emoji: params.emoji,
       avatar: params.avatar,
     });
+  const identity = role
+    ? { ...baseIdentity, role: sanitizeAgentIdentityLine(role) }
+    : baseIdentity;
   const requestedWorkspace = params.entry?.workspace ?? params.workspace;
   const explicitWorkspace = requestedWorkspace?.trim()
     ? resolveUserPath(requestedWorkspace.trim())
@@ -477,6 +484,7 @@ export async function createAgent(params: CreateAgentParams): Promise<CreateAgen
             workspace: workspaceDir,
             agentDir,
             model,
+            ...(description !== undefined ? { description } : {}),
             identity,
           });
           if (params.entry || template) {

@@ -39,6 +39,7 @@ export function PluginSettingsReadStatus(props: {
       const read = config();
       const schemaOutcome = schema();
       const configOutcome = await read?.settled;
+      // Retired reads and later writes own separate outcomes.
       const failed = [config() === read ? configOutcome : null, schemaOutcome].find(
         (outcome) => outcome && !outcome.ok && outcome.error === currentError,
       );

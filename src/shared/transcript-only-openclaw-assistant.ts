@@ -2,6 +2,7 @@ import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { OPENCLAW_TRANSCRIPT_ARTIFACT_PROVIDER } from "../../packages/agent-core/src/harness/session/transcript-model.js";
 import { MODEL_FALLBACK_NOTICE_KIND } from "./model-fallback-notice.js";
 
+
 export { OPENCLAW_TRANSCRIPT_ARTIFACT_PROVIDER } from "../../packages/agent-core/src/harness/session/transcript-model.js";
 
 export const OPENCLAW_TRANSCRIPT_ARTIFACT_API = "openclaw-transcript" as const;
@@ -109,3 +110,5 @@ export function isOpenClawSubagentCompletionMirrorAssistantMessage(message: unkn
       SUBAGENT_COMPLETION_DIRECT_DELIVERY_KIND
   );
 }
+
+export const SKILL_WORKSHOP_CHANGE_NOTICE_KIND = "skill-workshop-change" as const;

@@ -27,6 +27,7 @@ async function swipe(
     const offsets = [
       { time: performance.timeOrigin + performance.now(), offset: element.scrollTop },
     ];
+    // Observe delivery independently of the synthetic touch-event clock.
     const record = () =>
       offsets.push({
         time: performance.timeOrigin + performance.now(),
@@ -45,6 +46,8 @@ async function swipe(
       },
     };
   });
+  // Touch does not bubble across sandbox documents. Observe release in each frame
+  // so the drag offset cannot accidentally include the ensuing native fling.
   const releases = await Promise.all(
     page.frames().map((frame) =>
       frame.evaluateHandle(() => {
@@ -61,6 +64,9 @@ async function swipe(
     ),
   );
   try {
+    // Use Chromium's touch emulator on every platform; synthetic scroll gestures
+    // bypass Aura's touch recognizer. Keep layout reads out of the input sequence.
+    // Explicit timestamps keep gesture velocity independent of CDP round trips.
     const timestamp = Date.now() / 1000;
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchStart",
@@ -81,6 +87,7 @@ async function swipe(
       touchPoints: [],
       timestamp: timestamp + moveCount * moveSeconds + 0.002,
     });
+    // The CDP response does not guarantee delivery to the document's listener.
     await expect
       .poll(
         async () =>
@@ -110,6 +117,7 @@ async function swipe(
     }, releasedAt);
     const dragDistance = direction * (before - released);
     expect(dragDistance).toBeGreaterThan(120);
+    // A quiet timer window can occur during native inertia; wait for its actual end.
     const completed = await page.waitForFunction(
       async ({ done }) => {
         await done;
@@ -121,6 +129,8 @@ async function swipe(
     await completed.dispose();
     await waitForChatScrollIdle(page);
     const settled = await thread.evaluate((element) => element.scrollTop);
+    // The final drag scroll may arrive after touchend. Require motion beyond the
+    // entire requested drag so queued drag updates cannot masquerade as inertia.
     expect(direction * (before - settled)).toBeGreaterThan(distance + 20);
     return { before, moves, released, settled };
   } finally {
@@ -222,6 +232,7 @@ suite.define(() => {
             },
             -1,
           );
+          // A finger moving in one direction must never drive the transcript backward.
           let previous = sample.before;
           for (const offset of sample.moves) {
             expect(offset).toBeGreaterThanOrEqual(previous - 1);
@@ -234,6 +245,8 @@ suite.define(() => {
           expect(sample.settled - sample.released).toBeGreaterThan(20);
         }
 
+        // Begin at the live end, then read upward through the iframe. Native touch
+        // events do not bubble across documents; native offsets must still release follow.
         await page.getByRole("button", { name: "Scroll to latest" }).click();
         await expect
           .poll(() =>

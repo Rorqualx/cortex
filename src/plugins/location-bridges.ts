@@ -8,14 +8,8 @@ import type { PluginManifestRecord } from "./manifest-registry.js";
 import {
   getOfficialExternalPluginCatalogEntry,
   getOfficialExternalPluginCatalogManifest,
-  resolveOfficialExternalPluginId,
   resolveOfficialExternalPluginInstall,
 } from "./official-external-plugin-catalog.js";
-
-type PersistedBundledPluginRecoveryLocation = {
-  pluginId: string;
-  loadPaths: readonly string[];
-};
 
 function buildBridgeFromPersistedBundledRecord(
   record: InstalledPluginIndexRecord,
@@ -28,20 +22,13 @@ function buildBridgeFromPersistedBundledRecord(
   const officialInstall = officialEntry
     ? resolveOfficialExternalPluginInstall(officialEntry)
     : null;
-  const officialNpmSpec = officialInstall?.npmSpec?.trim();
-  const npmSpec = officialNpmSpec ?? record.packageInstall?.npm?.spec;
-  const expectedIntegrity = officialNpmSpec
-    ? officialInstall?.expectedIntegrity?.trim()
-    : undefined;
+  const npmSpec = officialInstall?.npmSpec?.trim() ?? record.packageInstall?.npm?.spec;
   const clawhubSpec = officialInstall?.clawhubSpec?.trim();
   if (!npmSpec && !clawhubSpec) {
     return null;
   }
   const officialChannelId = officialEntry
     ? getOfficialExternalPluginCatalogManifest(officialEntry)?.channel?.id?.trim()
-    : undefined;
-  const externalPluginId = officialEntry
-    ? resolveOfficialExternalPluginId(officialEntry)?.trim()
     : undefined;
   const channelIds = manifest?.channels.length
     ? manifest.channels
@@ -50,10 +37,15 @@ function buildBridgeFromPersistedBundledRecord(
       : [];
   return {
     bundledPluginId: record.pluginId,
-    pluginId: externalPluginId || record.pluginId,
+    pluginId: record.pluginId,
+    preferredSource:
+      officialInstall?.defaultChoice === "clawhub" && clawhubSpec ? "clawhub" : "npm",
     ...(npmSpec ? { npmSpec } : {}),
-    ...(expectedIntegrity ? { expectedIntegrity } : {}),
     ...(clawhubSpec ? { clawhubSpec } : {}),
+    ...(record.packageVersion ? { packageVersion: record.packageVersion } : {}),
+    ...(officialInstall?.expectedIntegrity
+      ? { expectedIntegrity: officialInstall.expectedIntegrity }
+      : {}),
     ...(record.enabledByDefault ? { enabledByDefault: true } : {}),
     ...(channelIds.length ? { channelIds } : {}),
   };
@@ -81,6 +73,14 @@ export async function listPersistedBundledPluginLocationBridges(options: {
   });
 }
 
+export type PersistedBundledPluginRecoveryLocation = {
+  pluginId: string;
+  loadPaths: readonly string[];
+};
+
+// Recovers candidate on-disk load paths for previously bundled plugins from the
+// pre-update registry. Used to prune stale owned load paths when a bundled
+// plugin is no longer present in the current build.
 export async function listPersistedBundledPluginRecoveryLocations(options: {
   env?: NodeJS.ProcessEnv;
 }): Promise<readonly PersistedBundledPluginRecoveryLocation[]> {

@@ -78,6 +78,7 @@ export function createBoardE2eSuite(
       const storageKey = controlUiBundledSettingsStorageKey(controlUi.baseUrl);
       await page.addInitScript(
         ({ storageKey: key, sessionKey: session }) => {
+          // Opaque widget frames do not own dashboard settings.
           if (window !== window.top) {
             return;
           }

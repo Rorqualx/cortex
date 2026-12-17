@@ -58,6 +58,7 @@ export function ChatInviteAccess(props: {
                 }))}
                 onSelect={(item) => {
                   const level = options().find((option) => option === item.id);
+                  // The composer resumes editing after a selection, not the menu trigger.
                   if (level && menu?.overlay.request(false)) {
                     props.onChange(
                       props.mentions.map((entry) =>

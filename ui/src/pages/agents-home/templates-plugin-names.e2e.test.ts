@@ -345,6 +345,7 @@ suite.define(() => {
         `dependency-provenance-${source}`,
         detail.getByRole("heading", { name: "Skills" }),
       );
+      // Skill rows carry the Skills navigation glyph, not the docs book.
       expect(
         await detail
           .locator(".plugin-capabilities")

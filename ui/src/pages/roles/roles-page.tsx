@@ -19,6 +19,7 @@ import "../../styles/roles.css";
 
 registerEnglishCatalog(registerRolesEnglish);
 
+/** Settings → Team → Roles: administrators manage gateway.roles and who has each role. */
 export function RolesPage() {
   const context = useApplication();
   const roles = useRoles();
@@ -63,6 +64,7 @@ export function RolesPage() {
           </Match>
           <Match when={selected() ? definition() : undefined}>
             {(current) => (
+              // Keep each editor bound to the role its pending actions were opened for.
               <For each={[selected()]}>
                 {(name) => (
                   <RoleEditor

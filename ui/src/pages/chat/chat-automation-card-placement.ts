@@ -17,6 +17,7 @@ function automationCardRunId(item: ChatItem): string | null | undefined {
     : undefined;
 }
 
+/** The turn's answer, tool, and nested-tool rows; any input, notice, or live progress ends it. */
 function continuesTurn(item: ChatItem, runId: string | null): boolean {
   if (item.kind === "stream") {
     return true;
@@ -37,6 +38,7 @@ function continuesTurn(item: ChatItem, runId: string | null): boolean {
   );
 }
 
+/** Saved automations close the turn that created them, after its final answer. */
 export function placeAutomationCardsAtTurnEnd(items: ChatItem[]): ChatItem[] {
   if (!items.some((item) => automationCardRunId(item) !== undefined)) {
     return items;

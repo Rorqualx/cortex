@@ -9,6 +9,7 @@ import type { ApplicationGatewaySnapshot } from "./gateway.ts";
 
 type UpgradeOperation = { client: GatewayBrowserClient };
 
+/** Owns one live upgrade request independently of whichever UI presents it. */
 export class ScopeUpgradeOwner {
   private current: ApplicationGatewaySnapshot;
   private operation: UpgradeOperation | null = null;
@@ -100,6 +101,7 @@ export class ScopeUpgradeOwner {
         this.setState({
           phase: "error",
           message: formatUiError(error),
+          // Keep authoritative denials distinct from local transport failures.
           retryable: !(error instanceof GatewayRequestError) || error.retryable,
         });
       })

@@ -262,6 +262,7 @@ suite.define(() => {
               progress: string | null;
               sections: Array<{ id: string; top: number; height: number }>;
             }> = [];
+            // Active panes can still be fully transparent before presentation.
             const visibility = { checkOpacity: true, visibilityProperty: true };
             const sample = () => {
               const pane = document.querySelector(".chat-pane-cache__pane--active");
@@ -337,6 +338,7 @@ suite.define(() => {
             return;
           }
           if (environmentModule && compositionModule) {
+            // A cached pane cannot reveal its header while Environment code is still in flight.
             await compositionModule.request;
             compositionModule.release();
             await environmentModule.request;

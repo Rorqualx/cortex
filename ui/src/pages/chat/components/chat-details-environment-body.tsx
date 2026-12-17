@@ -27,6 +27,7 @@ type Props = ChatDetailsEnvironmentDesktopProps & {
   renderMachineIcon: () => JSX.Element;
 };
 
+/** The eager wrapper retains reads, section chrome, and first-arrival motion. */
 export function ChatDetailsEnvironmentBody(props: Props) {
   return (
     <>

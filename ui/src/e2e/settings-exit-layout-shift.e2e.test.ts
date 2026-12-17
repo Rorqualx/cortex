@@ -150,6 +150,7 @@ suite.define(() => {
               }
             };
             observe("start");
+            // Observe published records without forcing layout inside mutation callbacks.
             const mutations = new MutationObserver(() => observe("actions"));
             const resizes = new ResizeObserver((entries) =>
               observe(
@@ -233,6 +234,7 @@ suite.define(() => {
           const shifts = await page.evaluate(
             () =>
               new Promise<Array<{ value: number; nodes?: unknown[] }>>((resolve) => {
+                // Layout-shift entries are queued once the frame that paints them ends.
                 requestAnimationFrame(() =>
                   requestAnimationFrame(() =>
                     resolve(Reflect.get(window, "__drainLayoutShifts")()),
@@ -247,10 +249,12 @@ suite.define(() => {
             });
           }
           if (phoneUsageActions) {
+            // Adding a page action may grow the pill, but must not move existing controls.
             expect(await page.locator(".header-new-session").boundingBox()).toEqual(
               settingsNewSession,
             );
             expect(await phoneHeaderAnchors()).toEqual(settingsAnchors);
+            // Only the pill's background may grow left when Usage adds its action.
             for (const shift of shifts) {
               expect(shift.nodes).toEqual(["topnav-shell__actions"]);
             }

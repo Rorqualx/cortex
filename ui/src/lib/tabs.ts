@@ -24,6 +24,7 @@ type TabFocusTarget = {
   active: () => string | null | undefined;
 };
 
+/** The panel keeps this handle when its tab strip is replaced during an async close. */
 export function createTabFocus() {
   let current: TabFocusTarget | undefined;
   return {
@@ -53,9 +54,11 @@ export function createTabFocus() {
 export type TabFocus = ReturnType<typeof createTabFocus>;
 
 export type TabsOptions = {
+  /** Null deliberately leaves every tab unselected. */
   active: string | null;
   activation?: "auto" | "manual";
   onSelect?: (value: string, tab: HTMLElement, event: MouseEvent | KeyboardEvent) => boolean | void;
+  /** Returning false consumes direct activation without changing selection. */
   onActivate?: (
     value: string,
     tab: HTMLElement,
@@ -76,6 +79,7 @@ export function createTabList(
       .filter((item) => !item.disabled)
       .map((item) => item.value),
   );
+  // Preserve keyboard focus until selection changes or the focused tab disappears.
   const [focus, setFocus] = createStore<{ active: string | null; value?: string }>(
     (draft) => {
       const selected = active();
@@ -118,6 +122,7 @@ export function createTabList(
               return;
             }
             revealTab(selected);
+            // Keyed movement may blur a retained node; newer user focus always wins.
             if (focused === selected && focusNeedsRecovery(selected)) {
               selected.focus({ preventScroll: true });
             }

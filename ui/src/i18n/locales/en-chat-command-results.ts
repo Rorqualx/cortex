@@ -101,6 +101,7 @@ const enChatCommandResults = {
         timeout: "Couldn’t guide the agent’s reply because it ended. Send a new message.",
         failed: "Couldn’t guide the agent’s reply. Try again.",
         usage: "Usage: `/steer <message>`",
+        requested: "Steering…",
         succeeded: "Steered.",
         requestFailed: "Couldn’t guide the agent’s reply. Try again.\n\n{error}",
       },

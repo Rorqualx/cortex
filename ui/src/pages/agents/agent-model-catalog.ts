@@ -8,6 +8,7 @@ import {
   readAgentModelCatalog,
 } from "../../lib/model-catalog-store.ts";
 
+/** Owns the selected agent's catalog receipt and recovery after Gateway suspension. */
 export function createAgentModelCatalog(
   context: Pick<ApplicationContext, "gateway">,
   state: {
@@ -24,12 +25,14 @@ export function createAgentModelCatalog(
   const reader = new ModelCatalogReader(publish, {
     isPresented: () => state.agentsPanel === "overview",
     onRead: (read) => {
+      // A provider failure with retained rows is not a page error; the Models page names it.
       const completion = read.then((result) => {
         const error = result && modelCatalogUnavailableError(result);
         if (error) {
           throw new Error(error);
         }
       });
+      // The notice can be absent while another agent panel is selected.
       void completion.catch(() => undefined);
       state.chatModelCatalogRead = completion;
     },

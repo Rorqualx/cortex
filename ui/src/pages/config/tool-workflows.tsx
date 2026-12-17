@@ -6,6 +6,7 @@ import { SettingsSelectRow } from "./settings-select-row.tsx";
 
 registerEnglishCatalog(registerSettingsEnglish);
 
+/** Ordinary config controls; the existing form owner admits and saves every edit. */
 export function ToolWorkflows(props: {
   config: Record<string, unknown> | null;
   disabled: boolean;
@@ -50,13 +51,7 @@ export function ToolWorkflows(props: {
         setting="tools.codeMode.executor"
         nested
         title={t("configView.toolWorkflows.executor")}
-        description={
-          <>
-            {t("configView.toolWorkflows.executorDescription")}
-            <br />
-            {t("configView.toolWorkflows.executorQuickjsGuests")}
-          </>
-        }
+        description={t("configView.toolWorkflows.executorDescription")}
         value={asNullableRecord(codeMode())?.executor === "quickjs" ? "quickjs" : "node"}
         disabled={props.disabled}
         options={[

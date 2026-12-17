@@ -87,7 +87,7 @@ export type AuthProfileFailureReason =
 export type AuthProfileCooldownClassification = "wham_token_expired" | "wham_account_dead";
 
 export type AuthProfileBlockedReason = "subscription_limit";
-export type AuthProfileBlockedSource = "codex_rate_limits" | "wham";
+export type AuthProfileBlockedSource = "codex_rate_limits" | "wham" | "provider_reset";
 
 export type ProviderRateLimitReset = { at: number; model?: string; sharedUntil?: number };
 

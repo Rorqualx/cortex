@@ -13,6 +13,7 @@ export function defineControlUiFrameIdentityTests(createPage: () => Promise<Page
       const NativeObserver = window.IntersectionObserver;
       let inspections = 0;
       let replaced = false;
+      // Count native readiness samples, not layout-only observations.
       window.IntersectionObserver = class extends NativeObserver {
         constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
           super((entries, observer) => {
@@ -33,6 +34,7 @@ export function defineControlUiFrameIdentityTests(createPage: () => Promise<Page
         }
         override observe(element: Element) {
           super.observe(element);
+          // Replace after two agreeing samples but before the next native delivery.
           if (element.id === "proof" && inspections === 2 && !replaced) {
             replaced = true;
             element.outerHTML = '<div id="proof" data-replaced="true">Replacement</div>';
@@ -82,6 +84,8 @@ export function defineControlUiFrameIdentityTests(createPage: () => Promise<Page
       );
       const screenshot = page.screenshot.bind(page);
       const capture = vi.spyOn(page, "screenshot").mockImplementation(async (options) => {
+        // Mutate at the capture boundary, then forward the native screenshot.
+        // No fabricated pixels or helper readiness results.
         await page.locator("#proof").evaluate((element, mutation) => {
           const mutations = {
             hidden: () => element.setAttribute("style", "visibility: hidden"),

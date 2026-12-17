@@ -4,10 +4,13 @@ import type { ApplicationNavigationOptions } from "../app/context-types.ts";
 import { gatewayPresentationScope } from "../app/gateway-presentation-scope.ts";
 import type { ApplicationGateway } from "../app/gateway.ts";
 
-type ListingSection = "automations" | "portals";
+/** Sections whose sidebar lists their items, so their landing page waits for one to open. */
+export type ListingSection = "automations" | "portals";
 
-type SectionLocation = { route: RouteId; options: ApplicationNavigationOptions };
+export type SectionLocation = { route: RouteId; options: ApplicationNavigationOptions };
 
+// The page last opened from each section in this tab, per Gateway, so returning reopens it.
+// It is a signal so a section's sidebar can mark the item its page has open.
 type OpenedEntry = {
   scope: ReturnType<typeof gatewayPresentationScope>;
   location: SectionLocation;
@@ -34,6 +37,7 @@ export function rememberSectionLocation(
   const scope = gatewayPresentationScope(gateway);
   setOpened((entries) => {
     const current = entries.get(section);
+    // Writing the same location again would wake every reader for nothing.
     if (
       current?.scope === scope &&
       current.location.route === location.route &&
@@ -46,6 +50,7 @@ export function rememberSectionLocation(
   });
 }
 
+/** Choosing a section again starts it over, whichever Gateway it was opened on. */
 export function forgetSectionLocation(section: ListingSection): void {
   setOpened((current) => {
     if (!current.has(section)) {
@@ -57,10 +62,13 @@ export function forgetSectionLocation(section: ListingSection): void {
   });
 }
 
+// Each listing section's sidebar reports whether its scope has anything to list, so the shell
+// shows only the rail beside a section with nothing in it. An unreported or unread section lists.
 const [itemSources, setItemSources] = createSignal<
   ReadonlyMap<ListingSection, () => boolean | undefined>
 >(new Map());
 
+/** The section's source for whether it lists anything, for as long as the calling owner lives. */
 export function createSectionItemsSource(
   section: ListingSection,
   read: () => boolean | undefined,

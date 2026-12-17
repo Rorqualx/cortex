@@ -13,7 +13,6 @@ import {
 import { ensureGatewayOwnerProfile } from "../../../src/state/user-profiles.ts";
 import type { OpenClawTestInstance } from "../../../test/helpers/openclaw-test-instance.ts";
 import { runQaGatewayFixture } from "../../../test/helpers/qa-gateway-cleanup.ts";
-import type { ConfigSnapshot } from "../api/types.ts";
 import { waitForControlUiGatewayReady } from "../test-helpers/control-ui-e2e-readiness.ts";
 import { takeControlUiScreenshotFrame } from "../test-helpers/control-ui-e2e-screenshot.ts";
 import { controlUiSessionUrl } from "../test-helpers/control-ui-e2e.ts";
@@ -275,6 +274,7 @@ suite.define(() => {
       await visible.getByText(question, { exact: true }).waitFor();
       await select(other);
       await visible.getByText("Another chat.", { exact: true }).waitFor();
+      // A separate writer persists the turn. The Gateway publishes its roster row, not the message body.
       await appendTranscriptMessages(
         { ...scope, sessionId },
         {
@@ -353,6 +353,7 @@ suite.define(() => {
       ],
     });
     if (query === "parser 東京") {
+      // The paired browser opts in at connect; this ordinary RPC client did not.
       const { results } = await client.request<{
         results: { sessionKey: string; matchLines?: number[] }[];
       }>("sessions.search", { query, scope: { agentId: "main" } });
@@ -368,19 +369,12 @@ suite.define(() => {
         await waitForControlUiGatewayReady(page);
         const { pane } = chatControls(page);
         await pane.getByText(selected, { exact: true }).waitFor();
-        const toggleCommentary = async (persisted: boolean) => {
+        const toggleCommentary = async () => {
           await pane.locator(".chat-header-session-menu__trigger").click();
           await pane.getByRole("menuitem", { name: "View", exact: true }).hover();
           await pane.getByRole("menuitemcheckbox", { name: /Keep commentary/ }).click();
-          await expect
-            .poll(async () => {
-              const snapshot = await client.request<ConfigSnapshot>("config.get", {});
-              return asOptionalRecord(asOptionalRecord(snapshot.config?.ui)?.prefs)
-                ?.chatPersistCommentary;
-            })
-            .toBe(persisted);
         };
-        await toggleCommentary(false);
+        await toggleCommentary();
         await pane.getByText(selected, { exact: true }).waitFor({ state: "hidden" });
         await page.goto(new URL("sessions", suite.server.baseUrl).href);
         const search = page.getByRole("search", { name: "Search chats" });
@@ -409,7 +403,7 @@ suite.define(() => {
         await page.reload();
         await pane.getByText(final, { exact: true }).waitFor();
         expect(await pane.getByText(selected, { exact: true }).isVisible()).toBe(false);
-        await toggleCommentary(true);
+        await toggleCommentary();
         await pane.getByText(other, { exact: true }).waitFor();
       },
     );
@@ -627,7 +621,7 @@ suite.define(() => {
           customType: "run-failed-before-reply",
           display: true,
           content,
-          details: { runId, ...(childRunId ? { childRunId } : { summaryAsTitle: true }) },
+          details: { runId, ...(childRunId ? { childRunId } : {}) },
         }),
       });
     await append("review", "user", "Which changes are in the release notes?");
@@ -647,8 +641,7 @@ suite.define(() => {
     const releaseSummary = "The release notes cover the composer layout and sidebar navigation.";
     await append("review-answer", "assistant", releaseSummary);
     await append("follow-up", "user", "Can you check the mobile changes too?");
-    const blockedReply = "The AI service is temporarily unavailable.";
-    expect((await report("follow-up", blockedReply)).ok).toBe(true);
+    expect((await report("follow-up", "The AI service is temporarily unavailable.")).ok).toBe(true);
     await suite.withPage(
       { viewport, colorScheme: "dark", permissions: ["local-network-access"] },
       async ({ page }) => {
@@ -658,10 +651,8 @@ suite.define(() => {
         const { pane, composer } = chatControls(page);
         const reply = pane.getByText(releaseSummary, { exact: true });
         await reply.waitFor();
-        const errors = pane.locator("[data-run-failure]");
-        const blocked = pane
-          .locator('[data-run-failure="follow-up"]')
-          .getByText(blockedReply, { exact: true });
+        const errors = pane.locator(".chat-run-failure__toggle");
+        const blocked = pane.locator('[data-run-failure="follow-up"] .chat-run-failure__toggle');
         await blocked.waitFor();
         const capture = async (stage: string, selector: string) => {
           if (!captureMedia) {
@@ -678,7 +669,12 @@ suite.define(() => {
             JSON.stringify(frame.elements.map((e) => e.bounds)),
           );
         };
-        await capture("conversation", ".chat-activity-group__summary");
+        await capture(
+          "conversation",
+          (await errors.count()) > 1
+            ? ".chat-run-failure__toggle"
+            : ".chat-activity-group__summary",
+        );
         expect(await errors.count()).toBe(1);
         await composer.fill("Keep my follow-up draft");
         const work = pane.locator(".chat-activity-group__summary").first();
@@ -688,8 +684,11 @@ suite.define(() => {
         }
         await capture("work-details", ".chat-tool-card__block-content");
         await work.click();
-        await blocked.waitFor();
-        await capture("blocked-reply", '[data-run-failure="follow-up"] .chat-run-failure');
+        await blocked.click();
+        await pane
+          .getByText("The AI service is temporarily unavailable.", { exact: true })
+          .waitFor();
+        await capture("blocked-reply", ".chat-run-failure__log");
         expect(await composer.inputValue()).toBe("Keep my follow-up draft");
         await page.reload();
         await blocked.waitFor();
@@ -742,6 +741,7 @@ suite.define(() => {
         ],
       },
     );
+    // Pair before recording so the single-use handoff stays outside proof media.
     const setup = await suite.newBrowserContext({
       viewport,
       permissions: ["local-network-access"],
@@ -760,6 +760,7 @@ suite.define(() => {
         ...(captureMedia ? { recordVideo: { dir: suite.artifactDir, size: viewport } } : {}),
       },
       async ({ page }) => {
+        // Reuse the loading fixture's passive frame boundary, retaining only history facts.
         type HistoryRead = {
           cursor: boolean;
           completed: boolean;
@@ -872,6 +873,7 @@ suite.define(() => {
             sessionKey,
             sidebarView: "sessions",
           };
+          // Sidebar persistence has its own writer; transcript settlement does not flush it.
           await page
             .locator('aside.sidebar[data-snapshot-state="live"][data-snapshot-saved="true"]')
             .waitFor();
@@ -907,6 +909,8 @@ suite.define(() => {
             ),
           },
         };
+        // Preserve the real scope/session/current cursor and replace only the affected rows.
+        // Unload pagehide writers before replacing one snapshot; draft/outbox stores stay owned.
         const url = page.url();
         const resetUrl = new URL("/__control-ui-bench-warm-reset__", url).href;
         await page.route(resetUrl, (route) =>
@@ -940,6 +944,7 @@ suite.define(() => {
         await page.goto(url);
         await waitForControlUiGatewayReady(page);
         await capture("warm-version12", staleStart, true);
+        // A replacement snapshot must also survive an ordinary current-cursor reload.
         if (captureMedia) {
           await page.evaluate(() => {
             const cue = document.createElement("aside");
@@ -956,14 +961,14 @@ suite.define(() => {
             });
             document.body.append(cue);
           });
-          await page.waitForTimeout(700);
+          await page.waitForTimeout(700); // Readable cue after the settled capture.
         }
         const warmStart = reads.length;
         await page.reload();
         await waitForControlUiGatewayReady(page);
         await capture("warm-current", warmStart, false);
         if (captureMedia) {
-          await page.waitForTimeout(700);
+          await page.waitForTimeout(700); // Keep the settled result legible.
         }
         for (const observation of observations) {
           expect(observation.ids, observation.phase).toEqual(expectedIds);

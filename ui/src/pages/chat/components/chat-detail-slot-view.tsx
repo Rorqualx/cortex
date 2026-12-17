@@ -19,6 +19,7 @@ import type { SessionWorkspaceHost } from "./chat-session-workspace-types.ts";
 import { openSessionWorkspaceFile } from "./chat-session-workspace.ts";
 import type { FileReaderView, WorkspaceFileLinkTarget } from "./chat-sidebar-content-types.ts";
 
+// The output formatter belongs to the selected detail, not ordinary chat boot.
 const ChatToolOutput = lazy(() => import("./chat-tool-output-view.tsx"), {
   export: "ChatToolOutput",
 });
@@ -26,6 +27,7 @@ const ChatDetailPanel = lazy(() => import("./chat-detail-panel.tsx"), {
   export: "ChatDetailPanel",
 });
 
+/** Deliver a mode only to the exact retained preview settled by this native open. */
 async function openSessionWorkspaceFileView(
   state: SessionWorkspaceHost,
   path: string,
@@ -35,7 +37,7 @@ async function openSessionWorkspaceFileView(
   const client = state.client;
   const epoch = state.connectionEpoch;
   const order = (workspace.navigationOrder = (workspace.navigationOrder ?? 0) + 1);
-  const preview = await openSessionWorkspaceFile(state, { path }, undefined, "exact");
+  const preview = await openSessionWorkspaceFile(state, { path });
   if (
     !preview ||
     !state.connected ||
@@ -68,6 +70,7 @@ function revealSessionWorkspaceFile(state: SessionWorkspaceHost, path: string) {
   workspace.filter = "all";
   workspace.tree!.treeVisible = true;
   workspace.tree!.searchOpen = false;
+  // Selecting Files must restore the explicit reveal, not the previous catalog filter.
   workspace.catalogNavigation = captureSessionWorkspaceNavigation(workspace);
   selectSessionWorkspacePreview(state, null);
   workspace.activeId = `file:${path}`;
@@ -106,6 +109,7 @@ export function ChatDetailSlot(props: ChatDetailSlotProps) {
                 if (value.owner !== getSessionWorkspace(props.host)) {
                   return;
                 }
+                // The workspace owner resolves aliases and retains the actual file/editor identity.
                 void openSessionWorkspaceFileView(props.host, path, view);
                 if (props.host.connected && props.host.client) {
                   props.onWorkspaceIntent?.();

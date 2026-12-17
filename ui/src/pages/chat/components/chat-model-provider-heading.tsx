@@ -25,10 +25,14 @@ export function prepareChatModelProviderAuth(
   const providerAuth = new Map<string, ModelProviderAuthLabel>();
   const headingKey = (id: string) => {
     const provider = normalizeChatModelProviderId(id);
+    // Usage aliases are not billing identities: Claude CLI's native account
+    // and the direct Anthropic API connection own separate authentication identities.
     return provider === "claude-cli"
       ? provider
       : normalizeChatModelProviderGroupId(canonicalModelAuthProviderId(provider));
   };
+  // Alias records (e.g. google and google-gemini-cli) share one heading, so merge
+  // them under that key first; iterating raw records let the later one overwrite it.
   for (const provider of listEffectiveModelAuthProviders(
     modelAuthStatusResult?.providers ?? [],
     headingKey,
@@ -46,6 +50,8 @@ export function prepareChatModelProviderAuth(
     );
     if (auth) {
       providerAuth.set(headingKey(provider.provider), auth);
+      // A saved account can serve either runtime, but the direct API's
+      // automatic credential summary must not label native CLI login.
       if (
         provider.provider === "anthropic" &&
         provider.profiles.some((profile) => profile.profileId === selectedId)
@@ -57,6 +63,7 @@ export function prepareChatModelProviderAuth(
   return providerAuth;
 }
 
+/** The rail and Favorites use the same stack header; Favorites has only a title. */
 export function ChatModelProviderHeading(props: {
   provider: string;
   label: string;

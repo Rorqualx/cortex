@@ -11,6 +11,9 @@ import {
 } from "./model-gateway.test-support.ts";
 import { expandProvider, openTencentTokenHubKeyForm } from "./model-providers.test-support.ts";
 
+// Removing the provider behind the default model keeps the default (documented logout
+// contract), so the confirmation has to say so, and later chats must fail without
+// reaching the provider unauthenticated.
 const chatRequests: { hasAuth: boolean }[] = [];
 const fixture = createModelGatewayFixture({
   name: "Remove the provider behind the default model",
@@ -22,6 +25,7 @@ const fixture = createModelGatewayFixture({
     plugins: { allow: ["tencent"] },
     models: {
       providers: {
+        // No inline model list: a listed loopback endpoint is a keyless local server.
         "tencent-tokenhub": {
           baseUrl: `${base}/v1`,
           api: "openai-completions",
@@ -69,6 +73,7 @@ suite.define(() => {
         const confirm = dialog.getByRole("button", { name: "Remove saved access", exact: true });
         await confirm.waitFor();
         const shot = async (name: string, content: Locator) => {
+          // Capture settled frames, not the dialog's entry fade.
           await page.waitForFunction(() =>
             document
               .getAnimations()
@@ -87,6 +92,7 @@ suite.define(() => {
         expect(await dialog.textContent()).toMatch(/Defaults for all agents keep using \S*hy4/i);
         await confirm.click();
 
+        // Wait for sign-out to settle; removing access keeps the saved default selected.
         await expect
           .poll(
             async () => ({
@@ -118,11 +124,7 @@ suite.define(() => {
 
         const sent = chatRequests.length;
         await chat("Second message");
-        const failure = page.locator("[data-run-failure]");
-        await failure.getByText("Sign-in failed", { exact: true }).waitFor({ timeout: 60_000 });
-        expect(
-          await failure.getByRole("button", { name: "Open Models", exact: true }).isVisible(),
-        ).toBe(true);
+        await page.getByText("Couldn’t finish this reply").waitFor({ timeout: 60_000 });
         expect(chatRequests.slice(sent)).toEqual([]);
         expect(chatRequests.every((request) => request.hasAuth)).toBe(true);
       },

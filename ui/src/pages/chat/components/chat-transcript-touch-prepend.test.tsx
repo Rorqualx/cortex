@@ -73,6 +73,7 @@ it.each([
         );
       touch("touchstart", [...remaining, owned]);
       if (idleBeforeRelease) {
+        // The finger can remain down after native offset notifications settle.
         vi.useFakeTimers();
         container.scrollTop = 10;
         container.dispatchEvent(new Event("scroll"));

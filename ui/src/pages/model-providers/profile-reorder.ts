@@ -3,6 +3,7 @@ import type { createPointerDrag } from "../../lib/reactive/pointer-drag.ts";
 const DRAGGING_CLASS = "model-providers__profile--dragging";
 const SORTING_CLASS = "model-providers__profiles--sorting";
 
+/** Only neighbors between the original and target slots move, by one dragged item's extent. */
 export function neighborOffset(index: number, source: number, target: number, extent: number) {
   if (source < index && index <= target) {
     return -extent;
@@ -13,6 +14,7 @@ export function neighborOffset(index: number, source: number, target: number, ex
   return 0;
 }
 
+/** Keep keyboard focus on the moved account, without stealing focus from a new target. */
 export function reorderByArrow(
   event: KeyboardEvent,
   order: string[],
@@ -63,6 +65,8 @@ export function startProfileRowDrag(params: {
     return;
   }
   const listTop = list.getBoundingClientRect().top;
+  // Use the original slots for hit testing. Measuring animated neighbors would
+  // make the insertion point oscillate as they move out from under the pointer.
   const slots = Array.from(list.children)
     .filter(
       (candidate): candidate is HTMLElement =>
@@ -92,6 +96,8 @@ export function startProfileRowDrag(params: {
           pointerY >= bounds.top &&
           pointerY <= bounds.bottom,
       );
+    // Swap as the leading edge crosses a neighbor's center, without requiring
+    // the dragged row to travel a full slot before the neighbor makes room.
     const leadingY = (deltaY > 0 ? sourceBounds.bottom : sourceBounds.top) + deltaY;
     target = inside
       ? neighbors.findIndex(({ bounds }) => leadingY < bounds.top + bounds.height / 2)

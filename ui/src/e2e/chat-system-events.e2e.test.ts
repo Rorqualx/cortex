@@ -247,6 +247,7 @@ suite.define(() => {
       },
     };
     type Notices = Array<ReturnType<typeof serverNotice>>;
+    // Each transcript needs its own page: a reload restores the mock Gateway's first history.
     const withNotices = (
       notices: Notices,
       run: (thread: Locator, last: Locator, page: Page) => Promise<void>,

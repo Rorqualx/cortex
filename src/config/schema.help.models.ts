@@ -77,6 +77,8 @@ export const MODEL_FIELD_HELP: Record<string, string> = {
     "Optional request overrides for model-provider requests, including extra headers, auth overrides, proxy routing, TLS client settings, and optional allowPrivateNetwork for trusted self-hosted endpoints. Use these only when your upstream or enterprise network path requires transport customization.",
   "models.providers.*.request.headers":
     "Extra headers merged into provider requests after default attribution and auth resolution.",
+  "models.providers.*.request.maxConcurrentRequests":
+    "Maximum simultaneous in-flight model requests to this provider. Requests beyond the cap queue until an active request finishes streaming, instead of being dispatched concurrently. Use this to stay under a provider's concurrency ceiling (e.g. subscription/coding-plan limits that return HTTP 429 when too many requests run at once); leave unset for no gating.",
   "models.providers.*.request.auth":
     "Override provider request authentication behavior for this provider.",
   "models.providers.*.request.auth.mode":
@@ -188,6 +190,8 @@ export const MODEL_FIELD_HELP: Record<string, string> = {
     "Opt in to usage-ranked Code Mode, Tool Search, and MCP tool directory prompt indexes in the embedded OpenClaw runtime (default: false). Stores only tool IDs, decayed scores, and timestamps in operator-owned agent storage for 90 days; excludes incognito sessions. Rankings stay frozen until a prompt-prefix boundary. Does not change tool permissions or Codex. Inspect, import past usage, or reset with openclaw tools usage.",
   "agents.defaults.experimental.localModelLean":
     "Advanced troubleshooting override that restricts optional tools such as browser, automations, and message. Off by default; supported local runtimes use automatic Tool Search without this restriction. Explicit tool allows and required delivery tools are preserved.",
+  "agents.defaults.experimental.delegationSilentFailureAbort":
+    "Experimental delegation failure policy. When enabled, a delegated call that produces a result failing verification (silent failure) aborts the provider fallback chain immediately instead of replaying every remaining candidate.",
   "agents.defaults.startupContext":
     'Runtime-owned first-turn prelude for bare "/new" and "/reset". Use this to control whether recent daily memory files are preloaded into the first prompt instead of asking the model to decide what to read.',
   "agents.defaults.startupContext.enabled":

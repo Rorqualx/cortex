@@ -2,8 +2,8 @@ import type {
   AgentSummary,
   ModelChoice,
   SessionCreatedActor,
-  SessionPerson,
   SessionOwnerSessionCount,
+  SessionPerson,
   SessionsAssignOwnerParams,
 } from "../../packages/gateway-protocol/src/index.js";
 

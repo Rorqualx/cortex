@@ -48,6 +48,8 @@ it("preserves measured two-line row heights when layout invalidation does not re
   const height = first.getBoundingClientRect().height;
   sidebar.style.setProperty("--control-ui-text-scale", "1.1");
   first.querySelector<HTMLAnchorElement>("a")!.focus();
+  // This text-scale change leaves the fixed title/subtitle line boxes unchanged.
+  // Focusing a row updates retention without replacing the mounted elements.
   await new Promise<void>((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
   });
@@ -114,6 +116,7 @@ it("keeps enlarged child groups apart when child loading settles after reopening
     expect(children).toHaveLength(childKeys.length);
     const next = sidebar.querySelector<HTMLElement>(`[data-session-key="${nextKey}"]`)!;
     const lastChild = children.at(-1)!;
+    // Enlarged rows exceed the 32px estimate, so losing their measurements overlaps the next root.
     expect(lastChild.getBoundingClientRect().height).toBeGreaterThan(32);
     expect(next.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       lastChild.getBoundingClientRect().bottom,

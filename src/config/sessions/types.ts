@@ -6,6 +6,7 @@ import type {
 } from "@openclaw/acp-core/types";
 import { asNonNegativeFiniteNumber } from "@openclaw/normalization-core/number-coercion";
 import { normalizeOptionalString, type FastMode } from "@openclaw/normalization-core/string-coerce";
+import type { SessionGoal } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
 import type {
   SessionEntryArchiveReason,
   SessionRow,
@@ -54,7 +55,6 @@ import type { TranscriptEntryAnchor } from "./transcript-entry-anchor.js";
 
 export type { CliSessionBinding, CliSessionReseedReceipt } from "./cli-session-binding.types.js";
 export type { SessionToolOverrides } from "./session-tool-overrides.js";
-export type { SessionSystemPromptReport } from "./session-system-prompt-report.js";
 
 export type { SessionScope } from "../types.base.js";
 export type SessionChatType = ChatType;
@@ -215,10 +215,7 @@ export interface QuotaSuspension {
   failedModel: string;
   summary?: string;
   snapshotRef?: string;
-  /**
-   * @deprecated Lane suspension was removed; nothing writes this anymore. Kept only to
-   * hold the shipped SDK surface stable; drop at the next surface window.
-   */
+  /** Lane that was set to concurrency=0 when this suspension was issued. */
   laneId?: string;
   expectedResumeBy?: number;
   state: LaneExecutionState;
@@ -227,7 +224,55 @@ export interface QuotaSuspension {
 export type { SessionGoalStatus } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
 export type SessionGoal = PublicSessionGoal & { budgetWindow?: number };
 
-type SessionEntryCore = SessionEntryProvenance &
+type SessionCompactionTranscriptReference = {
+  sessionId: string;
+  sessionFile?: string;
+  leafId?: string;
+  entryId?: string;
+};
+
+export type SessionCompactionCheckpoint = {
+  checkpointId: string;
+  sessionKey: string;
+  sessionId: string;
+  createdAt: number;
+  reason: SessionCompactionCheckpointReason;
+  tokensBefore?: number;
+  tokensAfter?: number;
+  tokensVersion?: typeof SESSION_TOTAL_TOKENS_VERSION;
+  summary?: string;
+  firstKeptEntryId?: string;
+  preCompaction: SessionCompactionTranscriptReference;
+  postCompaction: SessionCompactionTranscriptReference;
+};
+
+type SubagentRecoveryState = {
+  /** Consecutive accepted automatic orphan-recovery resumes in the rapid re-wedge window. */
+  automaticAttempts?: number;
+  /** Timestamp (ms) of the latest accepted automatic orphan-recovery resume. */
+  lastAttemptAt?: number;
+  /** Registry run id that triggered the latest automatic orphan-recovery resume. */
+  lastRunId?: string;
+  /** Visible execution retained while the recovered run uses an internal transcript. */
+  sessionLifecycleRunId?: string;
+  /** Timestamp (ms) when automatic recovery was tombstoned for this session. */
+  wedgedAt?: number;
+  /** Human-readable reason automatic recovery was tombstoned. */
+  wedgedReason?: string;
+};
+
+export type PendingSkillSuggestion = {
+  skillName: string;
+  detectedAt: number;
+};
+
+export type RestartRecoveryRun = {
+  runId: string;
+  lifecycleGeneration: string;
+};
+
+type SessionEntryCore = SessionRestartRecoveryState &
+  SessionEntryProvenance &
   Pick<SessionRow, "permissionMode" | "sandboxMode" | "nativeRuntimeConsent" | "sessionRoot"> & {
     fullAccessConsentSessionId?: string;
     visibility?: NonNullable<SessionRow["visibility"]>;
@@ -270,6 +315,11 @@ type SessionEntryCore = SessionEntryProvenance &
     sidebarRoot?: boolean;
     snoozedUntil?: number;
     snoozedAt?: number;
+    /** Custom sidebar icon in the format accepted by the gateway protocol session-icon helper. */
+    icon?: string;
+    /** Named sidebar tint (SESSION_COLOR_IDS); palette mirrors Claude Code /color for import. */
+    color?: string;
+    /** Timestamp (ms) when an operator client last marked the session read. */
     lastReadAt?: number;
     agentStatus?: SessionAgentStatus;
     observerDigest?: SessionObserverDigest;
@@ -328,8 +378,22 @@ type SessionEntryCore = SessionEntryProvenance &
     };
     systemSent?: boolean;
     abortedLastRun?: boolean;
+    /** Interrupted run generations whose late lifecycle events must be ignored. */
+    restartRecoveryRuns?: RestartRecoveryRun[];
+    /** Keeps automatic restart recovery limited to replay-safe tools until the run terminates. */
+    restartRecoveryForceSafeTools?: true;
+    /** LLM-generated session title (auto-title from first turn conversation). */
+    llmTitle?: string;
+    /** Durable guard state for automatic subagent orphan recovery. */
+    subagentRecovery?: SubagentRecoveryState;
+    /** Quota cascade protection and state-aware failover status. */
     quotaSuspension?: QuotaSuspension;
     goal?: SessionGoal;
+    /** Durable one-shot Skill Workshop suggestion for the next interactive turn. */
+    pendingSkillSuggestion?: PendingSkillSuggestion;
+    /** Recent durable-instruction fingerprints already processed by Skill Workshop capture. */
+    skillCaptureSignalHashes?: string[];
+    /** Timestamp (ms) when the current sessionId first became active. */
     sessionStartedAt?: number;
     usageFamilyKey?: string;
     usageFamilySessionIds?: string[];
@@ -399,7 +463,7 @@ type SessionEntryCore = SessionEntryProvenance &
     groupActivationNeedsSystemIntro?: boolean;
     sendPolicy?: "allow" | "deny";
     communication?: SessionCommunicationPolicy;
-    queueMode?: QueueMode;
+    queueMode?: "steer" | "followup" | "collect" | "interrupt";
     queueDebounceMs?: number;
     queueCap?: number;
     queueDrop?: "old" | "new" | "summarize";
@@ -426,6 +490,8 @@ type SessionEntryCore = SessionEntryProvenance &
     contextTokensSource?: "runtime" | "runtime-configured" | "resolved" | "resolved-v1";
     contextBudgetStatus?: SessionContextBudgetStatus;
     compactionCount?: number;
+    compactionCheckpoints?: SessionCompactionCheckpoint[];
+    /** A committed lossy compaction affected this history; cleared with a new session. */
     compactionQualityDegraded?: true;
     memoryFlush?: MemoryFlushState;
     promptCacheKeepWarm?: {
@@ -447,8 +513,7 @@ type SessionEntryCore = SessionEntryProvenance &
     claudeCliSessionId?: string;
     label?: string;
     autoLabel?: string;
-    icon?: string;
-    color?: string;
+    /** User-defined organization bucket for session lists; unrelated to chat groupId/groupChannel. */
     category?: string;
     boardFace?: SessionBoardFace;
     boardPresentation?: NonNullable<SessionRow["boardPresentation"]>;
@@ -564,7 +629,10 @@ export type InternalSessionEntryCore = Omit<SessionEntryCore, "forkSource"> & {
     string,
     import("../../gateway/operator-run-recovery-source.codec.js").OperatorRunRecoverySnapshot
   >;
-  mainRestartRecovery?: { cycleId: string };
+  /** Upgrade-only cycle; remove once stable includes the restart redesign (#185730). */
+  mainRestartRecovery?: MainRestartRecoveryState;
+  /** Original host-admitted operator basis, owned by the exact restart source claim. */
+  restartRecoveryOperatorSource?: import("../../gateway/operator-run-recovery-source.codec.js").RestartRecoveryOperatorSource;
 };
 
 export interface InternalSessionEntry extends InternalSessionEntryCore {}
@@ -615,20 +683,40 @@ export function resolveSessionPluginTraceLines(
 export function normalizeSessionRuntimeModelFields(entry: SessionEntry): SessionEntry {
   const normalizedModel = normalizeOptionalString(entry.model);
   const normalizedProvider = normalizeOptionalString(entry.modelProvider);
-  const modelProvider = normalizedModel ? normalizedProvider : undefined;
-  if (entry.model === normalizedModel && entry.modelProvider === modelProvider) {
-    return entry;
+  let next = entry;
+
+  if (!normalizedModel) {
+    // A model without a valid provider/model pair is not durable runtime metadata.
+    if (entry.model !== undefined || entry.modelProvider !== undefined) {
+      next = { ...next };
+      delete next.model;
+      delete next.modelProvider;
+    }
+    return next;
   }
-  const next = { ...entry };
-  if (normalizedModel) {
+
+  if (entry.model !== normalizedModel) {
+    if (next === entry) {
+      next = { ...next };
+    }
     next.model = normalizedModel;
-  } else {
-    delete next.model;
   }
-  if (modelProvider) {
-    next.modelProvider = modelProvider;
-  } else if (!normalizedModel || entry.modelProvider !== undefined) {
-    delete next.modelProvider;
+
+  if (!normalizedProvider) {
+    if (entry.modelProvider !== undefined) {
+      if (next === entry) {
+        next = { ...next };
+      }
+      delete next.modelProvider;
+    }
+    return next;
+  }
+
+  if (entry.modelProvider !== normalizedProvider) {
+    if (next === entry) {
+      next = { ...next };
+    }
+    next.modelProvider = normalizedProvider;
   }
   return next;
 }
@@ -751,24 +839,33 @@ export function mergeSessionEntryPreserveActivity(
   return mergeSessionEntryWithPolicy(existing, patch, true);
 }
 
-export function resolveSessionTotalTokens(entry?: Pick<SessionEntry, "totalTokens"> | null) {
-  return asNonNegativeFiniteNumber(entry?.totalTokens);
+export function resolveSessionTotalTokens(
+  entry?: Pick<SessionEntry, "totalTokens" | "totalTokensFresh"> | null,
+): number | undefined {
+  const total = entry?.totalTokens;
+  if (typeof total !== "number" || !Number.isFinite(total) || total < 0) {
+    return undefined;
+  }
+  return total;
 }
 
 export function resolveFreshSessionTotalTokens(
-  entry?: Pick<SessionEntry, "totalTokens" | "totalTokensFresh" | "totalTokensVersion"> | null,
+  entry?: Pick<SessionEntry, "totalTokens" | "totalTokensFresh"> | null,
 ): number | undefined {
   const total = resolveSessionTotalTokens(entry);
   if (total === undefined) {
     return undefined;
   }
-  if (
-    entry?.totalTokensFresh !== true ||
-    entry.totalTokensVersion !== SESSION_TOTAL_TOKENS_VERSION
-  ) {
+  if (entry?.totalTokensFresh === false) {
     return undefined;
   }
   return total;
+}
+
+export function isSessionTotalTokensFresh(
+  entry?: Pick<SessionEntry, "totalTokens" | "totalTokensFresh"> | null,
+): boolean {
+  return resolveFreshSessionTotalTokens(entry) !== undefined;
 }
 
 export type GroupKeyResolution = {
@@ -778,6 +875,16 @@ export type GroupKeyResolution = {
   chatType?: SessionChatType;
 };
 
+// Canonical snapshot shape (with upstream librarySelections/discoverySkills) lives
+// in session-prompt-types.ts; re-export both so callers importing from this
+// barrel see the single upstream definition rather than a drifting duplicate.
 export type { SessionSkillPromptRef, SessionSkillSnapshot } from "./session-prompt-types.js";
 
+// Canonical report shape (with the injectionStatus native-doc discriminant) lives
+// in session-system-prompt-report.ts; re-export it so callers importing from this
+// barrel see the single upstream definition rather than a drifting duplicate.
+export type { SessionSystemPromptReport } from "./session-system-prompt-report.js";
+
+export const DEFAULT_RESET_TRIGGER = "/new";
 export const DEFAULT_RESET_TRIGGERS = ["/new", "/reset"];
+export const DEFAULT_IDLE_MINUTES = 0;

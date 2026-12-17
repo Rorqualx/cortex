@@ -17,6 +17,7 @@ import { projectMessageMedia } from "./chat-message-media-projection.ts";
 import type { TranscriptContent, TranscriptRow } from "./chat-transcript-layout.ts";
 import { GuardedTranscriptItem } from "./chat-transcript-render-guard.ts";
 
+/** Warm settled text only; media resources and recovered messages keep their visible lifecycle. */
 export function prewarmGroupedMessage(
   message: unknown,
   opts: Pick<GroupedMessageOptions, "onOpenImage" | "fetchLinkFavicon" | "skillCommands">,
@@ -27,6 +28,7 @@ export function prewarmGroupedMessage(
     return false;
   }
   const prepared = prepareChatMessageRender(message);
+  // Media text uses the same slots as the visible renderer, without mounting resources.
   if (
     prepared.normalizedMessage.content.some(
       (part) =>
@@ -70,6 +72,7 @@ export function prewarmGroupedMessage(
   );
 }
 
+/** Each retained renderer owns its preparation cursor without retaining evicted rows. */
 export function createTranscriptRowPrewarmer() {
   const prewarming = new WeakMap<TranscriptRow, { mode: MarkdownPrewarmMode; next: number }>();
   return (row: TranscriptRow, content: TranscriptContent, mode: MarkdownPrewarmMode): boolean => {
@@ -79,6 +82,9 @@ export function createTranscriptRowPrewarmer() {
       prewarming.set(row, progress);
     }
     const view = content instanceof GuardedTranscriptItem ? content.native : undefined;
+    // Restoring every source in an atomic row larger than the fragment cache
+    // would evict its own earlier work forever. Restore a bounded prefix of
+    // eight sources; the shared cache still caps all rows at 32 fragments.
     let position = 0;
     const prewarm = (
       message: unknown,
@@ -88,6 +94,7 @@ export function createTranscriptRowPrewarmer() {
       if (position++ < progress.next) {
         return false;
       }
+      // Finish this pass even if a large row evicts its earlier HTML entries.
       progress.next = position;
       return prewarmGroupedMessage(message, options, currentMode);
     };
@@ -98,6 +105,8 @@ export function createTranscriptRowPrewarmer() {
         }
       }
     } else if (view?.kind === "frame" && view.frame.outcome.kind === "completed") {
+      // Only this fragment's visible groups participate; collapsed work stays cold.
+      // Admit one message per callback so a whole run cannot consume the slice.
       for (const part of view.frame.parts) {
         if (part.kind !== "group" || part.isStreaming) {
           continue;

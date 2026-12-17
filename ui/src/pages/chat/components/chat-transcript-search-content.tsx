@@ -97,6 +97,7 @@ export function TranscriptSearchContent(props: TranscriptSearchProps & { query: 
               pendingReveal = undefined;
             } else if (changed) {
               void search.resumeEarlierHistory?.();
+              // Reveal the first match after its filtered rows commit, not on Escape.
               const transcript = props.chat.transcript;
               const revealWhenReady = () => {
                 if (
@@ -104,6 +105,7 @@ export function TranscriptSearchContent(props: TranscriptSearchProps & { query: 
                   transcript.scrollElement &&
                   search.snapshot.query.trim() === query
                 ) {
+                  // Rows for the new offset and sections Find opens can appear after it settles.
                   let frames = 0;
                   const reveal = () => {
                     const element = transcript.scrollElement;
@@ -138,6 +140,7 @@ export function TranscriptSearchContent(props: TranscriptSearchProps & { query: 
                       matcher.onNextMatch(revealWhenReady);
                       return;
                     }
+                    // A live reply can keep the viewport mounted before a matching page arrives.
                     pendingReveal = undefined;
                     const { range } = first;
                     let { rect, clip } = first;
@@ -154,6 +157,7 @@ export function TranscriptSearchContent(props: TranscriptSearchProps & { query: 
                       clip = clip.parentElement?.closest(".markdown-table__viewport") ?? null;
                     }
                     if (rect.top < viewport.top || rect.bottom > viewport.bottom) {
+                      // Measuring a newly mounted row can move its range during this scroll.
                       const height = element.scrollHeight;
                       transcript.scrollToOffset(
                         element.scrollTop +

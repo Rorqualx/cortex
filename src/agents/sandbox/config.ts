@@ -5,7 +5,7 @@ import {
 } from "@openclaw/normalization-core/string-coerce";
 import type { AgentSandboxConfig } from "../../config/types.agents-shared.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
-import type { SandboxSshSettings } from "../../config/types.sandbox.js";
+import type { OsSandboxSettings, SandboxSshSettings } from "../../config/types.sandbox.js";
 import { normalizeSecretInputString } from "../../config/types.secrets.js";
 import { resolveAgentConfig } from "../agent-scope-config.js";
 import { resolveSandboxDockerEnv, resolveSandboxScope } from "./config-contract.js";
@@ -30,6 +30,7 @@ import {
   type SandboxBrowserConfig,
   type SandboxConfig,
   type SandboxDockerConfig,
+  type SandboxOsSandboxConfig,
   type SandboxPruneConfig,
   type SandboxScope,
   type SandboxSshConfig,
@@ -312,6 +313,23 @@ export function resolveSandboxWorkspaceMountConfigForAgent(
     : mounts;
 }
 
+export function resolveSandboxOsSandboxConfig(params: {
+  globalOsSandbox?: OsSandboxSettings;
+  agentOsSandbox?: OsSandboxSettings;
+}): SandboxOsSandboxConfig {
+  const g = params.globalOsSandbox;
+  const a = params.agentOsSandbox;
+  return {
+    enabled: a?.enabled ?? g?.enabled ?? false,
+    extraWritableRoots: [...(g?.extraWritableRoots ?? []), ...(a?.extraWritableRoots ?? [])],
+    extraProtectedMetadata: [
+      ...(g?.extraProtectedMetadata ?? []),
+      ...(a?.extraProtectedMetadata ?? []),
+    ],
+    network: a?.network ?? g?.network ?? "allow-loopback",
+  };
+}
+
 export function resolveSandboxConfigForAgent(
   cfg?: OpenClawConfig,
   agentId?: string,
@@ -347,5 +365,9 @@ export function resolveSandboxConfigForAgent(
     browser: resolveSandboxBrowserConfig(agent?.browser, scopedAgentSandbox?.browser),
     tools: toolPolicy,
     prune: resolveSandboxPruneConfig(agent?.prune, scopedAgentSandbox?.prune),
+    osSandbox: resolveSandboxOsSandboxConfig({
+      globalOsSandbox: agent?.osSandbox,
+      agentOsSandbox: agentSandbox?.osSandbox,
+    }),
   };
 }

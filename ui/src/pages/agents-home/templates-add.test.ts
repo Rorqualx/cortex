@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { createDeferredCore } from "../../../../src/shared/deferred.js";
 import { agentCreationRejection } from "../../lib/agents/creation.test-support.ts";
 import "../../lib/toast-host.tsx";
+// Register the toast renderer before per-test leak tracking.
 import "../../lib/toast-view.tsx";
 import { mountSolid } from "../../test-helpers/mount-solid.ts";
 import { flush, waitForSolid } from "../../test-helpers/solid-settle.ts";
@@ -30,6 +31,7 @@ const source = {
   packageName: workflowOperator.packageName,
   version: workflowOperator.latestVersion,
 };
+/** The whole Add request: no plan digest and no acknowledgements. */
 const chatAdd = { mode: "chat", source, agentId: "workflow-operator" };
 const sessionKey = "agent:workflow-operator:team-room";
 
@@ -77,6 +79,7 @@ describe("Template Add", () => {
       await waitForSolid(() => expect(find(addSelector)).toHaveProperty("disabled", false));
       find(addSelector)!.click();
       find(addSelector)!.click();
+      // No registry response (or asynchronous turn) is needed to open the pending chat.
       expect(navigate).toHaveBeenCalledWith("chat", expect.anything());
       expect(context.chatSubmissions.creation?.admitted).toBe(false);
       expect(calls(request, "templates.catalog.detail")).toHaveLength(1);
@@ -131,6 +134,7 @@ describe("Template Add", () => {
       await waitForSolid(() => expect(calls(request, "templates.add.apply")).toHaveLength(1));
       expect(calls(request, "templates.add.apply")[0]![1]).toEqual(chatAdd);
       expect(calls(request, "templates.add.plan")).toHaveLength(0);
+      // Nothing is reviewed first: no plugin grants, no skill warnings.
       expect(find(".templates-add-consent")).toBeNull();
       expect(navigate).toHaveBeenCalledWith(
         "chat",
@@ -169,6 +173,7 @@ describe("Template Add", () => {
       find(addSelector)!.click();
       await waitForSolid(() => expect(context.chatSubmissions.readCreate()).toBeDefined());
       await waitForSolid(() => expect(calls(request, "templates.add.apply")).toHaveLength(1));
+      // The Gateway admitted the agent and chat before it failed to fetch the Template.
       progress("agent-admitted");
       expect(
         context.agents.state.agentsList?.agents.some((agent) => agent.id === "workflow-operator"),
@@ -191,6 +196,7 @@ describe("Template Add", () => {
           context.agents.state.agentsList?.agents.some((agent) => agent.id === "workflow-operator"),
         ).toBe(false),
       );
+      // The card carries the error; Add is available again and nothing was retried.
       expect(toast.toasts).toHaveLength(0);
       expect(find(addSelector)).toHaveProperty("disabled", false);
       expect(calls(request, "templates.add.apply")).toHaveLength(1);
@@ -243,6 +249,7 @@ describe("Template Add", () => {
   it("shows a rolled-back Add on the catalog page opened after it failed", async () => {
     const { request, context, wrapper, unmountPage } = createPage({ templatesEnabled: true });
     await waitForSolid(() => expect(context.agents.state.agentsList).not.toBeNull());
+    // The catalog page that started an Add closes when the new chat opens.
     unmountPage();
     const original = request.getMockImplementation()!;
     request.mockImplementation((method, params, options) =>
@@ -272,6 +279,7 @@ describe("Template Add", () => {
         reopened.container.querySelector("[data-templates-entry] [role=alert]")?.textContent,
       ).toContain("ClawHub could not deliver this Template."),
     );
+    // Shown once: the next visit to the catalog starts clean.
     reopened.unmount();
     const revisited = openCatalog().container;
     await waitForSolid(() =>
@@ -290,6 +298,7 @@ describe("Template Add", () => {
       await waitForSolid(() => expect(find(addSelector)).toHaveProperty("disabled", false));
       const origin = context.router.getState().location;
       find(addSelector)!.click();
+      // The Gateway refuses the unacknowledged release and keeps nothing.
       await waitForSolid(() => expect(find(".templates-trust-warning")).not.toBeNull());
       expect(calls(request, "templates.add.apply").map(([, params]) => params)).toEqual([chatAdd]);
       expect(replace).toHaveBeenCalledWith("templates", origin);
@@ -403,9 +412,11 @@ describe("Template Add", () => {
           error: { code: "SETUP_FAILED", message: "Dependency setup failed" },
         });
       } else {
+        // No Gateway answer: nothing says the agent was removed.
         apply.reject(new Error("Dependency setup failed"));
       }
       await waitForSolid(() => expect(toast.textContent).toContain("Dependency setup failed"));
+      // An earlier test's roster failure can still be on screen; read this Add's own toast.
       const severity = toast.toasts.find(
         (entry) => entry.options.message === "Dependency setup failed",
       )?.options.severity;
@@ -549,6 +560,7 @@ describe("Template Add", () => {
     await vi.waitFor(() => expect(detail.querySelector(".templates-add-consent")).toBeNull());
     add()?.click();
     await vi.waitFor(() => expect(detail.querySelector(".templates-trust-warning")).not.toBeNull());
+    // Cancelling acknowledged nothing: the second request is as unacknowledged as the first.
     expect(calls(request, "templates.add.apply").map(([, params]) => params)).toEqual([
       chatAdd,
       chatAdd,

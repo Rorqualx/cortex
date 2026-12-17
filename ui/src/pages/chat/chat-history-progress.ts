@@ -11,6 +11,7 @@ import { buildToolStreamIdentity, extractToolMessageRefs } from "./tool-stream-i
 import { bindTextBeforeRootTool } from "./tool-stream-preamble.ts";
 import { acceptsToolStreamSession } from "./tool-stream-status.ts";
 
+/** A native call is the witness for its preceding text, even when a later reply repeats it. */
 function reconcileNativeToolPreambles(
   state: ChatState,
   runId: string,
@@ -23,6 +24,7 @@ function reconcileNativeToolPreambles(
   }
   const messages = state.chatMessages;
   const interval = knownStreamCausalInterval(messages, runId);
+  // A page can start mid-turn. Only an accepted root call can identify its native text there.
   if (!interval && !starts?.size) {
     return;
   }
@@ -76,6 +78,7 @@ function reconcileNativeToolPreambles(
     if (owner !== runId || !native) {
       return true;
     }
+    // One native occurrence can replace only one matching independent commentary item.
     return itemId
       ? native !== text.trim() || !imported.delete(toolCallId)
       : !durable || !durable.startsWith(text);
@@ -96,6 +99,7 @@ function reconcileNativeToolPreambles(
   state.chatStreamSegments = retained;
 }
 
+/** Restore ordered progress only after the caller has accepted the history read and its run. */
 export async function prepareHistoryStream(
   run: NonNullable<ChatHistoryResult["inFlightRun"]>,
   messages: ChatHistoryResult["messages"],
@@ -110,13 +114,7 @@ export async function prepareHistoryStream(
         (event) => event.runId === runId && event.stream === "run_status",
       );
       const phase = startup?.data.phase;
-      const replayFallback = events?.some(
-        (event) => event.stream === "lifecycle" && event.data.phase === "fallback",
-      );
-      if (
-        !replayFallback &&
-        (phase === "waiting_for_model" || !markObservedActivity(Boolean(startup)))
-      ) {
+      if (phase === "waiting_for_model" || !markObservedActivity(Boolean(startup))) {
         if (startup && isChatRunStartupPhase(phase)) {
           reconcileChatRunStartup(state, {
             state: "status",
@@ -135,6 +133,7 @@ export async function prepareHistoryStream(
       if (state.chatRunId !== run.runId) {
         return;
       }
+      // Live owners enforce event ordering. Only native start receipts can match imported prose.
       let starts: Map<string, number> | undefined;
       for (const event of events ?? []) {
         tools?.handleAgentEvent(state, event, "history");
@@ -150,6 +149,7 @@ export async function prepareHistoryStream(
             data.toolCallId,
             typeof data.bufferEnd === "number" ? data.bufferEnd : 0,
           );
+          // A previously admitted start can still own a span in the newly adopted snapshot.
           if (usesSnapshotText && typeof data.bufferEnd === "number") {
             const entry = state.toolStreamById.get(buildToolStreamIdentity(runId, data.toolCallId));
             if (entry && !entry.parentToolCallId) {
@@ -158,7 +158,9 @@ export async function prepareHistoryStream(
           }
         }
       }
+      // Older gateways can omit the event list; an explicitly empty or status-only list proves no start.
       if (starts || !events) {
+        // A saved span applies to the snapshot buffer, never to a newer live occurrence.
         reconcileNativeToolPreambles(state, run.runId, usesSnapshotText ? text : "", starts);
       }
     },

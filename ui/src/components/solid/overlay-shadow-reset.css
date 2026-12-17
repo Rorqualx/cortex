@@ -1,3 +1,5 @@
+/* Document surfaces use styles/base.css. Shadow roots retain this matching
+   reset separately so its descendant selectors never enter document matching. */
 .oc-overlay,
 .oc-modal-dialog,
 .oc-overlay *,
@@ -30,6 +32,8 @@
   height: var(--scrollbar-size);
 }
 
+/* Separately keyed roots keep selector rejection cheap. Native nesting also keeps
+   shared declarations single in the inline copies used by shadow hosts. */
 .oc-overlay,
 .oc-modal-dialog {
   &::-webkit-scrollbar-track,
@@ -65,6 +69,9 @@
   }
 }
 
+/* styles/components.css stops closing and hidden surfaces from trying position fallbacks,
+   but document rules never reach shadow roots. A shadow-hosted tooltip that left the top
+   layer with its fallbacks froze WebKit's style resolution (openclaw/openclaw#196820). */
 [data-phase="closing"],
 [data-phase="hidden"] {
   position-try-fallbacks: none !important;

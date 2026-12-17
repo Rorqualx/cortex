@@ -22,6 +22,7 @@ import type {
   SkillInstallSpec,
   SkillInvocationPolicy,
 } from "../types.js";
+import type { SkillEntry } from "../types.js";
 
 export function parseSkillFrontmatter(content: string): ParsedSkillFrontmatter {
   const parsed = parseFrontmatterBlockResult(content);
@@ -158,4 +159,8 @@ export function resolveSkillInvocationPolicy(
       false,
     ),
   };
+}
+
+export function resolveSkillKey(entry: SkillEntry): string {
+  return entry.metadata?.skillKey ?? entry.skill.name;
 }

@@ -6,6 +6,7 @@ const timing = { duration: 150, easing: "cubic-bezier(0.19, 1, 0.22, 1)", delay:
 const sameIds = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id, index) => id === b[index]);
 
+/** Animate membership changes while the keyed renderer retains nodes and action identity. */
 export function createKeyedListMotion(input: {
   ids: () => readonly string[];
   scope: () => unknown;
@@ -77,22 +78,20 @@ export function createKeyedListMotion(input: {
       if (resting && (heightAnimation || rowAnimations.size > 0)) {
         return undefined;
       }
+      // Loading can retain another rendered copy outside this content region.
       const visible = next.ids.map((id) =>
         [...(elements.get(id) ?? [])].find((element) => content!.contains(element)),
       );
       if (visible.some((element) => !element)) {
         return undefined;
       }
-      const expectedIds = new Set(next.ids);
-      for (const [id, candidates] of elements) {
-        if (expectedIds.has(id)) {
-          continue;
-        }
-        for (const element of candidates) {
-          if (content.contains(element)) {
-            return undefined;
-          }
-        }
+      if (
+        [...elements].some(
+          ([id, candidates]) =>
+            !next.ids.includes(id) && [...candidates].some((element) => content!.contains(element)),
+        )
+      ) {
+        return undefined;
       }
       if (
         visible.some(

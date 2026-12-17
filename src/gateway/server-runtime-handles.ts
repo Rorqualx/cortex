@@ -37,11 +37,13 @@ export type GatewayServerMutableState = {
   readonly gatewayLifetimeSidecars: GatewaySidecarStopOwner;
   skillsChangeUnsub: (options?: { exitAfterClose?: boolean }) => Promise<void>;
   channelHealthMonitor: ChannelHealthMonitor | null;
+  stopModelCatalogRefresh: () => void;
   configReloader: GatewayConfigReloaderHandle;
   reconcileAuditPolicy: ((config: OpenClawConfig) => void) | null;
   agentUnsub: (() => Promise<void> | void) | null;
   transcriptUnsub: (() => void) | null;
   lifecycleUnsub: (() => void) | null;
+  activityRecorderUnsub: (() => void) | null;
 };
 
 export function createGatewayServerMutableState(): GatewayServerMutableState {
@@ -56,7 +58,8 @@ export function createGatewayServerMutableState(): GatewayServerMutableState {
     postReadySidecars: createGatewaySidecarStopOwner(),
     gatewayLifetimeSidecars: createGatewaySidecarStopOwner(),
     skillsChangeUnsub: async () => {},
-    channelHealthMonitor: null,
+    channelHealthMonitor: null as ChannelHealthMonitor | null,
+    stopModelCatalogRefresh: () => {},
     configReloader: {
       stop: async () => {},
       applyPluginLifecycleChange: async () => {
@@ -68,5 +71,6 @@ export function createGatewayServerMutableState(): GatewayServerMutableState {
     agentUnsub: null,
     transcriptUnsub: null,
     lifecycleUnsub: null,
+    activityRecorderUnsub: null,
   };
 }

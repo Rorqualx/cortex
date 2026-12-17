@@ -99,6 +99,7 @@ export function readCronInventory(
   );
 }
 
+/** All scoped jobs, without the table's runtime filters, ordering or paging. */
 export function readCompactCronInventory(
   client: GatewayBrowserClient,
   params: Pick<
@@ -211,6 +212,7 @@ function readRows<Row>(
           const response = await client.request<CronJobsListResult<Row>>("cron.list", params, {
             signal: pending.controller.signal,
           });
+          // An invalidated response cannot establish current membership, even when malformed.
           if (version !== owner.version) {
             continue;
           }
@@ -221,6 +223,7 @@ function readRows<Row>(
           for (;;) {
             const nextOffset = resolveCronListPageNextOffset(page, offset);
             for (const job of page.jobs) {
+              // A partial or malformed response must not replace the last valid scoped inventory.
               if (
                 !isRecord(job) ||
                 typeof job.id !== "string" ||
@@ -245,6 +248,7 @@ function readRows<Row>(
               break;
             }
             page = readCanonicalCronListPage<Row>(next, params.limit ?? 50);
+            // Name order and membership hold until the definition invalidation.
             if (first.total !== page.total) {
               throw new Error("Automation inventory changed. Refresh and try again.");
             }
@@ -315,6 +319,7 @@ function queryKey(params: CronListParams) {
   );
 }
 
+/** Runtime cannot introduce membership; the canonical scope includes every runtime-filter candidate. */
 export function cronInventoryHasJob(
   client: GatewayBrowserClient,
   params: CronListParams,

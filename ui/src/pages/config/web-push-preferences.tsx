@@ -34,6 +34,7 @@ function detailLevel(value: string): DetailLevel {
 }
 
 type SessionScope = NonNullable<WebPushNotificationPreferences["sessionScope"]>;
+/** Reads a session scope choice; anything else is the default. */
 export function sessionScope(value: string): SessionScope {
   return value === "all" ? "all" : "involving-me";
 }
@@ -64,6 +65,7 @@ function inheritChoiceOptions(
 }
 
 function QuietHoursWindowRows(props: {
+  /** Whose quiet hours: the account defaults or this browser or app. */
   scope: "account" | "device";
   quietHours: QuietHoursWindow;
   disabled?: boolean;

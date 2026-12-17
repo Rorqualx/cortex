@@ -19,6 +19,7 @@ import { getAsyncWorkSignal, trackAsyncWork } from "../shared/async-work-scope.j
 import { createDeferredCore } from "../shared/deferred.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { contextEngineAbortSignal, isContextEngineAbortRejection } from "./context-engine-abort.js";
+import { isTransientContextEngineError } from "./error-classification.js";
 import { pluginIdFromContextEngineOwner } from "./registry-adoption.js";
 import {
   describeResolvedContextEngineContractError,
@@ -27,6 +28,7 @@ import {
 import {
   clearContextEngineRuntimeQuarantine,
   getContextEngineQuarantine,
+  logContextEngineQuarantineFallback,
   recordContextEngineQuarantine,
 } from "./registry-quarantine.js";
 import { resolveEffectiveContextEngineId } from "./registry-selection.js";
@@ -249,6 +251,13 @@ function wrapResolvedContextEngine(
           beforeFactory?: Promise<unknown>,
         ) => {
           contextEngineAbortSignal(methodParams);
+          if (getContextEngineQuarantine(metadata.engineId)) {
+            logContextEngineQuarantineFallback({
+              engineId: metadata.engineId,
+              operation: methodName,
+              defaultEngineId: fallback?.defaultEngineId ?? metadata.engineId,
+            });
+          }
           const fallbackEngine = await legacyForCall(beforeFactory);
           const fallbackMethod = fallbackEngine[methodName] as
             | ((params: unknown) => unknown)
@@ -302,6 +311,22 @@ function wrapResolvedContextEngine(
               SUBAGENT_LIFECYCLE_METHODS.has(methodName)
             ) {
               throw error;
+            }
+            if (isTransientContextEngineError(error)) {
+              // Transient upstream failures (429/quota/timeout) describe the
+              // current request, not engine instability — never latch them
+              // for the lifetime of the process.
+              console.warn(
+                `[context-engine] Context engine "${metadata.engineId}" failed during ${String(methodName)} with a transient error; not quarantining.`,
+              );
+              if (methodName === "compact" || methodName === "prepareSubagentSpawn") {
+                throw error;
+              }
+              try {
+                return await invokeFallback(methodParams);
+              } catch {
+                throw error;
+              }
             }
             const recording = recordContextEngineQuarantine({
               engineId: metadata.engineId,
@@ -455,8 +480,35 @@ export function getContextEngineRegistration(id: string): ContextEngineRegistrat
   return getContextEngines().get(id);
 }
 
+const PUBLIC_CONTEXT_ENGINE_OWNER = "public-sdk";
+
 const listContextEngineIds = () => [...getContextEngines().keys()].toSorted();
 
+/**
+ * Public SDK entry point for third-party registrations.
+ *
+ * This path is intentionally unprivileged: it cannot claim core-owned ids and
+ * it cannot safely refresh an existing registration because the caller's
+ * identity is not authenticated.
+ */
+/**
+ * Public SDK entry point for third-party registrations.
+ *
+ * This path is intentionally unprivileged: it cannot claim core-owned ids and
+ * it cannot safely refresh an existing registration because the caller's
+ * identity is not authenticated.
+ */
+export async function registerContextEngine(
+  id: string,
+  factory: ContextEngineFactory,
+): Promise<ContextEngineRegistrationResult> {
+  return registerContextEngineForOwner(id, factory, PUBLIC_CONTEXT_ENGINE_OWNER);
+}
+
+/**
+ * Return the trusted plugin id that registered a resolved context engine.
+ * Downgraded engines intentionally report no plugin owner.
+ */
 export function resolveContextEngineOwnerPluginId(
   engine: ContextEngine | undefined | null,
 ): string | undefined {
@@ -713,6 +765,12 @@ export async function resolveContextEngine(
 
     const quarantine = !isDefaultEngine ? getContextEngineQuarantine(engineId) : undefined;
     if (quarantine) {
+      // Previously failed custom engines stay downgraded until explicit quarantine clear/restart.
+      logContextEngineQuarantineFallback({
+        engineId,
+        operation: "resolve",
+        defaultEngineId,
+      });
       return await resolveDefaultContextEngine(defaultEngineId, factoryCtx, preparation);
     }
 

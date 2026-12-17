@@ -9,6 +9,7 @@ import { OnePasswordKitSave } from "./onepassword-kit-save.tsx";
 
 registerEnglishCatalog(registerOpenClawIdDialogsEnglish);
 
+/** Native credential form; submitting never substitutes for the owner's save confirmation. */
 export function RecoveryKitForm(props: {
   details: RecoveryKitDetails;
   accountEmail?: string | null;
@@ -17,6 +18,8 @@ export function RecoveryKitForm(props: {
   children: JSX.Element;
 }) {
   let retired = false;
+  // A posted task, not a timer: native submit listeners have microtask checkpoints
+  // between them. Finish the whole event before the flow unmounts and scrubs fields.
   const submitTask = new MessageChannel();
   onSettled(() => {
     const stop = listen(submitTask.port1, "message", () => props.onContinue(), { once: true });
@@ -50,8 +53,10 @@ export function RecoveryKitForm(props: {
   );
 }
 
+/** The visible account fact remains a native credential field for password managers. */
 export function RecoveryAccountField(props: { accountEmail?: string | null; hostname: string }) {
   let input!: HTMLInputElement;
+  // Scrub detached DOM too: password managers may retain references to these fields.
   onSettled(() => () => {
     input.value = "";
     input.defaultValue = "";
@@ -76,9 +81,11 @@ export function RecoveryAccountField(props: { accountEmail?: string | null; host
   );
 }
 
+/** The importable OCK1 code, concealed until the owner explicitly reveals it. */
 export function RecoveryCodeField(props: { code: string }) {
   const [shown, setShown] = createSignal(false);
   let input!: HTMLInputElement;
+  // Do not clear on submit: extension listeners must see the exact code during that event.
   onSettled(() => () => {
     input.value = "";
     input.defaultValue = "";

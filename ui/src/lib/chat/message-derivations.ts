@@ -9,6 +9,8 @@ type MessageDerivations = {
   completedSubagentGroup?: { sources: unknown[]; completionsKey: string; message: unknown };
 };
 
+// Immutable source messages share one weak entry. Each consumer still
+// admits and computes its own field.
 const messageDerivations = new WeakMap<object, MessageDerivations>();
 
 export function readMessageDerivations(message: object): MessageDerivations | undefined {

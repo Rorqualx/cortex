@@ -1,4 +1,6 @@
 import { normalizeOptionalLowercaseString } from "@openclaw/normalization-core/string-coerce";
+import type { FileTarget } from "./tool-mutation.js";
+
 
 export type ProcessTerminalDiagnostic = {
   kind: "process";
@@ -24,6 +26,10 @@ export type ToolErrorSummary = {
   timedOut?: boolean;
   middlewareError?: boolean;
   mutatingAction?: boolean;
+  /** Canonical host-private plugin/tool identity for owner-declared side effects. */
+  ownerKey?: string;
+  actionFingerprint?: string;
+  fileTarget?: FileTarget;
   terminalDiagnostic?:
     | ProcessTerminalDiagnostic
     | { kind: "timeout"; timeoutMs: number; partialResults?: number };
@@ -72,3 +78,5 @@ export function createToolValidationErrorSummary(toolName: string): string | und
 export function summarizeToolValidationError(summary: ToolErrorSummary): string | undefined {
   return readToolValidationErrorSummary(summary.validationErrorSummary);
 }
+
+export type ToolRecoverySummary = Pick<ToolErrorSummary, "toolName">;

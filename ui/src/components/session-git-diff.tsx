@@ -8,6 +8,7 @@ type GitDiffValuesProps = {
   spaced?: boolean;
 };
 
+/** Absent Git facts are not zero-line changes. Callers retain their layout and locale. */
 export function GitDiffValues(props: GitDiffValuesProps) {
   return (
     <>
@@ -26,6 +27,7 @@ export function GitDiffValues(props: GitDiffValuesProps) {
   );
 }
 
+/** Shared by branch and PR views, with optional navigation owned by the caller. */
 export function SessionGitDiff(
   props: GitDiffValuesProps & { onOpen?: (source: HTMLButtonElement) => void },
 ) {

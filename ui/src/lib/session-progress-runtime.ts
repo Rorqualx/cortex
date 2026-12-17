@@ -1,3 +1,4 @@
+/** Live session facts, separate from the agent-authored durable plan. */
 export type SessionProgressCardRuntime = {
   known?: boolean;
   connected?: boolean;
@@ -5,6 +6,7 @@ export type SessionProgressCardRuntime = {
   lastRunError?: string;
   childError?: string;
   waitingOn?: string;
+  /** Exact counts only after the session's own child roster has loaded. */
   children?: {
     running: number;
     queued: number;

@@ -315,6 +315,12 @@ export function ensureAdditiveStateColumns(db: DatabaseSync, scope: "runtime" | 
     repairLegacySubagentRetainedResults(db);
   }
   ensureColumns(db, columns.workerEnvironments);
+  // Fork: vault credential auth kinds (bearer/basic/header/login) + metadata.
+  ensureColumn(db, "vault_secret", "credential_type TEXT");
+  ensureColumn(db, "vault_secret", "description TEXT");
+  ensureColumn(db, "vault_secret", "auth_kind TEXT NOT NULL DEFAULT 'bearer'");
+  ensureColumn(db, "vault_secret", "auth_config_json TEXT NOT NULL DEFAULT '{}'");
+  ensureColumns(db, columns.vaultCredentialRevision);
   if (repairHistoricalRows || !tableHasColumn(db, "operator_approvals", "resolution_ref")) {
     ensureOperatorApprovalResolutionRefs(db);
   }

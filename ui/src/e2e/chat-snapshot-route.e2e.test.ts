@@ -296,6 +296,7 @@ suite.define(() => {
               });
               throw error;
             }
+            // Parked route presentations retain selected panes until their owner retires.
             const paneSelector = '.chat-pane-cache__pane--active[aria-hidden="false"]:not([inert])';
             await page.waitForFunction(
               ({ key, selector }) =>

@@ -7,6 +7,7 @@ import { asNullableRecord } from "@openclaw/normalization-core/record-coerce";
 type RetainedRow = { version: number; row: Record<string, unknown> };
 type SessionRowEvent = { event: string; payload?: unknown };
 
+/** Stage only touched entries so an invalid later ancestor cannot advance any baseline. */
 class RowTransaction {
   private readonly changes = new Map<string, RetainedRow | undefined>();
   private readonly touched = new Map<string, RetainedRow>();
@@ -124,6 +125,7 @@ function decodeRow(value: unknown, transaction: RowTransaction): unknown {
   return row;
 }
 
+/** Connection-owned row baselines; consumers see only reconstructed legacy payloads. */
 export class GatewaySessionRowEvents {
   private readonly rows = new Map<string, RetainedRow>();
 
@@ -170,6 +172,7 @@ export class GatewaySessionRowEvents {
             unresolved.push(value);
             continue;
           }
+          // References certify content, but never change the wire delta baseline or its LRU.
           ancestorSessions.push({ ...retained, snapshotAt: reference.snapshotAt });
         }
         if (unresolved.length !== payload.ancestorSessionRefs.length) {

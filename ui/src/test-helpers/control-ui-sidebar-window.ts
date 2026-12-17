@@ -1,6 +1,7 @@
 import type { Locator } from "playwright";
 import { controlUiE2eWaitTimeoutMs } from "./control-ui-e2e-readiness.ts";
 
+/** Scroll the real viewport until a windowed row exists, then reveal its control. */
 export async function revealSidebarTarget(
   viewport: Locator,
   target: Locator,
@@ -16,6 +17,7 @@ export async function revealSidebarTarget(
       async (element, step) => {
         const before = element.scrollTop;
         element.scrollTop = step.reset ? 0 : before + element.clientHeight * 0.75;
+        // Mocked frames can run before the native scroll that publishes this window.
         if (element.scrollTop !== before) {
           const { promise, resolve, reject } = Promise.withResolvers<Event>();
           element.addEventListener("scroll", resolve);
@@ -30,6 +32,7 @@ export async function revealSidebarTarget(
             element.removeEventListener("scroll", resolve);
           }
         }
+        // Allow measured row heights to settle before inspecting the mounted window.
         await new Promise<void>((resolve) => {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
         });

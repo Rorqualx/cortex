@@ -3,6 +3,7 @@ import { notifyPanelHostedTabsChanged } from "../../../components/panel-hosted-t
 import type { ChatDetailPanelContent } from "./chat-sidebar-content-types.ts";
 import type { ChatDetailPanel } from "./chat-sidebar-view-types.ts";
 
+/** The detail content owns its App identity; the Review launcher remains a panel type. */
 export function bindMcpAppTab(
   host: ChatDetailPanel,
   current: () => ChatDetailPanelContent | null,
@@ -12,6 +13,7 @@ export function bindMcpAppTab(
     const content = current();
     return content?.kind === "mcp-app-preview" ? content : undefined;
   };
+  // Create under the detail panel's retained owner, not the header's transient projection.
   const icon = (
     <McpAppIcon
       icons={app()?.appIdentity?.icons ?? []}
@@ -29,6 +31,7 @@ export function bindMcpAppTab(
     },
     activeHostedTabId: { configurable: true, get: () => (app() ? "mcp-app" : null) },
   });
+  // This surface exposes only its current App, not a second tab-selection owner.
   Object.assign(host, {
     selectHostedTab: () => {},
     closeHostedTab: async () => {

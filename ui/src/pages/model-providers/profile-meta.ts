@@ -30,9 +30,12 @@ export function profileMeta(profile: ModelAuthStatusProfile): string {
     parts.push(t("modelProviders.signInAgainBy", { day }));
   } else if (profile.expiry && profile.refreshExpiresAt === undefined) {
     parts.push(
-      profile.type === "oauth" && profile.status === "expired"
-        ? t("modelProviders.accessTokenExpired")
-        : t("modelProviders.expiresIn", { time: profile.expiry.label }),
+      t(
+        profile.type === "oauth" && profile.status === "expired"
+          ? "modelProviders.status.signInExpired"
+          : "modelProviders.expiresIn",
+        { time: profile.expiry.label },
+      ),
     );
   }
   if (profile.lastUsedAt) {

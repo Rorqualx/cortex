@@ -1,8 +1,11 @@
 import type { z } from "zod";
+import type { AttestationConfig } from "../attestation/types.js";
+import type { CompressionConfig } from "../compression/types.js";
 import type { TranscriptsConfig } from "../transcripts/config.js";
 import type { ConfigIncludeOwnership } from "./includes.js";
 import type { AcpConfig } from "./types.acp.js";
 import type { AgentBinding, AgentsConfig } from "./types.agents.js";
+import type { AuthConfig } from "./types.auth.js";
 import type { AuditConfig } from "./types.base.js";
 import type { BrowserConfig } from "./types.browser.js";
 import type { ChannelsConfig } from "./types.channels.js";
@@ -36,6 +39,8 @@ type SchemaConfig = {
 type ConfigAuthoringOverrides = {
   /** @deprecated Doctor-only legacy input. */
   audit?: AuditConfig;
+  /** Fork: types.auth.ts keeps a hand-written AuthConfig instead of the schema-derived shape. */
+  auth?: AuthConfig;
   acp?: AcpConfig;
   env?: {
     shellEnv?: {
@@ -69,6 +74,10 @@ type ConfigAuthoringOverrides = {
   memory?: MemoryConfig;
   mcp?: McpConfig;
   proxy?: ProxyConfig;
+  /** Cryptographic attestation for model responses (enterprise feature). */
+  attestation?: AttestationConfig;
+  /** Context compression pipeline for reducing token usage in tool results. */
+  compression?: CompressionConfig;
 };
 
 export type OpenClawConfig = Omit<SchemaConfig, keyof ConfigAuthoringOverrides> &

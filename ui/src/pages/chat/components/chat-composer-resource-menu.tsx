@@ -53,6 +53,7 @@ export function createComposerResourceMenu(
   });
   const [query, setQuery] = createSignal("");
   const [revision, setRevision] = createSignal(0);
+  // Retire clickable results on the input event, before Solid commits the next menu.
   let edit = 0;
   const debounce = createTimeout(() => setRevision(edit), 150);
   const scope = createMemo(() => {
@@ -109,6 +110,8 @@ export function createComposerResourceMenu(
       }));
     return { id, scope: currentScope, server, revision: version, promise };
   });
+  // Each request starts with its own loading value so a slow app cannot hold
+  // the menu open, delay typing, or retain the previous app’s result rows.
   const readAnswer = createMemo(() => {
     const search = request();
     if (search) {
@@ -295,6 +298,7 @@ export function createComposerResourceMenu(
     items,
     select,
     reopen() {
+      // Reuse an in-flight search. A new visit can discover changes to a finished result.
       if (current()) {
         setRevision(++edit);
       }

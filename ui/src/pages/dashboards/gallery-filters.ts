@@ -13,6 +13,7 @@ export type DashboardGalleryHandlers = {
     entry: DashboardReturnRequest | undefined,
     outcome: "restored" | "blocked" | "unavailable",
   ) => void;
+  /** Whether the dashboard is pinned to the sidebar rail; reactive. */
   isPinned?: (sessionKey: string) => boolean;
   onTogglePin?: (sessionKey: string) => void;
 };
@@ -22,6 +23,7 @@ export type DashboardsRouteData = {
   error: string | null;
   basePath: string;
   fallbackAgentId: string;
+  /** The agent roster, for agent authors' names. */
   agents: AgentsListResult["agents"];
   mainKey: string;
   globalScope: boolean;

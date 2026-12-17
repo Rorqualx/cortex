@@ -1,27 +1,84 @@
 import { resolveGatewayPublicOrigin } from "../config/gateway-public-origin.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
+import { isRenderableAvatarImageDataUrl } from "../shared/avatar-limits.js";
+import { isAvatarHttpUrl, looksLikeAvatarPath } from "../shared/avatar-policy.js";
 import { resolveOpenClawIdLinkOrigin } from "./openclaw-id/claw-origin.js";
 
+const CONTROL_UI_AVATAR_PREFIX = "/avatar";
+
+/** Normalizes a Control UI base path to either "" or a leading-slash path without trailing slash. */
 export function normalizeControlUiBasePath(basePath?: string | null): string {
-  const value = basePath?.trim() ?? "";
-  if (!value || value === "/") {
+  if (!basePath) {
     return "";
   }
-  const withSlash = value.startsWith("/") ? value : `/${value}`;
-  return withSlash.endsWith("/") ? withSlash.slice(0, -1) : withSlash;
+  let normalized = basePath.trim();
+  if (!normalized) {
+    return "";
+  }
+  if (!normalized.startsWith("/")) {
+    normalized = `/${normalized}`;
+  }
+  if (normalized === "/") {
+    return "";
+  }
+  if (normalized.endsWith("/")) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
 }
 
-export function resolveNotificationLinkUrl(
-  cfg: OpenClawConfig,
-  relativePath: string,
-): string | undefined {
-  const origin = resolveOpenClawIdLinkOrigin() ?? resolveGatewayPublicOrigin(cfg);
-  if (!origin) {
+/** Builds the gateway-served avatar URL for an agent under the provided base path. */
+export function buildControlUiAvatarUrl(basePath: string, agentId: string): string {
+  const base = basePath
+    ? `${basePath}${CONTROL_UI_AVATAR_PREFIX}/${agentId}`
+    : `${CONTROL_UI_AVATAR_PREFIX}/${agentId}`;
+  return `${base}?t=${Date.now()}`;
+}
+
+/** Resolves the assistant avatar URL that Control UI should render for the active agent. */
+export function resolveAssistantAvatarUrl(params: {
+  avatar?: string | null;
+  agentId?: string | null;
+  basePath?: string;
+}): string | undefined {
+  const avatar = params.avatar?.trim();
+  if (!avatar) {
     return undefined;
   }
-  return `${origin}${normalizeControlUiBasePath(cfg.gateway?.controlUi?.basePath)}/${relativePath}`;
+  if (isAvatarHttpUrl(avatar) || isRenderableAvatarImageDataUrl(avatar)) {
+    return avatar;
+  }
+
+  const basePath = normalizeControlUiBasePath(params.basePath);
+  const baseAvatarPrefix = basePath
+    ? `${basePath}${CONTROL_UI_AVATAR_PREFIX}/`
+    : `${CONTROL_UI_AVATAR_PREFIX}/`;
+  if (basePath && avatar.startsWith(`${CONTROL_UI_AVATAR_PREFIX}/`)) {
+    return `${basePath}${avatar}`;
+  }
+  if (avatar.startsWith(baseAvatarPrefix)) {
+    return avatar;
+  }
+
+  if (!params.agentId) {
+    return avatar;
+  }
+  // Local filesystem-ish avatar config is exposed through the gateway avatar
+  // route instead of being handed directly to the browser.
+  if (looksLikeAvatarPath(avatar)) {
+    return buildControlUiAvatarUrl(basePath, params.agentId);
+  }
+  return avatar;
 }
 
+/** URL prefix for gateway-served Control UI avatar assets. */
+export { CONTROL_UI_AVATAR_PREFIX };
+
+/**
+ * Keeps push navigation in the receiving PWA while selecting its originating Gateway. A browser
+ * subscribed through the OpenClaw ID loader already reaches this Gateway from its own origin, so
+ * it gets no Gateway handoff.
+ */
 export function resolveControlUiWebPushUrl(
   cfg: OpenClawConfig,
   relativePath: string,
@@ -34,4 +91,17 @@ export function resolveControlUiWebPushUrl(
   const basePath = normalizeControlUiBasePath(cfg.gateway?.controlUi?.basePath);
   const gatewayUrl = `${publicOrigin.replace(/^https:/u, "wss:").replace(/^http:/u, "ws:")}${basePath}`;
   return `${relativePath}#${new URLSearchParams({ gatewayUrl })}`;
+}
+
+
+// --- symbol restored (sandbox r181) ---
+export function resolveNotificationLinkUrl(
+  cfg: OpenClawConfig,
+  relativePath: string,
+): string | undefined {
+  const origin = resolveOpenClawIdLinkOrigin() ?? resolveGatewayPublicOrigin(cfg);
+  if (!origin) {
+    return undefined;
+  }
+  return `${origin}${normalizeControlUiBasePath(cfg.gateway?.controlUi?.basePath)}/${relativePath}`;
 }

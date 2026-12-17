@@ -1,3 +1,4 @@
+// Playwright evaluates these on the rendered elements, in the browser's document.
 export function hasDistinctSurfaceFill(bar: Element) {
   const fill = getComputedStyle(bar).backgroundColor;
   let parent = bar.parentElement;

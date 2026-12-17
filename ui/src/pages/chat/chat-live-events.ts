@@ -74,6 +74,7 @@ export function dispatchChatLiveEvent(
   pendingByPane.set(state, pending);
   void loadChatLiveEvents().then(
     (loaded) => {
+      // Reentrant events join this same FIFO until every held frame is applied.
       try {
         let frame: PendingEvent | undefined;
         while ((frame = pending.events.shift())) {
@@ -105,6 +106,8 @@ export function retirePendingChatLiveEvents(state: ChatPageHost, runId?: string)
   if (!pending) {
     return;
   }
+  // A synchronous reset/row settlement wins over activity waiting for its code.
+  // Keep terminal frames: their final display and delivery cleanup still belong here.
   pending.events = runId
     ? pending.events.filter(({ event }) => {
         const payload = asNullableRecord(event.payload);

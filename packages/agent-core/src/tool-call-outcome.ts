@@ -228,7 +228,7 @@ export function immediateToolPreparationError(error: unknown): ImmediateToolCall
     : immediateToolCallError(coerceErrorMessage(error));
 }
 
-function resolveToolResultContentSource(
+export function resolveToolResultContentSource(
   tool: Pick<AgentTool, "resultContentSource">,
   result: object,
 ): Pick<FinalizedToolCallOutcome, "resultContentSource"> {

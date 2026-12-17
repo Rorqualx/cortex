@@ -13,6 +13,7 @@ import type { ToolCardProps } from "./chat-tool-card-types.ts";
 
 registerEnglishCatalog(registerChatToolContentEnglish);
 
+/** Optional preview presentation reads the same invocation output as the command row. */
 export function InlineToolPreview(props: ToolCardProps & { output?: ToolCardOutput }) {
   const previewKind = createMemo(
     () => {
@@ -33,6 +34,7 @@ export function InlineToolPreview(props: ToolCardProps & { output?: ToolCardOutp
       current.live && !current.completed && props.options.runActive
         ? current.liveOutput
         : undefined;
+    // Keep compact output literal; rich JSON formatting belongs to expanded output.
     const output = (liveOutput?.text ?? readToolOutputText(current))?.trimEnd();
     if (!output) {
       return undefined;

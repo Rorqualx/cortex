@@ -1,3 +1,4 @@
+// Core command registry that lazily imports command groups based on parsed argv.
 import type { Command } from "commander";
 import { resolveCliArgvInvocation } from "../argv-invocation.js";
 import type { ProgramContext } from "./context.js";
@@ -85,6 +86,11 @@ const coreEntrySpecs: readonly (readonly [
       (await import("./register.status-health-sessions.js")).registerStatusHealthSessionsCommands(
         program,
       ),
+  ],
+  // Fork: Workboard LLM-loop CLI (cards + worker dispatch).
+  [
+    ["workboard"],
+    async (program) => (await import("./register.workboard.js")).registerWorkboardCli(program),
   ],
 ];
 

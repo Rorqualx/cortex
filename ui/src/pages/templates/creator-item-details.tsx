@@ -121,6 +121,7 @@ function PackagePreview(props: {
   );
 }
 
+/** All values come from the reviewed archive or its explicitly pinned package. */
 export function TemplateItemDetails(props: {
   readPackagePreview: PackagePreviewReader;
   item: TemplateDraftReviewItem & { contentUnavailable?: boolean };

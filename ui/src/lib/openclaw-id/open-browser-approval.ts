@@ -3,6 +3,7 @@ import type { ApplicationContext } from "../../app/context-types.ts";
 import { retryControlUiImport } from "../../app/stale-chunk-reload.ts";
 import type { SidebarAttentionItem } from "../../components/sidebar-attention-entries.ts";
 
+/** Owner Inbox actions load only after activation; preserve the captured presentation lifetime. */
 export async function openOwnerInboxAction(
   context: ApplicationContext,
   action: Extract<
@@ -26,6 +27,7 @@ export async function openOwnerInboxAction(
   }
 }
 
+/** Open the signing surface on this owner device; a notice itself grants nothing. */
 async function openBrowserRequestApproval(
   client: GatewayBrowserClient | null | undefined,
   remote: boolean,

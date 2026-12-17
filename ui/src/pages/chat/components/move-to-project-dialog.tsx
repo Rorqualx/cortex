@@ -16,7 +16,7 @@ import { showToast } from "../../../lib/toast.ts";
 
 registerEnglishCatalog(registerChatMoveToProjectEnglish);
 
-type MoveToProjectRequest = {
+export type MoveToProjectRequest = {
   client: GatewayBrowserClient;
   key: string;
   agentId?: string;
@@ -25,6 +25,7 @@ type MoveToProjectRequest = {
 
 let active = false;
 
+/** One dialog at a time; its options request lives and dies with the dialog. A move ends with a toast. */
 export function showMoveToProjectDialog(request: MoveToProjectRequest): Promise<boolean> {
   if (active) {
     return Promise.resolve(false);
@@ -53,6 +54,7 @@ function renderMoveToProjectDialog(
     const projects = options().projects;
     return projects.find((entry) => entry.id === projectChoice()) ?? projects[0];
   });
+  // When several clones match, preview and carry the same first checkout.
   const checkout = () => project()?.checkouts[0];
   const pickerId = createUniqueId();
   const copySummaryId = createUniqueId();

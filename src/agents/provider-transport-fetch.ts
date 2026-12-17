@@ -30,6 +30,7 @@ import {
 } from "../proxy-capture/env.js";
 import { runInDetachedAsyncContext } from "../shared/detached-async-context.js";
 import { isRetryableProviderHttpStatus } from "./failover/retry-evidence.js";
+import { acquireProviderRequestSlot } from "./provider-concurrency-gate.js";
 import {
   formatProviderErrorPayload,
   ProviderHttpError,
@@ -373,6 +374,13 @@ export function buildGuardedModelFetch(
     let result: Awaited<ReturnType<typeof fetchWithProviderHttpGuard>>;
     const fetchStartedAt = Date.now();
     const useEnvProxy = !dispatcherPolicy && shouldUseEnvHttpProxyForUrl(url, proxyEnv);
+    // Hold a provider concurrency slot for the whole request+stream lifetime so
+    // simultaneous in-flight calls stay under the provider's ceiling. Undefined limit = no-op.
+    const releaseSlot = await acquireProviderRequestSlot(
+      model.provider,
+      requestConfig.maxConcurrentRequests,
+      baseSignal,
+    );
     emitModelTransportDebug(
       log,
       `[model-fetch] start provider=${model.provider} api=${model.api} model=${model.id} ` +
@@ -413,8 +421,19 @@ export function buildGuardedModelFetch(
         baseSignal,
       );
       localServiceLease?.release();
+      releaseSlot();
       throw remediatedError;
     }
+    // Compose the concurrency-slot release into the managed-response release so the
+    // slot is freed on the same terminal path as the fetch resources: stream
+    // end/error/cancel, no-body responses, or abandoned bodies.
+    const releaseResultAndSlot = async () => {
+      try {
+        await result.release();
+      } finally {
+        releaseSlot();
+      }
+    };
     let response = result.response;
     if (localServiceLease && !response.ok) {
       response = await withLocalServiceResponseDiagnostics(
@@ -479,13 +498,13 @@ export function buildGuardedModelFetch(
       response = await normalizeOpenAISdkStreamContentType({
         response,
         model,
-        release: result.release,
+        release: releaseResultAndSlot,
         localServiceLease,
       });
     }
     response = buildManagedResponse(
       response,
-      result.release,
+      releaseResultAndSlot,
       result.refreshTimeout,
       localServiceLease,
       result.signal,

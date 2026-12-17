@@ -4,6 +4,7 @@ import { formatDateTimeMs } from "../format.ts";
 
 type CustomSnooze = { snoozedUntil: number; selectedAt: number };
 const lifetimeMs = 60 * 60 * 1000;
+// Storage-denied browsers can still reuse a choice until this page is closed.
 const volatileChoices = new Map<string, CustomSnooze>();
 
 export function customSnoozeStorageKey(gatewayUrl: string, accountScope: string): string | null {
@@ -54,7 +55,9 @@ export function readCustomSnooze(key: string | null, now = Date.now()): number |
   volatileChoices.delete(key);
   try {
     storage?.removeItem(key);
-  } catch {}
+  } catch {
+    /* Storage is optional. */
+  }
   return null;
 }
 
@@ -82,7 +85,9 @@ export function rememberCustomSnooze(
       volatileChoices.delete(key);
       return;
     }
-  } catch {}
+  } catch {
+    /* Keep the successful selection usable without persistent storage. */
+  }
   volatileChoices.set(key, choice);
 }
 
@@ -106,6 +111,7 @@ export function parseCustomSnooze(value: string, now = Date.now()): number | nul
     return null;
   }
   const date = new Date(value);
+  // Reject normalized invalid dates and nonexistent local times at the DST jump.
   return Number.isFinite(date.getTime()) &&
     date.getTime() > now &&
     localSnoozeInputValue(date) === value

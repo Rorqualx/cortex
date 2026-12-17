@@ -2,6 +2,7 @@ import type { SessionListOptions } from "../../lib/sessions/session-capability.t
 import { searchVisibleSessionTranscripts } from "../../lib/sessions/transcript-search.ts";
 import type { SessionsPageRequestScope } from "./request-scope.ts";
 
+// Transcript search applies its UTF-16 limit after trimming the submitted query.
 export const TRANSCRIPT_SEARCH_QUERY_MAX_LENGTH = 4096;
 
 type TranscriptSearchResult = Awaited<ReturnType<typeof searchVisibleSessionTranscripts>>;
@@ -33,6 +34,7 @@ export function createTranscriptSearch(host: {
       if (!scope) {
         return;
       }
+      // Replacing or clearing the receipt retires its results without cancelling the transport.
       const isCurrent = () => state.transcriptSearch === result && host.isCurrent(scope);
       const result: Promise<TranscriptSearchResult | null> = searchVisibleSessionTranscripts({
         client: scope.client,
@@ -47,6 +49,7 @@ export function createTranscriptSearch(host: {
         })
         .then((value) => (isCurrent() ? value : null));
       state.transcriptSearch = result;
+      // Rendering owns errors; command callers still await the admitted request.
       await result.catch(() => undefined);
     },
     update(this: void, query: string) {

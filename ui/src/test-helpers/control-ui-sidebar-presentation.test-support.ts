@@ -6,6 +6,7 @@ import {
 } from "../../../src/gateway/control-ui-contract.js";
 import type { AgentsListResult, GatewaySessionRow } from "../api/types.ts";
 
+/** Visible facts absent from the original roster-only warm-reload fixture. */
 export function createTeamScaleSidebarPresentation(input: {
   agents: AgentsListResult;
   pinnedRows: GatewaySessionRow[];
@@ -66,6 +67,7 @@ export function createTeamScaleSidebarPresentation(input: {
   };
 }
 
+/** Mirrors the server subscription: independently resolved keys arrive in separate events. */
 export function installTeamScaleSidebarPresentation(input: {
   method: string;
   event: string;

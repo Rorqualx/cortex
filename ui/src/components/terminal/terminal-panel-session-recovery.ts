@@ -39,6 +39,7 @@ type TerminalSessionRecoveryHost = {
   setError: (text: string, retryAction?: TerminalPanelError["retryAction"]) => void;
 };
 
+/** Owns saved-session custody until discovery confirms attachment, exit, or a deliberate close. */
 export class TerminalPanelSessionRecovery {
   private batch: TerminalRestoreBatch | null = null;
   private readonly unresolvedSessionIds = new Set<string>();
@@ -134,6 +135,7 @@ export class TerminalPanelSessionRecovery {
     for (const sessionId of persisted) {
       this.unresolvedSessionIds.add(sessionId);
     }
+    // Readiness can persist an adopted tab while later attaches are still pending.
     const restore: TerminalRestoreBatch = {
       operation,
       pending: new Map(persisted.map((sessionId) => [sessionId, undefined])),

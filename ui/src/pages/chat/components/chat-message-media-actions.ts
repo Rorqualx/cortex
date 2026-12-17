@@ -1,3 +1,4 @@
+/** Native admission and open actions shared with non-preview catalog rows. */
 export type MessageMediaAction = {
   onOpen?: () => void;
   onFindWorkspaceFile?: () => void;
@@ -7,6 +8,7 @@ export type MessageMediaAction = {
   observeElement?: (element: Element | undefined) => void;
   pending: boolean;
   reason?: string;
+  /** Admitted image pixels a catalog tile may display; absent for documents and unavailable media. */
   previewUrl?: string;
 };
 

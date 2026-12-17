@@ -50,6 +50,8 @@ export async function setSessionPublicShare(
       return { status: "cancelled" };
     }
   }
+  // Confirmation can outlive a route, connection, or exact session instance.
+  // Never publish a replacement session under the previous consent.
   if (!callbacks.isCurrent() || !callbacks.access()) {
     return { status: "unavailable" };
   }
@@ -95,7 +97,6 @@ export async function mutateSessionSharing(
     visibility?: SessionVisibility;
     identityId?: string;
     access?: SessionMemberPermissionLevel;
-    tool?: string;
   },
   callbacks: {
     agentId: string | undefined;
@@ -108,6 +109,7 @@ export async function mutateSessionSharing(
     outcome(): ChatSessionSharingOutcome;
   },
 ): Promise<ChatSessionSharingOutcome> {
+  // The interaction's code download can outlive its original write authority.
   if (
     !callbacks.isCurrent() ||
     !readSessionMethodAccess(scope.context.gateway.snapshot, {

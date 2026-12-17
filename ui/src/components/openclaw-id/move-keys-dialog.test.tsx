@@ -13,6 +13,7 @@ const lowSequencePlaceholder = "SECOND DISPLAY PLACEHOLDER, NOT A RECOVERY CODE"
 const missingLinkPlaceholder = "MISSING LINK FIXTURE, NOT A RECOVERY CODE";
 const retryNotice = "OpenClaw couldn’t verify the keys for this Claw. Select Check to try again.";
 
+// Kit signing is covered by rebind.test.ts; hold commit settlement to exercise dismissal.
 const commit = vi.hoisted(() => ({
   reject: (_error: Error) => {},
   release: (_result: RebindCommitResult) => {},
@@ -151,6 +152,7 @@ it.each(["success", "follow-up-failed", "retired-follow-up-failed"])(
     await click("Check");
     await click("Move to new keys");
     await vi.waitFor(() => expect(commit.calls).toEqual(["commit"]));
+    // Escape or the backdrop while the commit runs: refused, nothing cancelled.
     const dismissal = new Event("modal-cancel", { cancelable: true });
     document.querySelector("openclaw-modal-dialog")!.dispatchEvent(dismissal);
     expect(dismissal.defaultPrevented).toBe(true);

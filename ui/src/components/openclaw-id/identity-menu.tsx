@@ -19,6 +19,7 @@ import {
   selectOpenClawIdMenuValue,
 } from "./account-menu.tsx";
 
+/** The enabled-only account adapter; off renders the ordinary menu without this module. */
 export function OpenClawIdIdentityMenu(props: SidebarIdentityMenuParams) {
   const context = useApplication();
   const gateway = projectGateway(context.gateway);
@@ -38,6 +39,7 @@ export function OpenClawIdIdentityMenu(props: SidebarIdentityMenuParams) {
         .catch(() => null) ?? null,
     { loadingValue: null },
   );
+  // A failed reread retains this owner's warning; retiring its scope disposes that projection.
   const publication = createMemo(() => {
     const owner = connection();
     const current = status();

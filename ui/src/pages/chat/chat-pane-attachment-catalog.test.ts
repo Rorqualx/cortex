@@ -19,6 +19,7 @@ const upload = (seq: number, fileName: string) => ({
 });
 
 async function openFiles(result: unknown) {
+  // The loaded window holds only the newest messages; earlier ones need another page.
   const history: ChatHistoryResult = {
     sessionId: "attachment-session",
     messages: [upload(40, "duplicate.pdf"), upload(41, "latest.pdf")],
@@ -109,6 +110,7 @@ it.each([false, true])(
       },
       ...state.chatMessages.slice(1),
     ];
+    // A display placeholder cannot replace the complete attachment returned by the Gateway.
     expect(labels()).toEqual(["older.pdf", "duplicate.pdf", "latest.pdf", "new.pdf"]);
   },
 );

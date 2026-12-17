@@ -1,4 +1,5 @@
 export function isHtmlElement(value: EventTarget | null): value is HTMLElement {
+  // Namespace survives document adoption; realm-specific constructors do not.
   return (
     value !== null &&
     "namespaceURI" in value &&

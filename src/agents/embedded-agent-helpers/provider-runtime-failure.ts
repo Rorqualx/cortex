@@ -15,6 +15,7 @@ import { isContextOverflowErrorFromTables } from "../failover/context-overflow-t
 import { matchesFormatErrorPattern, isTimeoutErrorMessage } from "../failover/message-patterns.js";
 import type { PreparedProviderFailoverOwner } from "../failover/provider-patterns.js";
 import type { FailoverSignal } from "../failover/signal.js";
+
 const AUTH_SCOPE_HINT_RE =
   /\b(?:missing|required|requires|insufficient)\s+(?:the\s+following\s+)?scopes?\b|\bmissing\s+scope\b/i;
 const AUTH_SCOPE_NAME_RE = /\b(?:api\.responses\.write|model\.request)\b/i;
@@ -178,3 +179,29 @@ export function classifyProviderRuntimeFailureKind(
   }
   return "unclassified" as const;
 }
+
+export type ProviderRuntimeFailureKind =
+  | "gateway_storage"
+  | "auth_scope"
+  | "auth_refresh"
+  | "refresh_timeout"
+  | "refresh_contention"
+  | "callback_timeout"
+  | "callback_validation"
+  | "auth_html"
+  /** Plain provider HTTP 401 auth failure that should not leak raw text to chat users. */
+  | "auth_invalid_token"
+  | "upstream_html"
+  | "proxy"
+  | "rate_limit"
+  | "dns"
+  | "timeout"
+  | "tls_certificate"
+  | "model_not_found"
+  | "schema"
+  | "sandbox_blocked"
+  | "replay_invalid"
+  | "empty_response"
+  | "no_error_details"
+  | "unclassified"
+  | "unknown";

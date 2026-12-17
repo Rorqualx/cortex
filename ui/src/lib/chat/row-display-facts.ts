@@ -50,6 +50,7 @@ export const chatRowDisplaySchema = json.object({
         width: dimension,
         height: dimension,
         rendition: json.checked((value): value is 480 | 960 => value === 480 || value === 960),
+        // Browser-local display bytes, never a ticket or an authorization receipt.
         thumbnail: json.optional(
           json.checked((value): value is Blob => value instanceof Blob && isChatThumbnail(value)),
         ),
@@ -77,6 +78,7 @@ export type ChatDisplayFacts = {
   forRow: (messageId: string | null) => ChatRowDisplay | undefined;
 };
 
+/** Retain source identity, never signed transport URLs or embedded credentials. */
 export function chatDisplaySourceKey(source: string): string | undefined {
   if (source.length > 2048 || /^(?:data|blob):/u.test(source)) {
     return undefined;
@@ -101,8 +103,10 @@ export function chatImageDisplayKey(
     : JSON.stringify([image.artifactId ?? null, image.url ?? null, rendition]);
 }
 
+/** Row display facts cover only this many newest rows. */
 export const CHAT_ROW_DISPLAY_WINDOW = 80;
 
+/** Display facts cannot outlive the transcript window they describe. */
 export function projectChatRowDisplay(
   snapshot: RowDisplaySnapshot & { messages: unknown[] },
   start = 0,

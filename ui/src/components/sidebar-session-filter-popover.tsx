@@ -21,6 +21,7 @@ export function SidebarSessionFilterPopover(props: {
   let grabber: HTMLElement | undefined;
   let closing = false;
   const dismiss = () => handle?.overlay.request(false, "return");
+  // Tapping outside slides the sheet away before it closes, as swiping down does.
   const slideOutAndDismiss = () => {
     if (!handle || closing) {
       return;
@@ -33,6 +34,7 @@ export function SidebarSessionFilterPopover(props: {
   let focused = false;
   const handleKeydown = (event: KeyboardEvent) => {
     if (event.key === "Tab" && !event.defaultPrevented && isMobileNavLayout() && handle) {
+      // The sheet is modal: Tab and Shift+Tab wrap between its first and last tabbable controls.
       const panel = handle.overlay.surface;
       const targets = props.focusTargets();
       const tabbable = targets
@@ -49,6 +51,7 @@ export function SidebarSessionFilterPopover(props: {
         );
       const boundary = event.shiftKey ? tabbable[0] : tabbable.at(-1);
       const target = event.shiftKey ? tabbable.at(-1) : tabbable[0];
+      // A closing picker page may have handed focus back to its trigger.
       const active = panel.ownerDocument.activeElement;
       if (!target || active === panel || active === boundary) {
         event.preventDefault();
@@ -65,6 +68,7 @@ export function SidebarSessionFilterPopover(props: {
       return;
     }
     focused = true;
+    // Opening must not take focus from a control already chosen inside the panel.
     if (!host.contains(host.ownerDocument.activeElement)) {
       props.initialFocus()?.focus({ preventScroll: true });
     }
@@ -113,6 +117,7 @@ export function SidebarSessionFilterPopover(props: {
         }}
         onOpenChange={(open) => {
           if (open) {
+            // Native picker bridges mount their own roots in the preceding microtask.
             queueMicrotask(focusInitialControl);
           } else {
             props.onClose(false);

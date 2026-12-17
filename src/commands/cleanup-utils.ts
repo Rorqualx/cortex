@@ -56,8 +56,11 @@ type RemovalResult = {
   ok: boolean;
 };
 
-type AgentDeleteRemovedPath = NonNullable<AgentsDeleteResult["removed"]>[number];
-type AgentDeleteFailedPath = NonNullable<AgentsDeleteResult["failed"]>[number];
+// Trash-move outcome shapes are local: the AgentsDeleteResult protocol schema
+// dropped its per-path removed/failed arrays, and this result stays internal to
+// moveToTrash's boolean check.
+type AgentDeleteRemovedPath = { path: string; method: "trash" | "missing" };
+type AgentDeleteFailedPath = { path: string; reason: string };
 type MoveToTrashResult = { removed: AgentDeleteRemovedPath } | { failed: AgentDeleteFailedPath };
 
 type CleanupResolvedPaths = {

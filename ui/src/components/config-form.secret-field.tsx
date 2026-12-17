@@ -17,11 +17,14 @@ type SecretFieldSource = {
   path: Array<string | number>;
   hints: ConfigUiHints;
   secretFields: ConfigSecretFields | undefined;
+  /** The Gateway redacted this value, so it is a secret whatever its marking says. */
   stored: () => boolean;
+  /** The value is a SecretRef, which no form writes over. */
   reference: () => boolean;
   label: () => string;
 };
 
+/** A secret field keeps its edit to itself until its own Save writes that one value. */
 export function createSecretFieldHold(read: () => SecretFieldSource) {
   const active = createMemo(() => {
     const source = read();
@@ -34,6 +37,9 @@ export function createSecretFieldHold(read: () => SecretFieldSource) {
   const [saving, setSaving] = createSignal(false);
   const [saved, setSaved] = createSignal(false);
   const [showsTyped, setShowsTyped] = createSignal(false);
+  // Only a stored secret proven to be plain text in the file can be typed over. A reference, a
+  // SecretRef or anything unproven stays read-only, even if an edit was held before it arrived.
+  // Re-read whenever the saved config changes, since a value's source can change under it.
   const writable = createMemo(() => {
     revision();
     const source = read();
@@ -66,7 +72,9 @@ export function createSecretFieldHold(read: () => SecretFieldSource) {
     text,
     saving,
     saved,
+    /** The latest refusal; the field shows it and clears it on the next edit. */
     error: () => error,
+    /** Typed text can be shown; a new edit always starts hidden. */
     revealed: () => text() !== undefined && showsTyped(),
     toggleRevealed: () => setShowsTyped((value) => !value),
     edit(next: string, stored: string) {
@@ -112,8 +120,12 @@ export function createSecretFieldHold(read: () => SecretFieldSource) {
   };
 }
 
-type SecretFieldHold = ReturnType<typeof createSecretFieldHold>;
+export type SecretFieldHold = ReturnType<typeof createSecretFieldHold>;
 
+/**
+ * Save and Cancel sit beside the field, within the field's own width, so the row keeps its
+ * height. They keep their place through Saving and Saved, so the field doesn't move twice.
+ */
 function SecretFieldActions(props: {
   hold: SecretFieldHold;
   label: string;
@@ -157,6 +169,10 @@ function SecretFieldActions(props: {
   );
 }
 
+/**
+ * The eye inside the field. While an edit is held it shows only what was typed here, never a
+ * stored value; otherwise the field's own toggle, if any, takes its place.
+ */
 function HeldSecretToggle(props: {
   hold: SecretFieldHold;
   hidesText: boolean;
@@ -180,6 +196,10 @@ function HeldSecretToggle(props: {
   );
 }
 
+/**
+ * What a form may do with a stored secret: replace it only where the hold proved it plain text in
+ * the file (or a form-level Save owns the edit), and name the variable behind a whole ${VAR}.
+ */
 export function storedSecretState(
   hold: SecretFieldHold,
   params: {
@@ -202,6 +222,7 @@ export function storedSecretState(
   };
 }
 
+/** Keeps a secret out of autofill, saved form state, spellcheck services and password managers. */
 export function secretInputProps(isSecret: () => boolean) {
   const when = <T,>(value: T) => (isSecret() ? value : undefined);
   return {
@@ -226,10 +247,12 @@ export function secretInputProps(isSecret: () => boolean) {
     get "data-form-type"() {
       return when("other");
     },
+    // handleHeldSecretKey reads this to skip the Enter that commits an IME candidate.
     onCompositionEnd: recordCompositionEnd,
   };
 }
 
+/** Enter saves a held one-line edit and Escape cancels it. Returns whether the key was taken. */
 export function handleHeldSecretKey(
   event: KeyboardEvent,
   hold: SecretFieldHold,
@@ -252,9 +275,11 @@ export function handleHeldSecretKey(
   return true;
 }
 
+/** A secret's input and eye, with Save and Cancel beside the field while it holds an edit. */
 export function SecretFieldFrame(props: {
   hold: SecretFieldHold;
   control: JSX.Element;
+  /** The field's own toggle, shown while nothing is held. */
   eye: () => JSX.Element;
   hidesText: boolean;
   label: string;

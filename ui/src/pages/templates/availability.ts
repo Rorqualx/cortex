@@ -5,6 +5,7 @@ import {
   type RuntimeConfigState,
 } from "../../lib/config/config-state-model.ts";
 
+/** Null until configuration arrives; only an explicit advanced opt-out disables it. */
 export function isTemplatesAvailable(state: RuntimeConfigState): boolean | null {
   const config = currentDisplayConfig(state) ?? currentConfigObject(state);
   if (!config) {

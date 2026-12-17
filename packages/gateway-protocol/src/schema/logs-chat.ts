@@ -9,7 +9,6 @@ import { Type } from "typebox";
 import { CHAT_APP_CONTEXT_LIMITS } from "../chat-app-context.js";
 import { CHAT_WORK_CONTEXT_DETAIL_LIMITS, CHAT_WORK_CONTEXT_LIMITS } from "../chat-work-context.js";
 import {
-  CHAT_HISTORY_MAX_ENTRIES,
   CHAT_INPUT_RECEIPT_MAX_RUN_IDS,
   CHAT_INPUT_RUN_ID_MAX_CHARS,
   CHAT_MESSAGE_MAX_CHARS,
@@ -20,6 +19,7 @@ import { ChatSendSessionKeyString, InputProvenanceSchema, NonEmptyString } from 
 import { SessionGoalSchema } from "./sessions-goal.js";
 import { SessionPermissionModeSchema, SessionToolOverridesSchema } from "./sessions-row.js";
 import { stringLiteralUnion } from "./string-literal-union.js";
+
 
 export const LogsTailParamsSchema = closedObject({
   cursor: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -51,7 +51,11 @@ export const ChatHistoryParamsSchema = closedObject({
       commands: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
     }),
   ),
-  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: CHAT_HISTORY_MAX_ENTRIES })),
+  // Validation ceiling only: the fork's Control UI asks for its whole transcript
+  // window in one call (CHAT_HISTORY_REQUEST_LIMIT = 10_000), and the handler
+  // clamps delivery to 1000 regardless. Upstream's 1000 ceiling rejects that
+  // request outright, so chat.startup fails and the dashboard loads no history.
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10_000 })),
   maxBytes: Type.Optional(Type.Integer({ minimum: 1024 })),
   offset: Type.Optional(Type.Integer({ minimum: 0 })),
   pendingBefore: Type.Optional(Type.Integer({ minimum: 1 })),
@@ -648,3 +652,43 @@ export type ChatInjectParams = Static<typeof ChatInjectParamsSchema>;
 export type ChatRunStartupPhase = Static<typeof ChatRunStartupPhaseSchema>;
 export type ChatStatusEvent = Static<typeof ChatStatusEventSchema>;
 export type ChatEvent = Static<typeof ChatEventSchema>;
+
+const ChatSendTimingPhaseSchema = Type.Union([
+  Type.Literal("dispatch-started"),
+  Type.Literal("model-selected"),
+  Type.Literal("agent-run-started"),
+  Type.Literal("dispatch-completed"),
+  Type.Literal("post-dispatch-completed"),
+]);
+
+export const ChatSendTimingEventSchema = closedObject({
+  phase: ChatSendTimingPhaseSchema,
+  runId: NonEmptyString,
+  sessionKey: NonEmptyString,
+  agentId: Type.Optional(NonEmptyString),
+  ackToPhaseMs: Type.Number({ minimum: 0 }),
+  receivedToPhaseMs: Type.Number({ minimum: 0 }),
+  dispatchStartedToPhaseMs: Type.Optional(Type.Number({ minimum: 0 })),
+  postDispatchMs: Type.Optional(Type.Number({ minimum: 0 })),
+  provider: Type.Optional(Type.String()),
+  model: Type.Optional(Type.String()),
+  agentRunId: Type.Optional(NonEmptyString),
+});
+
+export const ChatSideResultEventSchema = closedObject({
+  kind: Type.Literal("btw"),
+  runId: NonEmptyString,
+  sessionKey: NonEmptyString,
+  agentId: Type.Optional(NonEmptyString),
+  question: Type.String(),
+  text: Type.String(),
+  isError: Type.Optional(Type.Boolean()),
+  ts: Type.Integer({ minimum: 0 }),
+  seq: Type.Integer({ minimum: 0 }),
+});
+
+export type ChatSendTimingEvent = Static<typeof ChatSendTimingEventSchema>;
+
+export type ChatSendTimingPhase = ChatSendTimingEvent["phase"];
+
+export type ChatSideResultEvent = Static<typeof ChatSideResultEventSchema>;

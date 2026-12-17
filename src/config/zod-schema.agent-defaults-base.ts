@@ -84,7 +84,10 @@ export const AgentDefaultsBaseSchema = z.strictObject({
       decisionAssistance: z.boolean().optional(),
       usageRankedToolIndex: z.boolean().optional(),
       localModelLean: z.boolean().optional(),
+      groundingFaithfulness: z.boolean().optional(),
+      delegationSilentFailureAbort: z.boolean().optional(),
     })
+
     .optional(),
   userTimezone: z.string().optional(),
   startupContext: z

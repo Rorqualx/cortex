@@ -206,13 +206,29 @@ function coerceCompletionDestination(value: UnknownRecord) {
   const input = snapshotOwnCronRecord(value);
   const mode = normalizeOptionalLowercaseString(input.mode);
   const to = normalizeOptionalString(input.to);
-  if (mode !== "webhook") {
+  const channel = normalizeOptionalString(input.channel);
+  const accountId = normalizeOptionalString(input.accountId);
+  const threadId =
+    typeof input.threadId === "string" || typeof input.threadId === "number"
+      ? input.threadId
+      : undefined;
+  if (mode !== "webhook" && mode !== "announce") {
     return null;
   }
-  return {
-    mode,
-    ...(to ? { to } : {}),
-  } satisfies UnknownRecord;
+  const next: UnknownRecord = { mode };
+  if (to) {
+    next.to = to;
+  }
+  if (channel) {
+    next.channel = channel;
+  }
+  if (accountId) {
+    next.accountId = accountId;
+  }
+  if (threadId !== undefined) {
+    next.threadId = threadId;
+  }
+  return next;
 }
 
 function coerceFailureDestination(value: UnknownRecord) {
@@ -363,6 +379,17 @@ export function normalizeCronJobInput(
     const enabled = parseBoolean(base.enabled);
     if (enabled !== undefined) {
       next.enabled = enabled;
+    }
+  }
+
+  if ("skipMissedRuns" in base) {
+    // Default off — only persist the opt-in so job_json stays byte-light and an explicit
+    // false through a patch clears it.
+    const skip = parseBoolean(base.skipMissedRuns);
+    if (skip === true) {
+      next.skipMissedRuns = true;
+    } else {
+      delete next.skipMissedRuns;
     }
   }
 

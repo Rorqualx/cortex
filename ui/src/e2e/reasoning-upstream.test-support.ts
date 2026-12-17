@@ -1,6 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { writeOpenAiResponsesSse } from "../../../test/helpers/openai-responses-sse.js";
 
+// A provider that thinks before it answers, modeled on measured Ollama Cloud reasoning
+// models: it spends `reasoningTokens` output tokens on reasoning, then says "OK". An
+// output cap at or below that budget ends the reply with no visible text, as real
+// reasoning models do. Serves OpenAI chat completions, OpenAI Responses and Anthropic
+// Messages so one fixture covers each API family's connection check.
 export type ReasoningUpstream = {
   requests: { route: string; maxTokens: number | undefined }[];
   server: ReturnType<typeof createServer>;
@@ -110,6 +115,7 @@ function responses(response: ServerResponse, reasoning: number, answer: boolean)
   );
 }
 
+/** Answers one model request as a provider that reasons for `reasoningTokens` before "OK". */
 export function respondAsReasoningModel(
   route: string,
   body: Record<string, unknown>,
@@ -140,6 +146,7 @@ export function createReasoningUpstream(reasoningTokens: number): ReasoningUpstr
       const route = new URL(request.url ?? "/", "http://fixture").pathname;
       const body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
       requests.push({ route, maxTokens: readCap(body) });
+      // A provider that rejects one request header proves checks send chat's rewrites.
       if (request.headers["x-fixture-break"]) {
         response.writeHead(400, { "content-type": "application/json" });
         response.end(

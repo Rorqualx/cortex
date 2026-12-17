@@ -19,6 +19,7 @@ vi.mock("../app/lazy-custom-element.ts", async (importOriginal) => {
 let restoreDialog: () => void;
 
 beforeEach(() => {
+  // JSDOM lacks layout and media APIs; these cases exercise selection, not geometry.
   stubResizeObserver();
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   restoreDialog = installDialogPolyfill();

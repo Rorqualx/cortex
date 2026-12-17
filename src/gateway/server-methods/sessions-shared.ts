@@ -21,6 +21,10 @@ import {
   type SessionWorkerPlacementContext,
 } from "../worker-environments/session-placement-lifecycle.js";
 import type { GatewayRequestContext, RespondFn } from "./types.js";
+import type { SessionEntryReadScope } from "../../config/sessions/session-accessor.types.js";
+import { resolveGatewaySessionStoreTargetWithStore, resolveCanonicalSessionEntryFromStoreKeys } from "../session-utils.js";
+import { isInternalSessionEffectsKey } from "../../config/sessions/internal-session-key.js";
+export { resolveSessionWorkerPlacementMutationError } from "../worker-environments/session-placement-lifecycle.js";
 
 export { sessionLog } from "../session-log.js";
 
@@ -186,4 +190,32 @@ export function resolveProtectedSessionVisibilityError(
     return errorShape(ErrorCodes.INVALID_REQUEST, `Cannot ${action} an agent's main session.`);
   }
   return undefined;
+}
+
+export function loadAccessorSessionEntryForGatewayTarget(params: {
+  key: string;
+  cfg: OpenClawConfig;
+  agentId?: string;
+  clone?: boolean;
+  projection?: SessionEntryReadScope["projection"];
+}) {
+  const target = resolveGatewaySessionStoreTargetWithStore({
+    cfg: params.cfg,
+    key: params.key,
+    exactRead: true,
+    projection: params.projection,
+    ...(params.clone === false ? { clone: false } : {}),
+    ...(params.agentId ? { agentId: params.agentId } : {}),
+  });
+  return {
+    target,
+    storePath: target.storePath,
+    store: target.store,
+    // Exact probes include internal-effects rows that operator inventory reads hide.
+    entry: isInternalSessionEffectsKey(target.canonicalKey)
+      ? undefined
+      : resolveCanonicalSessionEntryFromStoreKeys(target.store, target.storeKeys),
+    canonicalKey: target.canonicalKey,
+    sessionStoreKey: target.canonicalKey,
+  };
 }

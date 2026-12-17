@@ -7,11 +7,13 @@ import { formatCronSchedule } from "../presenter.ts";
 import { registerEnglishCatalog, t } from "../reactive/i18n.ts";
 
 registerEnglishCatalog(registerChatSessionEnglish);
+// Next-run wording lives in the lazy schedule catalog, outside the Chat boot chunks.
 registerEnglishCatalog(registerCronScheduleEnglish);
 
 const localDay = (date: Date) =>
   Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
 
+/** Local calendar distance and short date, evaluated when the row renders. */
 function scheduledDay(atMs: number): { days: number; date: string } {
   const at = new Date(atMs);
   const now = new Date();
@@ -25,6 +27,7 @@ function scheduledDay(atMs: number): { days: number; date: string } {
   };
 }
 
+/** Compact local wording for a one-shot row; today is just the time. */
 function oneShotSchedule(atMs: number): string {
   const { days, date } = scheduledDay(atMs);
   if (days === 0) {
@@ -34,6 +37,7 @@ function oneShotSchedule(atMs: number): string {
   return t("chat.sessionAutomation.onceAt", { day, time: formatTimeMs(atMs) });
 }
 
+/** Tooltip wording for the scheduler-owned next run; null means nothing is queued. */
 export function sessionAutomationNextRun(atMs: number | null): string {
   if (atMs === null) {
     return t("cron.scheduleLabel.noNextRun");

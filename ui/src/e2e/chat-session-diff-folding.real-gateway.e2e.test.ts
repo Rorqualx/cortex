@@ -77,6 +77,7 @@ const suite = createControlUiE2eSuite({
     },
   },
   async startServer() {
+    // The session diff baseline is captured by the first turn, so the fixture needs a model.
     const provider = await reserveTestPortListener({
       offsets: [0],
       createListener: () =>
@@ -180,6 +181,7 @@ suite.define(() => {
       cwd: workspace,
     });
     expect(created.ok).toBe(true);
+    // The first turn records the pre-session baseline; edits after it are this session's diff.
     const runId = randomUUID();
     await gateway.request("chat.send", {
       sessionKey: key,
@@ -300,6 +302,7 @@ suite.define(() => {
         expect(await placeholder.count()).toBe(1);
         await panel.getByRole("button", { name: "Refresh changes" }).click();
         await expect.poll(() => panel.getAttribute("aria-busy")).toBe("false");
+        // Refresh closes file cards; reopening must retain this source's code-fold state.
         expect(await fileToggle.getAttribute("aria-expanded")).toBe("false");
         await fileToggle.click();
         await placeholder.waitFor();

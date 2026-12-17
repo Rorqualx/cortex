@@ -51,6 +51,7 @@ export function createUsagePage(context: ApplicationContext) {
     queryDraft: "",
     timeZone: "local",
   };
+  // Sorting belongs to the next request, before Solid commits.
   let display: Omit<UsageDisplayState, keyof UsagePresentation["display"]> = {
     sessionSort: DEFAULT_USAGE_SESSION_SORT.sort,
     sessionSortDir: DEFAULT_USAGE_SESSION_SORT.sortDirection,
@@ -78,8 +79,10 @@ export function createUsagePage(context: ApplicationContext) {
     dateDebounceTimer: null,
     queryDebounceTimer: null,
   };
+  // The client survives transport reconnects, so retry budgets need a separate epoch.
   let connectionEpoch: object = {};
   let usageUpdatedAt = 0;
+  // Publication and reconnect replace immutable receipts, retiring their acknowledgments.
   const acknowledgedUsageFailures = new WeakSet<
     ReturnType<typeof resolveUsagePublication>["failures"][number]
   >();
@@ -169,6 +172,7 @@ export function createUsagePage(context: ApplicationContext) {
           usageSelectedSessions.length === 1 ? usageSelectedSessions[0] : undefined;
         if (sessionKey) {
           selectedSession = result.overview?.selectedRows[0] ?? selectedSession;
+          // Manual intent belongs to this request's selection, never a later poll or selection.
           details.load(sessionKey, value.refreshSessionKey === sessionKey, refreshSummary);
         }
       } else if (current && !snapshot.ok) {
@@ -339,6 +343,7 @@ export function createUsagePage(context: ApplicationContext) {
         JSON.stringify(query.selectedDays) === JSON.stringify(current.selectedDays)) &&
       (projection === "roster" ||
         JSON.stringify(query.selectedSessions) === JSON.stringify(current.selectedSessions)) &&
+      // Chart/filter projections describe the whole selection, not its roster page or order.
       (projection === "calendar" ||
         projection === "filterOptions" ||
         (query.offset === current.offset &&
@@ -362,6 +367,8 @@ export function createUsagePage(context: ApplicationContext) {
   }
 
   function usageCreatorOptions() {
+    // Keep the selector usable during a filter change, but never carry another
+    // agent's identities across an agent or Gateway replacement.
     return usageSnapshot?.query.agentId === currentQuery().agentId
       ? (usageSnapshot?.result?.creatorOptions ?? [])
       : [];
@@ -475,6 +482,7 @@ export function createUsagePage(context: ApplicationContext) {
     clearDebounce("dateDebounceTimer");
     routeDataEnabled = false;
     if (dates.startDate !== undefined && dates.endDate !== undefined) {
+      // A preset supplies the complete range. Only individual date edits need to settle.
       void loadUsage();
       return;
     }
@@ -491,6 +499,7 @@ export function createUsagePage(context: ApplicationContext) {
       return;
     }
     if (!canReadUsage()) {
+      // Retire requests before Solid disposes the restricted page on reconnect.
       resetForClientChange();
       return;
     }
@@ -595,6 +604,7 @@ export function createUsagePage(context: ApplicationContext) {
         sessions: usageRosterResult()?.sessions ?? [],
         sessionPage: usageRosterResult()?.overview,
         creatorOptions: usageCreatorOptions(),
+        // The Gateway builds this inventory before applying the text query.
         filterOptions:
           usageSnapshot && isCurrentQuery(usageSnapshot.query, "filterOptions")
             ? usageSnapshot.result?.overview?.filterOptions
@@ -604,6 +614,7 @@ export function createUsagePage(context: ApplicationContext) {
         totals: usageResult()?.totals ?? null,
         aggregates: usageResult()?.aggregates ?? null,
         costDaily: usageResult("calendar")?.aggregates.costDaily ?? [],
+        // Keep raw chart data outside the view projection that clears current-query rows.
         readChartSnapshot: (projection: "calendar" | "filterOptions") => usageResult(projection),
         cacheRefresh: usageCacheIncomplete()
           ? usageRefreshFailed()
@@ -611,6 +622,7 @@ export function createUsagePage(context: ApplicationContext) {
             : ("retrying" as const)
           : ("complete" as const),
         providerUsage: providerUsage.summary?.providers ?? [],
+        // The gateway never converged the refresh; the empty list is not an answer.
         providerUsageStalled: providerUsage.incomplete && refreshPolicy.incompleteUsageExhausted,
         providerUsageUnavailable: providerUsage.unavailable,
       },

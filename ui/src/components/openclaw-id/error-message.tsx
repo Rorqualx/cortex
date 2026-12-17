@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import type { OpenClawIdUiError } from "../../lib/openclaw-id/ui-error.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 
+/** Show actionable copy first and keep sanitized diagnostics behind a native disclosure. */
 export function OpenClawIdErrorMessage(props: { error: OpenClawIdUiError }) {
   return (
     <>

@@ -1,6 +1,7 @@
 import { createLayoutMeasurement } from "../../lib/reactive/layout-measurement.ts";
 import "./text-overflow.css";
 
+/** Fade only clipped text; callers retain the complete value and its layout. */
 export function createTextOverflow(content: () => unknown) {
   let element: HTMLElement | undefined;
   createLayoutMeasurement(

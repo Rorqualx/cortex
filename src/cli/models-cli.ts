@@ -359,17 +359,6 @@ export function registerModelsCli(program: Command) {
       }),
     );
 
-  models
-    .command("refresh")
-    .description("Refresh the hosted model catalog")
-    .option("--json", "Output JSON", false)
-    .action(async (opts, command: Command) => {
-      await withGlobalModelsRuntime(command, "refresh", async ({ defaultRuntime }) => {
-        const { modelsRefreshCommand } = await import("../commands/models/refresh.js");
-        await modelsRefreshCommand({ json: hasJsonOutput(opts) }, defaultRuntime);
-      });
-    });
-
   for (const [name, description, field] of [
     ["set", "Set the default model", "model"],
     ["set-image", "Set the image model", "imageModel"],
@@ -522,6 +511,19 @@ export function registerModelsCli(program: Command) {
       await withGlobalModelsRuntime(command, "scan", async ({ defaultRuntime }) => {
         const { modelsScanCommand } = await import("../commands/models/scan.js");
         await modelsScanCommand({ ...opts, json: hasJsonOutput(opts) }, defaultRuntime);
+      });
+    });
+
+  models
+    .command("refresh")
+    .description("Poll providers' live /models and update the discovered catalog")
+    .option("--provider <id>", "Refresh a single provider (overrides refreshable opt-in)")
+    .option("--json", "Output JSON", false)
+    .action(async (opts, command: Command) => {
+      await withModelsRuntime(async (runtime) => {
+        runtime.rejectAgentScopedModelCommand(command, "refresh");
+        const { modelsRefreshCommand } = await import("../commands/models/refresh.js");
+        await modelsRefreshCommand(opts, runtime.defaultRuntime);
       });
     });
 

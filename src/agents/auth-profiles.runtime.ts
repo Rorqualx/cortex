@@ -9,6 +9,7 @@ export {
 export {
   getSoonestCooldownExpiry,
   isProfileInCooldown,
+  markAuthProfileBlockedUntil,
   maybeReprobeWhamBlockedProfiles,
   resolveProfilesUnavailableReason,
 } from "./auth-profiles/usage.js";

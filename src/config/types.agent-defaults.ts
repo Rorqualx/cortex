@@ -8,6 +8,9 @@ export type AgentContextInjection = NonNullable<SchemaAgentDefaultsConfig["conte
 export type OptionalBootstrapFileName = NonNullable<
   SchemaAgentDefaultsConfig["skipOptionalBootstrapFiles"]
 >[number];
+export type EmbeddedAgentExecutionContract = NonNullable<
+  NonNullable<SchemaAgentDefaultsConfig["embeddedAgent"]>["executionContract"]
+>;
 export type SubagentDelegationMode = NonNullable<
   NonNullable<SchemaAgentDefaultsConfig["subagents"]>["delegationMode"]
 >;
@@ -25,7 +28,19 @@ export type AgentContextLimitsConfig = NonNullable<SchemaAgentDefaultsConfig["co
 export type AgentDefaultsConfig = Omit<SchemaAgentDefaultsConfig, "sandbox"> & {
   /** @deprecated Doctor input only; proactive checks are ordinary automation jobs. */
   heartbeat?: LegacyHeartbeatConfig;
+  /** Fork: outer run loop retry iteration boundaries. Type-only (not in the strict schema). */
+  runRetries?: AgentRunRetriesConfig;
   sandbox?: AgentSandboxConfig;
+};
+export type AgentRunRetriesConfig = {
+  /** Base number of run retry iterations (default: 24). */
+  base?: number;
+  /** Additional run retry iterations per fallback profile (default: 8). */
+  perProfile?: number;
+  /** Minimum limit for run retry iterations (default: 32). */
+  min?: number;
+  /** Maximum limit for run retry iterations (default: 160). */
+  max?: number;
 };
 export type AgentCompactionConfig = NonNullable<SchemaAgentDefaultsConfig["compaction"]>;
 

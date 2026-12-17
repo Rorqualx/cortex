@@ -48,6 +48,7 @@ function createHost(mode: "chip" | "roster" = "roster", snapshot?: Partial<Sideb
   const props = document.createElement("openclaw-app-sidebar") as AppSidebarElement;
   props.sidebarAgentsMode = mode;
   const host = new AppSidebarOwner(context, props);
+  // The full sidebar mounts this owner; row-only fixtures keep the supplied catalog summary.
   host.sessionPullRequests = {
     summary: (_sessionKey, _worktreeId, initial) => initial,
     count: () => undefined,
@@ -230,10 +231,8 @@ it("keeps cached agent rows while the live roster settles", async () => {
     [...host.querySelectorAll(".sidebar-agent-roster__row[data-agent-id]")].map((row) =>
       row.getAttribute("data-agent-id"),
     );
-  const sessionRows = () =>
-    host.querySelectorAll(`[data-agent-group="main"] [data-session-key="${key}"]`);
   await waitForSolid(() => expect(agentIds()).toEqual(["main"]));
-  expect(sessionRows()).toHaveLength(1);
+  expect(host.querySelector(`[data-session-key="${key}"]`)).toBeNull();
   const samples: Array<Array<string | null>> = [];
   const sample = () => samples.push(agentIds());
   const observer = new MutationObserver(sample);
@@ -257,7 +256,7 @@ it("keeps cached agent rows while the live roster settles", async () => {
   for (const agents of samples) {
     expect(agents).toEqual(["main"]);
   }
-  expect(sessionRows()).toHaveLength(1);
+  expect(host.querySelector(`[data-session-key="${key}"]`)).toBeNull();
 });
 
 it("keeps a session with only background processes idle", () => {
@@ -288,6 +287,7 @@ it.each([undefined, 1])(
     flush();
     expect(ring()?.getAttribute("aria-label")).toBe("Active run");
 
+    // Preserve the existing queued-parent signal while its subagents are running.
     setCurrent({ ...session, hasActiveRun: true, isRunVisuallyActive: true, status: "queued" });
     flush();
     expect(ring()?.getAttribute("aria-label")).toBe("Subagents working");
@@ -423,6 +423,7 @@ it("renders the saved chip identity before agent discovery without reviving anot
     );
     expect(card!.querySelector("[data-avatar='⚓']")).not.toBeNull();
   });
+  // The visible name already labels the trigger; no hover tooltip repeats it.
   expect(dom.query("openclaw-tooltip")).toBeNull();
   host.sessionKey = "agent:other:thread";
   context.agentSelection.set("other");

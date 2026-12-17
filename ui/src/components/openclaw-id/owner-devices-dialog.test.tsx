@@ -9,6 +9,7 @@ import "../../lib/toast-host.tsx";
 import { cleanupSolid } from "../../test-helpers/mount-solid.ts";
 import { showOwnerDevicesDialog } from "./owner-devices-dialog.tsx";
 
+// Dialogs open only while the enabled feature's lifetime runs.
 let endFeature = () => {};
 beforeEach(() => {
   endFeature = startOpenClawIdFeatureLifetime();
@@ -94,6 +95,7 @@ describe("approved by", () => {
     "keeps rows until the Gateway confirms removal (%s)",
     async (confirmed) => {
       const toast = document.body.appendChild(document.createElement("openclaw-toast-host"));
+      // This browser holds a real owner key for the claw, so it may remove the others.
       vi.stubGlobal("indexedDB", new IDBFactory());
       const own = formatEd25519PublicKey((await ensureOwnerDeviceSigner("claw-1")).publicKey);
       const device = (name: string, approvedBy: string, devicePub = `ed25519:${name}`) => ({
@@ -123,6 +125,7 @@ describe("approved by", () => {
           ? { link: { linked: true, clawId: "claw-1", seq: 1, ownerDevices } }
           : { channel: "tunnel" };
       });
+      // Skip browser-only animation; jsdom exercises confirmed list reconciliation.
       vi.stubGlobal("matchMedia", () => ({ matches: true }));
       const done = showOwnerDevicesDialog({
         client: { request } as unknown as GatewayBrowserClient,

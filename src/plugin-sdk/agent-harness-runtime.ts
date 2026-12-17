@@ -141,11 +141,6 @@ export type {
   AgentHarnessAttemptResult,
   AgentHarnessCompactParams,
   AgentHarnessCompactResult,
-  AgentHarnessNativeCompaction,
-  AgentHarnessNativeCompactionParams,
-  AgentHarnessNativeCompactionRequest,
-  AgentHarnessModelCatalogParams,
-  AgentHarnessRegistrationOptions,
   AgentHarnessDeliveryDefaults,
   AgentHarnessResultClassification,
   AgentHarnessRuntimeArtifactBinding,
@@ -154,14 +149,15 @@ export type {
   AgentHarnessSideQuestionResult,
   AgentHarnessSettledTurnFinalizationResult,
   AgentHarnessResetParams,
-  AgentHarnessSessionDeletionParams,
-  AgentHarnessSessionDeletionMutation,
   AgentHarnessSessionForkFailureCode,
   AgentHarnessSessionForkParams,
   AgentHarnessSessionForkResult,
+  AgentHarnessSessionDeletionParams,
+  AgentHarnessSessionDeletionMutation,
   AgentHarnessSupport,
   AgentHarnessSupportContext,
 } from "../agents/harness/types.js";
+export { prepareAgentRuntimeAuth } from "../agents/runtime-plan/prepare-auth.js";
 export {
   AgentHarnessModelRequestPolicyError,
   AgentHarnessPreflightError,
@@ -181,6 +177,8 @@ export { isOpenClawRuntimeContextCustomMessage } from "../agents/internal-runtim
 export { isTranscriptOnlyOpenClawAssistantMessage } from "../shared/transcript-only-openclaw-assistant.js";
 export { restorePreparedUserTurnOperationalMetaForRuntime } from "../sessions/user-turn-transcript.metadata.js";
 export { fingerprintResolvedAuthProfileCredential } from "../agents/execution-auth-binding.js";
+export { normalizeQuestionTimeoutSeconds } from "../agents/tools/ask-user-tool-normalization.js";
+export { buildCredentialSafetyPrompt } from "../agents/credential-safety-prompt.js";
 export type {
   AgentHarnessUserInputAnswers,
   AgentHarnessUserInputOption,
@@ -279,8 +277,11 @@ export { resolveAgentRunAbortLifecycleFields } from "../agents/run-termination.j
 export { isHostScopedAgentToolActive } from "../agents/agent-tools.ring-zero-context.js";
 export { log as embeddedAgentLog } from "../agents/embedded-agent-runner/logger.js";
 export { buildAgentRuntimePlan } from "../agents/runtime-plan/build.js";
-export { prepareAgentRuntimeAuth } from "../agents/runtime-plan/prepare-auth.js";
-export { classifyEmbeddedAgentRunResultForModelFallback } from "../agents/embedded-agent-runner/result-fallback-classifier.js";
+export {
+  classifyEmbeddedAgentRunResultForModelFallback,
+  /** @deprecated Use classifyEmbeddedAgentRunResultForModelFallback. */
+  classifyEmbeddedAgentRunResultForModelFallback as classifyEmbeddedPiRunResultForModelFallback,
+} from "../agents/embedded-agent-runner/result-fallback-classifier.js";
 export { resolveUserPath } from "../utils.js";
 export { callGatewayTool, readGatewayToolOperatorScopes } from "../agents/tools/gateway.js";
 export { hasGatewayToolRoutingContext } from "../agents/tools/in-process-gateway.js";
@@ -304,13 +305,13 @@ export {
 } from "../agents/embedded-agent-messaging-extraction.js";
 export { captureToolAuthoredSourceReply } from "../agents/embedded-agent-tool-authored-source-reply.js";
 export {
-  extractToolResultMediaArtifact,
-  filterToolResultMediaUrls,
-} from "../agents/embedded-agent-tool-media.js";
-export {
   extractToolErrorMessage,
   sanitizeToolResult,
 } from "../agents/embedded-agent-tool-results.js";
+export {
+  extractToolResultMediaArtifact,
+  filterToolResultMediaUrls,
+} from "../agents/embedded-agent-tool-media.js";
 export {
   formatToolExecutionErrorMessage,
   resolveToolExecutionErrorKind,
@@ -365,11 +366,9 @@ export {
 } from "../agents/delegation-guidance.js";
 export { resolveSubagentCapabilities } from "../agents/subagents/spawn/subagent-capabilities.js";
 export { buildHarnessVisibleReplyGuidance } from "../auto-reply/source-reply-delivery-mode.js";
-export { buildCredentialSafetyPrompt } from "../agents/credential-safety-prompt.js";
 export { buildAgentHarnessBasePrompt } from "../agents/system-prompt-harness-base.js";
 export { compactCatalogForSkillRead } from "../agents/system-prompt-skills.js";
 export { buildUiPresentationPrompt } from "../agents/ui-presentation-prompt.js";
-export { normalizeQuestionTimeoutSeconds } from "../agents/tools/ask-user-tool-normalization.js";
 export { resolveAttemptFsWorkspaceOnly } from "../agents/embedded-agent-runner/run/attempt-prompt-helpers.js";
 export { resolveAttemptSpawnWorkspaceDir } from "../agents/embedded-agent-runner/run/attempt-thread-helpers.js";
 export { buildEmbeddedAttemptToolRunContext } from "../agents/embedded-agent-runner/run/attempt-tool-run-context.js";
@@ -377,7 +376,7 @@ export {
   applyEmbeddedAttemptToolsAllow,
   resolveEmbeddedAttemptToolConstructionPlan,
 } from "../agents/embedded-agent-runner/run/attempt-tool-construction-plan.js";
-export { getPluginToolMeta, getPluginToolSideEffectOwnerKey } from "../plugins/tool-metadata.js";
+export { getPluginToolMeta } from "../plugins/tool-metadata.js";
 export {
   attachModelProviderRequestTransport,
   getModelProviderRequestTransport,
@@ -545,6 +544,9 @@ export async function loadAgentHarnessMcpConfig(
   return loadStaticBundleMcpConfig(params);
 }
 
+export { decodeHeaderEnvPlaceholder } from "../agents/bundle-mcp-adapter.js";
+
+/** Load Codex bundle MCP thread config without forcing the heavy config module into SDK imports. */
 export async function loadCodexBundleMcpThreadConfig(
   params: LoadCodexBundleMcpThreadConfigParams,
 ): Promise<CodexBundleMcpThreadConfig> {
@@ -553,8 +555,7 @@ export async function loadCodexBundleMcpThreadConfig(
   return load(params);
 }
 
-export { decodeHeaderEnvPlaceholder } from "../agents/bundle-mcp-adapter.js";
-
+/** Lazily load the strict MCP proxy client with core-owned framing, startup, and shutdown. */
 export const mcpStdioRuntime = Object.freeze({
   async load() {
     const { createMcpStdioClient } = await import("../agents/mcp-stdio-client.js");
@@ -568,9 +569,9 @@ export { assignSafeServerNames as assignMcpCatalogSafeServerNames } from "../age
 
 export async function prepareHarnessNativeMcpAppPreview(params: {
   runtime: import("../agents/agent-bundle-mcp-types.js").SessionMcpRuntime;
-  agentId?: string;
   serverName: string;
   toolName: string;
+  agentId?: string;
   uiResourceUri: string;
   toolCallId: string;
   toolInput: unknown;
@@ -782,3 +783,15 @@ export const toolPolicy = Object.freeze({
   expandToolGroups,
   filterToolOperations,
 });
+export {
+  buildSkillForgePromptSection,
+  SKILL_FORGE_TOOL_NAME,
+} from "../agents/skill-forge-prompt.js";
+export { getPluginToolSideEffectOwnerKey } from "../plugins/tool-metadata.js";
+export type {
+  AgentHarnessNativeCompaction,
+  AgentHarnessNativeCompactionParams,
+  AgentHarnessNativeCompactionRequest,
+  AgentHarnessModelCatalogParams,
+  AgentHarnessRegistrationOptions,
+} from "../agents/harness/types.js";

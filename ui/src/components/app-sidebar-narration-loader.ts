@@ -52,6 +52,7 @@ export function createSidebarNarrationLoader(readInput: () => NarrationInput | n
     ) {
       return;
     }
+    // Keep only a short ordered tail during the first import, never a session event history.
     if (firstEvents.length === 32) {
       firstEvents.shift();
     }
@@ -78,6 +79,8 @@ export function createSidebarNarrationLoader(readInput: () => NarrationInput | n
       narration ??
       (pendingLoad ??= Promise.resolve()
         .then(() => {
+          // The Gateway only sends targeted progress after subscribing. Start
+          // transport before waiting on the optional presentation chunk.
           sync();
           return import("./app-sidebar-session-narration.ts");
         })
@@ -108,6 +111,7 @@ export function createSidebarNarrationLoader(readInput: () => NarrationInput | n
           return (narration = loaded);
         })
         .catch(() => {
+          // Optional row decoration degrades until the next live-activity activation.
           pendingLoad = null;
           disconnect();
           return null;

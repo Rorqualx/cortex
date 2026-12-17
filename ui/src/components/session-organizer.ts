@@ -121,6 +121,7 @@ export class SessionOrganizer {
     return operations.patchSession(this.deps, session, patch, scope, options);
   };
 
+  /** `exitFrom` is the sidebar row to animate out once the archive is applied. */
   archiveSessionWithUndo(session: SidebarRecentSession, exitFrom?: HTMLElement): Promise<void> {
     return this.runOperation(
       (operations, scope) =>
@@ -223,6 +224,7 @@ export class SessionOrganizer {
     const entry = parseSidebarEntry(
       this.draggingSidebarEntry ?? readSidebarRouteDragData(dataTransfer),
     );
+    // During dragover browsers protect payload reads, so use the source's key.
     const sessionKey =
       entry?.type === "session"
         ? entry.key
@@ -263,6 +265,7 @@ export class SessionOrganizer {
     this.notify();
   }
 
+  /** Insert `entry` into the freshest canonical order at the captured drop slot. */
   writeSidebarEntryAt(entry: string, targetEntry?: string, position?: "before" | "after") {
     const next = this.deps
       .reconciledSidebarZone()
@@ -287,6 +290,8 @@ export class SessionOrganizer {
     if (!entry) {
       return;
     }
+    // Consume before the self-drop bailout: an unhandled drop would bubble to
+    // the zone container and append the entry at the end.
     event.preventDefault();
     event.stopPropagation();
     if (
@@ -429,6 +434,7 @@ export class SessionOrganizer {
     if (!sessionDragActive(data)) {
       return;
     }
+    // Browsers protect the payload during dragover; drop reads the transferred key.
     const key = drop ? readSessionDragData(data) : this.draggingSessionKey;
     const pinned = sectionId === "pinned";
     const fromPinned = Boolean(

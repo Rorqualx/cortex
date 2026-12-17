@@ -23,9 +23,11 @@ import {
   type SerializedEventPayload,
 } from "./node-registry.js";
 import type { GatewayBroadcastOpts } from "./server-broadcast-types.js";
-import type {
-  SessionEventSubscriberRegistry,
-  SessionMessageSubscriberRegistry,
+import {
+  createSessionEventSubscriberRegistry,
+  createSessionMessageSubscriberRegistry,
+  type SessionEventSubscriberRegistry,
+  type SessionMessageSubscriberRegistry,
 } from "./server-chat-state.js";
 
 export type NodeSessionReadPrincipal = (
@@ -46,9 +48,12 @@ export function createGatewayNodeSessionRuntime(params: {
   resolveCurrentPairingState?: NodeRegistryOptions["resolveCurrentPairingState"];
   isPairingStateCurrent?: NodeRegistryOptions["isPairingStateCurrent"];
   onPairingInvalidated?: NodeRegistryOptions["onPairingInvalidated"];
+  // Optional so the fork's server.impl.ts (merge=ours) can keep its
+  // { broadcast }-only call shape; upstream-style callers inject registries.
+  // The body defaults them via `?? createSession*SubscriberRegistry()`.
   onPairingGenerationChanged?: NodeRegistryOptions["onPairingGenerationChanged"];
-  sessionEventSubscribers: SessionEventSubscriberRegistry;
-  sessionMessageSubscribers: SessionMessageSubscriberRegistry;
+  sessionEventSubscribers?: SessionEventSubscriberRegistry;
+  sessionMessageSubscribers?: SessionMessageSubscriberRegistry;
 }) {
   type Subscription = { pairingGeneration: string; canReceive: NodeSessionReadPrincipal };
   type Recipient = { pairingGeneration: string; subscriptions: Map<string, Subscription> };
@@ -459,8 +464,12 @@ export function createGatewayNodeSessionRuntime(params: {
       );
     }
   });
-  const sessionEventSubscribers = params.sessionEventSubscribers;
-  const sessionMessageSubscribers = params.sessionMessageSubscribers;
+  const sessionEventSubscribers =
+    params.sessionEventSubscribers ?? createSessionEventSubscriberRegistry();
+  const sessionMessageSubscribers =
+    params.sessionMessageSubscribers ?? createSessionMessageSubscriberRegistry();
+  // Connection-scoped subscribers of the cross-agent activity feed broadcast.
+  const activitySubscribers = createSessionEventSubscriberRegistry();
   const nodeSendEvent = (opts: {
     nodeId: string;
     pairingGeneration: string;
@@ -547,6 +556,7 @@ export function createGatewayNodeSessionRuntime(params: {
     closeHostStats,
     sessionEventSubscribers,
     sessionMessageSubscribers,
+    activitySubscribers,
     nodeHasSessionSubscribers: (sessionKey: string) => sessionSubscribers.has(sessionKey.trim()),
     nodeSendToSession,
     nodeSendToAllSubscribed,

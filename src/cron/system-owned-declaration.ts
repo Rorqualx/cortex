@@ -7,3 +7,5 @@ export function systemOwnedDeclarationKeyNamespace(
 ): string | undefined {
   return SYSTEM_OWNED_DECLARATION_PREFIXES.find((prefix) => declarationKey?.startsWith(prefix));
 }
+
+export const HEARTBEAT_DECLARATION_PREFIX = "heartbeat:";

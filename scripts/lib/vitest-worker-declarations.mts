@@ -13,6 +13,8 @@ export const rootRuntimeProcessDeclarationEntries = {
     "src/infra/package-update-activation-runtime-assets.ts",
 };
 
+export const vitestWorkerRuntimeAssets = ["node-host-launcher.mjs"];
+
 export const runtimeProcessDeclarationEntries = {
   ...rootRuntimeProcessDeclarationEntries,
   "extensions/codex/catalog-page-worker-entrypoint":
@@ -138,6 +140,10 @@ export const vitestWorkerDeclarationEntries = {
     "extensions/logbook/src/sqlite-backend-entrypoint.test-support.ts",
   "extensions/team-reports/sqlite-backend-entrypoint.test-support":
     "extensions/team-reports/src/sqlite-backend-entrypoint.test-support.ts",
+  "infra/update-managed-service-handoff-runtime-assets":
+    "src/infra/update-managed-service-handoff-runtime-assets.ts",
+  "infra/package-update-activation-runtime-assets":
+    "src/infra/package-update-activation-runtime-assets.ts",
   "extensions/workboard/sqlite-backend-entrypoint.test-support":
     "extensions/workboard/src/sqlite-backend-entrypoint.test-support.ts",
   "infra/triage-runtime.test-support": "src/infra/triage-runtime.test-support.ts",

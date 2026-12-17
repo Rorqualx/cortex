@@ -34,6 +34,8 @@ export function TemplateCreatorSignInCard(props: {
       return;
     }
     const current = () => button.isConnected && pending()?.requestId === request.requestId;
+    // Both browser APIs need the click. Start copying before the tab takes focus,
+    // but don't navigate away from OpenClaw until the code is on the clipboard.
     const copy = copyToClipboard(request.userCode, current);
     let tab: Window | null = null;
     let copied = false;
@@ -44,7 +46,9 @@ export function TemplateCreatorSignInCard(props: {
         tab.location.replace(request.verificationUrl);
         return;
       }
-    } catch {}
+    } catch {
+      // Browser policy may refuse a new window or its navigation.
+    }
     tab?.close();
     if (current()) {
       setRecovery({ requestId: request.requestId, copied });

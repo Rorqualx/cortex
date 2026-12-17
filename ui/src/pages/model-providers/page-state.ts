@@ -13,10 +13,12 @@ export type ModelProvidersState = {
   keyDraft: string;
   profileOrders: Record<string, string[]>;
   profileNamePreviews: Record<string, string>;
-  addProvider: { provider: string; profileId?: string } | null;
+  addProviderId: string;
   addProviderKey: string;
+  /** Set when Save provider activated the agent's first model; the dialog offers Start chat. */
   addStartChat: AddedChatModel | null;
   defaultsDraft: DefaultsDraft | null;
   selectedAgentId: string;
+  /** Advances on a forced refresh so each account row re-reads its plan limits. */
   accountUsageRevision: number;
 };

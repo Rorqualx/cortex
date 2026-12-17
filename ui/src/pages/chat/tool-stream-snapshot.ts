@@ -13,6 +13,8 @@ export function resolveChatProjectionRunId(params: {
     return params.localRunId;
   }
   const activeRunIds = new Set(params.activeRunIds ?? []);
+  // A session row can lag local completion. Restore its run identity only when
+  // the durable outbox independently proves that the same send is reconnecting.
   return (
     params.queue?.find(
       (item) =>
@@ -52,13 +54,8 @@ export function reconcileWaitingApprovalsFromSnapshot(
   );
   const queuedIds = new Set(matchingApprovals.map((approval) => approval.id));
   let changed = false;
-  for (const [approvalId, status] of waiting) {
-    if (queuedIds.has(approvalId)) {
-      if (!status.observedInSnapshot) {
-        waiting.set(approvalId, { ...status, observedInSnapshot: true });
-        changed = true;
-      }
-    } else if (status.observedInSnapshot) {
+  for (const approvalId of waiting.keys()) {
+    if (!queuedIds.has(approvalId)) {
       waiting.delete(approvalId);
       changed = true;
     }
@@ -66,6 +63,9 @@ export function reconcileWaitingApprovalsFromSnapshot(
   if (waiting.size > 0) {
     return changed;
   }
+  // On a fresh mount the inline approval card still exposes the parked request in the transcript.
+  // Spinner-label hydration across mounts needs an authoritative Gateway run-state contract and
+  // is deliberately deferred.
   for (const approval of matchingApprovals) {
     const runId = toTrimmedString(approval.request.runId);
     if (!runId || !host.knownAgentRunIds?.has(runId) || resolvedIds.has(approval.id)) {
@@ -73,7 +73,6 @@ export function reconcileWaitingApprovalsFromSnapshot(
     }
     waiting.set(approval.id, {
       runId,
-      observedInSnapshot: true,
     });
     changed = true;
   }

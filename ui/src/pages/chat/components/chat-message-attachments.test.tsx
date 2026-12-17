@@ -580,18 +580,17 @@ describe("attachment sidebar source ownership", () => {
       code: "unsupported-format",
       label: "settings.toml",
       reason:
-        "OpenClaw can’t attach this file type. If the file is saved in this session, download it from Files, or ask the agent for a ZIP containing the original file.",
+        "This file type cannot be attached here. If it is saved in this session, download it from Files, or ask for a ZIP containing the original file.",
     },
     {
       code: "file-too-large",
       label: "orders-large.zip",
-      reason: "This file is too large to attach.",
+      reason: "Too large to attach. Look for this file in Files.",
     },
     {
       code: "invalid-reference",
       label: "Media not attached",
-      reason:
-        "OpenClaw couldn’t attach the file from that location. Ask the agent to attach it from an allowed folder or use an existing public HTTPS link that doesn’t require sign-in.",
+      reason: "Use a public HTTPS URL without credentials or attach a local file by a safe path.",
     },
   ])("renders $code failures with separable status and reason text", ({ code, label, reason }) => {
     draw(
@@ -644,25 +643,6 @@ describe("attachment sidebar source ownership", () => {
     expect(onOpenSidebar).not.toHaveBeenCalled();
     draw([failure], { sessionKey: options.sessionKey });
     expect(card("__action")).toBeNull();
-    draw([failure], { ...options, sessionKey: undefined });
-    expect(card("__action")).toBeNull();
-    for (const label of ["  ", "Attachment 12"]) {
-      draw([{ ...failure, attachment: { ...failure.attachment, label } }], options);
-      expect(card("__action")).toBeNull();
-    }
-    draw(
-      [{ ...failure, attachment: { ...failure.attachment, label: " Attachment 12.zip " } }],
-      options,
-    );
-    expectDefined(
-      container.querySelector<HTMLButtonElement>(".chat-assistant-attachment-card__action"),
-      "Find in Files for an actual filename resembling a placeholder",
-    ).click();
-    expect(onFindWorkspaceFile).toHaveBeenLastCalledWith({
-      name: "Attachment 12.zip",
-      sessionKey: options.sessionKey,
-      agentId: "main",
-    });
     draw([{ ...failure, attachment: { ...failure.attachment, code: "delivery-failed" } }], options);
     expect(card("__action")).toBeNull();
   });

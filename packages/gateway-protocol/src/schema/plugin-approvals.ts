@@ -2,6 +2,7 @@ import type { Static, TSchema } from "typebox";
 import { Type } from "typebox";
 import { ApprovalChannelReviewerSchema, ApprovalScopeSchema } from "./approvals.js";
 import { closedObject } from "./closed-object.js";
+import { ExecApprovalDecisionSchema } from "./exec-approvals.js";
 import { NonEmptyString } from "./primitives.js";
 
 const MAX_PLUGIN_APPROVAL_TIMEOUT_MS = 600_000;
@@ -92,5 +93,101 @@ export const PluginApprovalResolveParamsSchema = closedObject({
   reviewer: Type.Optional(ApprovalChannelReviewerSchema),
 });
 
+/** One reviewer action button advertised with a plugin approval prompt. */
+export const PluginApprovalActionViewSchema = Type.Object(
+  {
+    kind: Type.Optional(Type.Union([Type.Literal("command"), Type.Literal("decision")])),
+    label: Type.String(),
+    command: Type.String(),
+    decision: Type.Optional(ExecApprovalDecisionSchema),
+    style: Type.Optional(
+      Type.Union([
+        Type.Literal("primary"),
+        Type.Literal("secondary"),
+        Type.Literal("success"),
+        Type.Literal("danger"),
+      ]),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+/** Reviewer-facing snapshot of one pending plugin approval request. */
+export const PluginApprovalRequestPayloadSchema = Type.Object(
+  {
+    pluginId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    title: Type.String(),
+    description: Type.String(),
+    // Reviewer-surface-only; approval forwarders must strip this before any
+    // channel message or push alert (see exec-approval-ios-push redaction).
+    detail: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    severity: Type.Optional(
+      Type.Union([
+        Type.Literal("info"),
+        Type.Literal("warning"),
+        Type.Literal("critical"),
+        Type.Null(),
+      ]),
+    ),
+    // Owner-declared blast-radius facts; display-only, never authorization.
+    // Nullable union matches the infra payload type (scope?: ApprovalScope | null)
+    // and the fork wire style; dts size stays bounded via the named registry alias.
+    scope: Type.Optional(Type.Union([ApprovalScopeSchema, Type.Null()])),
+    toolName: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    toolCallId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    // Trusted harness-selected policy subject; distinct from display-only toolName.
+    policySubject: Type.Optional(
+      Type.Object(
+        { pluginKey: NonEmptyString, tool: Type.Optional(NonEmptyString) },
+        { additionalProperties: false },
+      ),
+    ),
+    // Immutable keeps the schema-derived fields `readonly`, matching the
+    // server-side payload types that freeze these views after build.
+    allowedDecisions: Type.Optional(
+      Type.Union([Type.Immutable(Type.Array(ExecApprovalDecisionSchema)), Type.Null()]),
+    ),
+    actions: Type.Optional(
+      Type.Union([Type.Immutable(Type.Array(PluginApprovalActionViewSchema)), Type.Null()]),
+    ),
+    agentId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    sessionKey: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    turnSourceChannel: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    turnSourceTo: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    turnSourceAccountId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    turnSourceThreadId: Type.Optional(Type.Union([Type.String(), Type.Number(), Type.Null()])),
+  },
+  { additionalProperties: false },
+);
+
+/** Broadcast when a plugin approval starts waiting on a reviewer. */
+export const PluginApprovalRequestedEventSchema = Type.Object(
+  {
+    id: NonEmptyString,
+    request: PluginApprovalRequestPayloadSchema,
+    createdAtMs: Type.Number(),
+    expiresAtMs: Type.Number(),
+  },
+  { additionalProperties: false },
+);
+
+/** Broadcast when a pending plugin approval is decided or expires. */
+export const PluginApprovalResolvedEventSchema = Type.Object(
+  {
+    id: NonEmptyString,
+    decision: ExecApprovalDecisionSchema,
+    resolvedBy: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+    ts: Type.Number(),
+    request: Type.Optional(PluginApprovalRequestPayloadSchema),
+  },
+  { additionalProperties: false },
+);
+
+// Owner-local wire types derived directly from local schema consts so the
+// public plugin-sdk declaration graph never pulls in the ProtocolSchemas registry.
 export type PluginApprovalRequestParams = Static<typeof PluginApprovalRequestParamsSchema>;
 export type PluginApprovalResolveParams = Static<typeof PluginApprovalResolveParamsSchema>;
+export type PluginApprovalActionView = Static<typeof PluginApprovalActionViewSchema>;
+export type PluginApprovalRequestPayload = Static<typeof PluginApprovalRequestPayloadSchema>;
+export type PluginApprovalRequestedEvent = Static<typeof PluginApprovalRequestedEventSchema>;
+export type PluginApprovalResolvedEvent = Static<typeof PluginApprovalResolvedEventSchema>;

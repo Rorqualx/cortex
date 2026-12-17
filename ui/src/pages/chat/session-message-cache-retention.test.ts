@@ -19,6 +19,7 @@ const heights = {
 };
 
 function hasLiveTarget(reference: WeakRef<object>): boolean {
+  // Do not carry a dereferenced JSC temporary across the next GC job.
   return reference.deref() !== undefined;
 }
 

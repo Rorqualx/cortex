@@ -1,3 +1,4 @@
+// SAS confirmation from the original local browser. The domain owner keeps signatures and ordering.
 import "./owner-devices-dialog.css";
 import { createSignal, For, Show } from "solid-js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
@@ -22,6 +23,7 @@ import { createOwnerDialogMotion } from "./owner-dialog-motion.ts";
 registerEnglishCatalog(registerOpenClawIdDialogsEnglish);
 registerEnglishCatalog(registerOpenClawIdEnglish);
 
+// Each request owns its optional expiry input, not the cryptographic attempt state.
 function ApprovalRow(props: {
   request: OwnerApprovalRequest;
   claw: string;
@@ -206,11 +208,13 @@ function ApprovalRow(props: {
   );
 }
 
+/** Shows owner-device codes or a member-read code input; never offers an unsigned approval. */
 export function showOwnerApprovalDialog(params: {
   client: GatewayBrowserClient;
   onDevices: () => void;
 }): Promise<void> {
   const owner = ownerApprovalFor(params.client);
+  // Closes when the feature turns off.
   const lifetime = { signal: openClawIdFeatureSignal(), value: undefined };
   return withPromiseModalHost<void>(lifetime, (modal) => {
     modal.render(() => {

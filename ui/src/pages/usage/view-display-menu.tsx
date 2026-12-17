@@ -13,6 +13,7 @@ import type { UsageProps } from "./types.ts";
 
 type Choice = { value: string; label: string; title?: string };
 
+/** View settings in one Display menu: metric, chart breakdown, time zone, session scope and pin. */
 export function UsageDisplayMenu(props: { usage: UsageProps; phone: boolean }) {
   const controls = createMenuControls();
   const usage = () => props.usage;
@@ -89,6 +90,7 @@ export function UsageDisplayMenu(props: { usage: UsageProps; phone: boolean }) {
       },
       { value: "family", label: t("usage.scope.family"), title: t("usage.scope.familyHint") },
     ]),
+    // A sticky header would take too much of a phone's viewport.
     ...(props.phone
       ? []
       : [

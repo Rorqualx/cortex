@@ -132,6 +132,7 @@ describe("Control UI lazy LaTeX rendering", () => {
     const readingSurface = scroller!;
     readingSurface.focus();
     expect(document.activeElement).toBe(readingSurface);
+    // WebKit can coalesce keyup with a pending keyboard-scroll start.
     await userEvent.keyboard("{ArrowRight>}");
     try {
       await expect.poll(() => readingSurface.scrollLeft).toBeGreaterThan(0);
@@ -163,15 +164,12 @@ describe("Control UI lazy LaTeX rendering", () => {
     expect(fraction.getBoundingClientRect().right).toBeLessThanOrEqual(paneRight + 1);
   });
   it("reveals the matching label in a wide inline fraction", async () => {
-    const equation = String.raw`\(\frac{${"x+".repeat(35)}25\text{ ms}}{2}\)`;
-    const search = compileTranscriptSearch("25 ms");
-    expect(search.matches!({ role: "assistant", content: equation })).toBe(true);
-    expect(search.matches!({ role: "assistant", content: "\\(25 \\text{ms}\\)" })).toBe(false);
-    const host = mount(`Result: ${equation}. The limit is 25 ms.`);
+    const host = mount(String.raw`Result: \(\frac{${"x+".repeat(35)}\text{Closing balance}}{2}\).`);
     host.style.width = "180px";
     await typeset(host);
-    const { range, clip } = search.highlightMatcher!.firstMatch(host)!;
-    expect(range.toString().replaceAll("\u00a0", " ")).toBe("25 ms");
+    const { range, clip } =
+      compileTranscriptSearch("Closing balance").highlightMatcher!.firstMatch(host)!;
+    expect(range.toString().replaceAll("\u00a0", " ")).toBe("Closing balance");
     expect(range.getBoundingClientRect().left).toBeGreaterThan(host.getBoundingClientRect().right);
     revealInlineInScrollRegion(clip!, range);
     expect(range.getBoundingClientRect().left).toBeGreaterThanOrEqual(

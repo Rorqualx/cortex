@@ -22,6 +22,7 @@ const PRIVATE_PROJECT = {
   repositoryIdentity: "openclaw/openclaworg",
   source: "registered" as const,
 };
+// Restricted roles receive the Gateway's filtered projects.list response.
 const ROLES = [
   {
     role: "writer",
@@ -84,6 +85,7 @@ suite.define(() => {
       await installMockGateway(page, {
         workspace: WORKSPACE,
         operatorScopes: [...scopes],
+        // Saved New session preferences belong to the signed-in person.
         presenceUsers: [{ self: true, id: "profile-alice", name: "Alice" }],
         featureMethods: [
           "users.prefs.get",

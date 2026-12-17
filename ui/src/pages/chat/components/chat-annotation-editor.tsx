@@ -54,17 +54,15 @@ export function showChatAnnotationEditor(options: {
       removeChatSelectionPopup();
     }
   };
-  const position = () =>
-    positionChatSelectionPopup(
-      popup,
-      options.anchorElement?.getClientRects()[0] ?? options.anchorRect,
-    );
   const resizeInput = () => {
     const scrollTop = input.scrollTop;
     input.style.height = "auto";
     input.style.height = `${input.scrollHeight}px`;
     input.scrollTop = scrollTop;
-    position();
+    positionChatSelectionPopup(
+      popup,
+      options.anchorElement?.getBoundingClientRect() ?? options.anchorRect,
+    );
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (
@@ -176,6 +174,10 @@ export function showChatAnnotationEditor(options: {
     ),
     document.createElement("div"),
   );
+  // A width or height change repositions the editor and makes the transcript
+  // follow its end by scrolling. That layout compensation must not discard a
+  // comment the user is still writing, so an edited comment survives the
+  // scroll; an untouched editor still closes, keeping its existing behavior.
   const originalComment = options.comment;
   const signal = mountChatSelectionPopup(
     popup,
@@ -185,16 +187,13 @@ export function showChatAnnotationEditor(options: {
     options.onCancel,
     () => input.value === originalComment,
   );
-  if (options.anchorElement) {
-    const observer = new MutationObserver(position);
-    observer.observe(options.anchorElement, { attributes: true });
-    listen(signal, "abort", () => observer.disconnect(), { once: true });
-  }
+  // Resolve text only when this lazy editor opens, not on the chat boot path.
   const anchor = options.selectionAnchor;
   const sourceRange = anchor?.bubbles
     ? resolveChatCommentAnchor(anchor.bubbles, anchor.selection)?.range
     : undefined;
   if (sourceRange && typeof Highlight !== "undefined") {
+    // Keep the passage visible as a selection after focus moves into the textarea.
     CSS.highlights.set("openclaw-comment", new Highlight(sourceRange));
     listen(signal, "abort", () => CSS.highlights.delete("openclaw-comment"), {
       once: true,
@@ -207,5 +206,12 @@ export function showChatAnnotationEditor(options: {
   }
   input.focus({ preventScroll: true });
   input.setSelectionRange(input.value.length, input.value.length);
-  return isChatSelectionPopupElement(popup);
+  return () => {
+    if (isChatSelectionPopupElement(popup)) {
+      positionChatSelectionPopup(
+        popup,
+        options.anchorElement?.getBoundingClientRect() ?? options.anchorRect,
+      );
+    }
+  };
 }

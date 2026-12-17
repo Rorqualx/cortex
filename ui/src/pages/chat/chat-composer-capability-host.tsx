@@ -47,6 +47,7 @@ import { hasDirectSessionRun } from "./run-lifecycle.ts";
 
 registerMcpEnglish();
 
+// Capability dialogs are interaction-only; ordinary chat boot needs neither renderer.
 const LibraryPinRead = lazy(() => import("../skills/library-detail.tsx"), {
   export: "LibraryPinRead",
 });
@@ -73,6 +74,7 @@ function activeConfigFingerprint(
 ): string {
   const revision =
     snapshot?.appliedConfigHash ?? snapshot?.configRevisionHash ?? snapshot?.hash ?? null;
+  // Without a revision hash, connector edits still invalidate the effective tools.
   return (
     revision ||
     JSON.stringify(asRecord(asRecord(snapshot?.runtimeConfig ?? bootstrap)?.mcp)?.servers ?? null)
@@ -255,7 +257,9 @@ export class ChatComposerCapabilityHost {
       if (isCurrentPatch()) {
         try {
           await refreshCurrentChatSessionList(state);
-        } catch {}
+        } catch {
+          // The unchanged session row remains authoritative if refresh also fails.
+        }
         if (isCurrentPatch()) {
           state.lastError = message;
           state.chatError = message;
@@ -429,6 +433,7 @@ export class ChatComposerCapabilityHost {
     };
   }
 
+  // Keep admitted reads and dialogs current after the menu closes, without building menu props.
   synchronize(state: ComposerCapabilityState, agentId: string): () => boolean {
     if (this.client !== state.client || this.connectionEpoch !== state.connectionEpoch) {
       this.client = state.client;
@@ -467,6 +472,8 @@ export class ChatComposerCapabilityHost {
       "operator.write",
       { requireAdvertisement: false },
     );
+    // Sparse session overrides resolve against active runtime defaults, so display and key
+    // removal decisions must use the same runtime snapshot that executes the session.
     const runtimeConfig = currentDisplayRuntimeConfig(context.runtimeConfig.state);
     const access = readGatewayOperatorAccess(context.gateway.snapshot);
     const gatewayAvailable = state.connected && Boolean(state.client);
@@ -551,6 +558,7 @@ export class ChatComposerCapabilityHost {
           if (current() && canWriteLibrary) {
             void this.library.activate(action, skillId, revision).then((message) => {
               if (message && current()) {
+                // activate() returns only the queued-selection notice; failures stay inline.
                 showToast({ severity: undefined, message });
               }
             });

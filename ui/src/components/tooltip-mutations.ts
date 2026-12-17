@@ -6,6 +6,7 @@ type Registration = {
 };
 const documents = new WeakMap<Document, ReturnType<typeof createContentObserver>>();
 
+/** Create a fresh lookup per delivery so DOM moves cannot reuse cached parents. */
 export function createMutationTargetLookup(targets: ReadonlyMap<Node, unknown>) {
   const nearest = new Map<Node, Node | null>();
   const trail: Node[] = [];
@@ -51,6 +52,7 @@ function createContentObserver(document: Document) {
         try {
           registration.callback();
         } catch (error) {
+          // Independent native observers report errors without starving other tooltips.
           reportError(error);
         }
       }
@@ -73,6 +75,8 @@ function createContentObserver(document: Document) {
     rebuildQueued = true;
     queueMicrotask(() => {
       rebuildQueued = false;
+      // MutationObserver has no unobserve. Drain admitted work, then retire all
+      // removed targets in one rebuild for the whole DOM commit.
       deliver(observer.takeRecords());
       observer.disconnect();
       targets.forEach((_registrations, node) => observe(node));
@@ -122,6 +126,7 @@ function createContentObserver(document: Document) {
   };
 }
 
+/** Shared content invalidation; descriptions and reveal policy stay with TooltipOwner. */
 export function observeTooltipContent(
   document: Document,
   nodes: readonly Node[],

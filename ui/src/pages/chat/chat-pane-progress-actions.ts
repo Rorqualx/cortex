@@ -20,6 +20,7 @@ type ProgressActionContext = {
   openSettings: () => void;
 };
 
+/** Captures the native session scope before exposing progress controls. */
 export function captureProgressActions(context: ProgressActionContext, canWrite: boolean) {
   const state = context.state();
   if (!state) {

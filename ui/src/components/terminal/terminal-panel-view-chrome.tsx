@@ -18,6 +18,7 @@ registerEnglishCatalog(registerTerminalEnglish);
 
 type TerminalSessionPickerState = TerminalPanelViewState["picker"];
 
+/** Header actions stay owned by the panel while its parent hosts their DOM. */
 export function TerminalPanelHostedActions(props: {
   view: () => TerminalPanelViewState;
   ref: (element: HTMLSpanElement) => void;

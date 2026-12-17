@@ -16,11 +16,11 @@ export function buildSummaryCheckpointPrompt(sections: {
     "Use this EXACT format:",
     `## Goal\n${sections.goal}`,
     `## Constraints & Preferences\n${sections.constraints}`,
+    `## Next Steps\n${sections.nextSteps}`,
     `## Progress\n### Done\n${sections.done ?? "- [x] [Completed tasks/changes]"}`,
     `### In Progress\n${sections.inProgress}`,
     `### Blocked\n${sections.blocked}`,
     `## Key Decisions\n${sections.decisions}`,
-    `## Next Steps\n${sections.nextSteps}`,
     ...(sections.criticalContext === undefined
       ? []
       : [`## Critical Context\n${sections.criticalContext}`]),

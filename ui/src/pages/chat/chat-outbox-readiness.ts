@@ -31,6 +31,7 @@ import {
 import { formatConnectError } from "./connect-error.ts";
 import { isChatBusy, reconcileChatRunFromSessionRow } from "./run-lifecycle.ts";
 
+/** Check idle readiness for unsent input; attempted sends reconcile at admission. */
 export async function reconcileStoredChatOutboxHead(
   host: ChatHost,
   outbox: StoredChatOutbox,
@@ -69,6 +70,7 @@ export async function reconcileStoredChatOutboxHead(
             row.sessionId === sessionId && areUiSessionKeysEquivalent(row.key, outbox.sessionKey),
         )
       : undefined;
+    // A retained literal key can belong to a different agent than today's default.
     return scopedAgentListParamsForRefreshTarget(host, {
       sessionKey: outbox.sessionKey,
       agentId: held?.agentId ?? (held ? (host.sessionsResultAgentId ?? undefined) : undefined),
@@ -125,6 +127,7 @@ export async function reconcileStoredChatOutboxHead(
       return "blocked";
     }
     const targetSessionId = row.sessionId ?? history.sessionId;
+    // Background sends have no visible pane to bind their first attempt.
     if (
       !item.sessionId &&
       targetSessionId &&

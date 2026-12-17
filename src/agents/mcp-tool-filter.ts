@@ -105,3 +105,14 @@ export function createMcpToolFilter(
     (!toolFilter?.include?.length || include.some((matches) => matches(toolName))) &&
     !exclude.some((matches) => matches(toolName));
 }
+
+export function isMcpToolAllowed(
+  toolFilter: McpServerToolFilterConfig | undefined,
+  toolName: string,
+): boolean {
+  const matches = (pattern: string) => matchesMcpToolFilterPattern(pattern, toolName);
+  return (
+    (!toolFilter?.include?.length || toolFilter.include.some(matches)) &&
+    !toolFilter?.exclude?.some(matches)
+  );
+}

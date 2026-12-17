@@ -20,6 +20,7 @@ export function canDeleteAgent(context: AgentDeletionContext, id: string): boole
   );
 }
 
+// Every entry point shares confirmation, live admission, and roster reconciliation.
 export async function deleteAgent(
   context: AgentDeletionContext,
   agent: { id: string; name: string },

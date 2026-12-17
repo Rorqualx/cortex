@@ -2,8 +2,8 @@ import type {
   ChatHistoryDeltaResult,
   ChatPendingInputsPage,
 } from "../../../../packages/gateway-protocol/src/schema/logs-chat.js";
-import type { GatewaySessionRow } from "../../api/types.ts";
-import type { ChatMetadataResult } from "../../lib/chat/chat-metadata-cache.ts";
+import type { ChatMetadataResult } from "../../../../src/gateway/server-methods/chat-metadata-contract.js";
+import type { GatewaySessionRow } from "../../../../src/gateway/session-utils.types.js";
 
 export type ChatHistoryState = {
   stateRevision: NonNullable<ChatHistoryDeltaResult["stateRevision"]>;

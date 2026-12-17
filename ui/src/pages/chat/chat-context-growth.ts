@@ -8,8 +8,7 @@ export type ContextGrowthStep = { cards: ToolCard[]; tokens: number; latest: boo
 type ContextGrowth = ReadonlyMap<string, { tokens: number; shared: boolean }>;
 const growthIndex = createTranscriptMemo<ContextGrowth>();
 
-/** Prompt size of the request that produced a reply, as its usage reports it. */
-export function promptTokens(message: Record<string, unknown>): number | undefined {
+function promptTokens(message: Record<string, unknown>): number | undefined {
   const usage = asNullableRecord(message.usage);
   const context = asNullableRecord(usage?.contextUsage);
   if (context) {
@@ -21,6 +20,10 @@ export function promptTokens(message: Record<string, unknown>): number | undefin
   return count("input") + count("cacheRead") + count("cacheWrite") || undefined;
 }
 
+/**
+ * One step is one model call's tool calls, sized by how much the next call's prompt grew.
+ * Compaction drops everything before it, so only steps still in the context remain.
+ */
 export function contextGrowthSteps(messages: readonly unknown[]): ContextGrowthStep[] {
   let steps: ContextGrowthStep[] = [];
   let open: { cards: ToolCard[]; prompt: number } | undefined;

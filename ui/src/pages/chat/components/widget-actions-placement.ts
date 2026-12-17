@@ -14,6 +14,7 @@ export function widgetActionsPlacementRef(enabled: () => boolean) {
     const thread = element.closest<HTMLElement>(".chat-thread");
     return thread ? [element, thread] : [];
   };
+  // Keep observation stable through content updates; only geometry needs a new frame.
   createResizeObserver(targets, () =>
     scheduleLayout(element, () => {
       const [target, thread] = targets();

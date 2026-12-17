@@ -101,6 +101,7 @@ suite.define(() => {
           await expect
             .poll(() => dialog.evaluate((element) => getComputedStyle(element).opacity))
             .toBe("1");
+          // Before scrolling, the card body must absorb overflow, not the shell.
           const placement = await dialog.evaluate((element) => {
             const bounds = element.getBoundingClientRect();
             const form = element.querySelector<HTMLFormElement>("form.workboard-card-draft")!;

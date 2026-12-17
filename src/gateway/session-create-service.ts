@@ -78,6 +78,8 @@ import {
 } from "./session-create-initial-assistant.js";
 import { buildDashboardSessionKey, resolveSessionCreateTargetKey } from "./session-create-key.js";
 import { buildSessionCreateLifecycleTargets } from "./session-create-lifecycle-targets.js";
+// Fork consumers (sessions-compaction-checkpoints, session-recovery-service) import this via the service module.
+export { buildDashboardSessionKey };
 import {
   prepareSessionCreateRuntimeSelection,
   resolveSessionCreationCommitGuard,

@@ -3,7 +3,8 @@
   "compilerOptions": {
     "jsx": "preserve",
     "jsxImportSource": "@solidjs/web",
-    "rootDir": "../.."
+    "rootDir": "../..",
+    "lib": ["DOM", "DOM.Iterable", "ES2024"]
   },
   "include": [
     "../../src/**/*.d.ts",

@@ -17,6 +17,7 @@ function slot(error: string | null = "Gateway refused the session") {
     submit: vi.fn(async () => {}),
   };
   const draft = { submission, synchronize: vi.fn(), disconnect: vi.fn() };
+  // A minimal draft double: the owner reads only submission state and lifecycle.
   return {
     slot: new PaletteDraftSlot(
       createNewSessionRouteData(),
@@ -49,6 +50,7 @@ it("reports each failed start once, retries it, and bounds retained failures", a
     }),
   );
   await Promise.resolve();
+  // Only the oldest failure is released once the bound is exceeded.
   expect(entries.map((entry) => entry.draft.disconnect.mock.calls.length)).toEqual([
     1, 0, 0, 0, 0, 0, 0, 0, 0,
   ]);

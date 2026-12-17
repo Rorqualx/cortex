@@ -43,6 +43,7 @@ it("retires a failed queued picker back to the preceding confirmed session row",
   });
 
   const slash = patchChatSessionSettings(host, host.sessionKey, { model: "openai/gpt-5-mini" });
+  // The first patch can still be loading the lazy session mutation runtime.
   await awaitGateBeforeSettlement(
     firstPatchStarted.promise,
     slash,

@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import { IdentityAvatarImage, createIdentityAvatarPresentation } from "./identity-avatar-image.tsx";
 import { useIdentityAvatarView } from "./identity-avatar-view.ts";
 
+/** Shared, noninteractive presentation for sent references and composer widgets. */
 export function PersonReferenceLabel(props: {
   profileId: string;
   label: string;

@@ -26,6 +26,7 @@ export function readChatOutboxLane(
 }
 
 export function collectChatOutboxes(host: ChatHost, event?: GatewayEventFrame): StoredChatOutbox[] {
+  // Refresh credential ownership; callers own frame-coalesced rendering.
   chatOutboxOwner(host).syncHost(host, { notify: false });
   const eventScope = event ? readSessionChangedEvent(event.payload) : undefined;
   if (event && !eventScope) {

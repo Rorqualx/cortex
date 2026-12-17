@@ -5,6 +5,7 @@ import type {
 import type { GatewayEventFrame } from "../api/gateway.ts";
 import type { PresenceEntry } from "../api/types.ts";
 
+/** Normalize the negotiated wire format before any presence consumer sees it. */
 export function createGatewayPresenceObserver(options: {
   requestSnapshot: () => Promise<PresenceReset>;
   publish: (event: GatewayEventFrame) => void;
@@ -45,6 +46,7 @@ export function createGatewayPresenceObserver(options: {
     }
     const request = {};
     recovery = request;
+    // Applying any newer snapshot or changing hello retires this request token.
     void options.requestSnapshot().then(
       (snapshot) => {
         if (recovery !== request) {

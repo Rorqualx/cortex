@@ -1,3 +1,5 @@
+// Connection-aware OpenClaw ID account menu. Gateway-verified identity owns the
+// header; local browser sign-in controls only the loopback onboarding actions.
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import { retryControlUiImport } from "../../app/stale-chunk-reload.ts";
 import { registerOpenClawIdEnglish } from "../../i18n/locales/en-openclaw-id.ts";
@@ -35,6 +37,7 @@ const MOVE_KEYS = `${VALUE_PREFIX}move-keys`;
 const PUBLISH_KEYS = `${VALUE_PREFIX}publish-keys`;
 const UNLINK = `${VALUE_PREFIX}unlink`;
 
+/** Derives the compact account header without ever displaying an account ID. */
 export function openClawIdMenuIdentity(status: OpenClawIdStatusResult) {
   const identity = status.connection;
   if (status.channel === "tunnel") {
@@ -67,6 +70,8 @@ export function openClawIdMenuIdentity(status: OpenClawIdStatusResult) {
   }
   const account = openClawIdAccount();
   if (status.accountSignIn === "device") {
+    // A personal sign-in already names the person; this browser's OpenClaw ID (verified by
+    // the Gateway when it was issued) is shown beside it and grants nothing here.
     return account
       ? {
           name: account.name || account.email || t("openclawId.accountFallback"),
@@ -77,6 +82,7 @@ export function openClawIdMenuIdentity(status: OpenClawIdStatusResult) {
       : null;
   }
   if (account) {
+    // Browser storage never supplies the displayed profile; only this RPC does.
     const email = identity?.kind === "local" ? identity.accountEmail : null;
     const name = identity?.kind === "local" ? identity.accountName : null;
     return {
@@ -87,6 +93,7 @@ export function openClawIdMenuIdentity(status: OpenClawIdStatusResult) {
   return { name: t("openclawId.localOperator"), detail: t("openclawId.thisComputer") };
 }
 
+// One noninteractive status row, aligned with the sidebar's existing icon column.
 function statusRow(
   id: string,
   label: string,
@@ -125,6 +132,8 @@ function statusRow(
   };
 }
 
+// Make reachable is offered after sign-in to the loopback operator or an admin with a
+// verified personal identity; another person on a personal sign-in is told it needs an admin.
 function makeReachableBlocker(status: OpenClawIdStatusResult): string | undefined {
   if (!status.remoteAccessSetup) {
     return t(
@@ -136,6 +145,7 @@ function makeReachableBlocker(status: OpenClawIdStatusResult): string | undefine
   return status.services.loaderDomain ? undefined : t("openclawId.needsLoaderDomain");
 }
 
+// Keys this computer cannot use, or newer published keys, each with its fix (local only).
 function keyAttentionEntries(
   status: OpenClawIdStatusResult,
   publication: OpenClawIdPublication | null | undefined,
@@ -176,6 +186,9 @@ function keyAttentionEntries(
   return entries;
 }
 
+// Unlinking signs with this computer's Gateway key over direct loopback; it needs no OpenClaw ID
+// sign-in, so it stays reachable when the account session expired, and when only the endpoint key
+// is refused. Hidden when the Gateway key is refused. Never offered over the tunnel.
 function unlinkEntries(status: OpenClawIdStatusResult): MenuEntry[] {
   const gatewayKeyRefused =
     status.status.state === "keys_refused" && status.status.key !== "endpoint";
@@ -188,6 +201,11 @@ function isTunnelMember(status: OpenClawIdStatusResult): boolean {
   return status.channel === "tunnel" && status.connection?.kind === "member" && !status.owner;
 }
 
+/**
+ * One claw card, followed by its account actions. `publication` is the owner-only
+ * publication state (`openclawId.people`), read on this computer; a personal admin's comes
+ * with its status.
+ */
 export function openClawIdMenuEntries(
   status: OpenClawIdStatusResult | null,
   publication?: OpenClawIdPublication | null,
@@ -207,6 +225,7 @@ export function openClawIdMenuEntries(
         id: SIGN_IN,
         label: t("openclawId.signIn"),
         disabled: Boolean(blocker),
+        // Preserve menu-owned selection and keyboard registration, with native button semantics.
         render: (attributes) => (
           <button
             {...attributes}
@@ -352,6 +371,7 @@ export function openClawIdMenuEntries(
     status.link.linked &&
     openClawIdAccount()
   ) {
+    // Moving to new keys stays on the computer that runs this claw; publishing them does not.
     entries.push(...keyAttentionEntries(status, publication ?? status.publication));
   }
   if (isTunnelMember(status)) {
@@ -369,6 +389,7 @@ export function openClawIdMenuEntries(
   return entries;
 }
 
+/** Sign-out is the final account action; remote sessions use the loader's actual mechanism. */
 export function openClawIdSignOutEntries(status: OpenClawIdStatusResult | null): MenuEntry[] {
   if (!status || status.status.state === "off") {
     return [];
@@ -396,6 +417,7 @@ export function openClawIdSignOutEntries(status: OpenClawIdStatusResult | null):
     : [];
 }
 
+// Runs a lazily loaded dialog; a failed load or dialog error shows one toast.
 function openDialog(open: () => Promise<unknown>, context: OpenClawIdErrorContext = "open") {
   open().catch((error: unknown) =>
     showToast({
@@ -406,6 +428,8 @@ function openDialog(open: () => Promise<unknown>, context: OpenClawIdErrorContex
   );
 }
 
+// Opens Make reachable, with the link code taken from the account when signed in. A personal
+// admin's setup also links that account to their profile.
 function startMakeReachable(
   client: GatewayBrowserClient,
   loaderDomain: string,
@@ -423,6 +447,7 @@ function startMakeReachable(
   );
 }
 
+// After sign-in on an unlinked claw: offer Make reachable (dismissing is "Not now").
 function offerMakeReachable(
   client: GatewayBrowserClient,
   status: OpenClawIdStatusResult | null,
@@ -442,14 +467,21 @@ function offerMakeReachable(
   });
 }
 
+// The browser's sign-in, for actions only the operator on this computer may run.
 function localSignedIn(status: OpenClawIdStatusResult): OpenClawIdSignedIn | null {
   return status.channel === "local_operator" ? openClawIdAccount() : null;
 }
 
+// The browser's sign-in, for actions anyone who may turn on remote access may run.
 function setupSignedIn(status: OpenClawIdStatusResult): OpenClawIdSignedIn | null {
   return status.remoteAccessSetup ? openClawIdAccount() : null;
 }
 
+/**
+ * Runs an OpenClaw ID menu command. Returns false for values it does not own.
+ * Call synchronously from the menu selection so the sign-in popup keeps the
+ * click's user activation.
+ */
 export function selectOpenClawIdMenuValue(
   value: string,
   context: {

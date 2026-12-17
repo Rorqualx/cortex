@@ -1,7 +1,8 @@
 import type { ModelInferenceCapabilities } from "@openclaw/model-catalog-core/model-catalog-types";
 import type { z } from "zod";
 import type { ModelDataMediaInputConfig } from "../../packages/llm-core/src/model-data.js";
-import type { RawModelCostConfig } from "../llm/types.js";
+import type { OpenAICompletionsCompat, RawModelCostConfig } from "../llm/types.js";
+import type { ModelApi } from "./model-config-vocabulary.js";
 import type { AgentRuntimePolicyConfig } from "./types.agents-shared.js";
 import type { ConfiguredModelProviderRequest } from "./types.provider-request.js";
 import type { SecretInput } from "./types.secrets.js";
@@ -55,6 +56,32 @@ export type ModelProviderConfig = Omit<
 > & {
   baseUrl: string;
   apiKey?: SecretInput;
+  /** Authentication mode used when resolving credentials for this provider. */
+  auth?: ModelProviderAuthMode;
+  /** Default API adapter for models under this provider. */
+  api?: ModelApi;
+  /**
+   * Live model-list discovery lifecycle. "refreshable" opts this provider into
+   * periodic /models polling that auto-populates new models and flags vanished
+   * ones deprecated; defaults to "static" (no polling). See src/model-catalog.
+   */
+  discovery?: "static" | "refreshable";
+  /** Provider-level default context window. */
+  contextWindow?: number;
+  /** Provider-level effective runtime context cap. */
+  contextTokens?: number;
+  /** Provider-level default max output tokens. */
+  maxTokens?: number;
+  /** Provider request timeout in seconds. */
+  timeoutSeconds?: number;
+  /** Optional provider deployment/API region used by provider plugins that expose regional endpoints. */
+  region?: string;
+  injectNumCtxForOpenAICompat?: boolean;
+  /** Provider-specific runtime parameters interpreted by provider plugins. */
+  params?: Record<string, unknown>;
+  /** Optional local service to start before calling this provider. */
+  localService?: ModelProviderLocalServiceConfig;
+  /** Secret-bearing headers merged into provider requests. */
   headers?: Record<string, SecretInput>;
   request?: ConfiguredModelProviderRequest;
   agentRuntime?: AgentRuntimePolicyConfig;
@@ -74,8 +101,19 @@ export type BedrockDiscoveryConfig = {
   defaultMaxTokens?: number;
 };
 
+export type ModelCatalogRefreshConfig = NonNullable<ModelsSchemaInput["catalogRefresh"]>;
+
 export type ModelsConfig = Omit<ModelsSchemaInput, "providers"> & {
   providers?: Record<string, ModelProviderConfig>;
+  /** Hosted model catalog refresh settings. */
+  catalogRefresh?: ModelCatalogRefreshConfig;
+  /**
+   * Cadence (hours) of the gateway background refresh that discovers live models
+   * for `discovery: "refreshable"` providers and reassigns deprecated pins.
+   * Default 24; 0 disables the periodic task (manual `openclaw models refresh`
+   * and `openclaw doctor --fix` still work).
+   */
+  refreshIntervalHours?: number;
 };
 
 export type ModelsConfigInput = Omit<ModelsConfig, "providers"> & {

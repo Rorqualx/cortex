@@ -64,6 +64,7 @@ const isHasErrors = (term: QueryTerms[number]) =>
   normalizeLowercaseStringOrEmpty(term.key ?? "") === "has" &&
   normalizeLowercaseStringOrEmpty(term.value) === "errors";
 
+/** Every value field the Filter menu and the chips share: Started by plus the query facets. */
 export function createUsageFilterFields(ctx: UsageFilterContext) {
   const filters = () => ctx.props.callbacks.filters;
   const creatorOptions = createMemo(() =>
@@ -137,6 +138,7 @@ export function createUsageFilterFields(ctx: UsageFilterContext) {
       ),
     );
   };
+  // Free text and keys without a picker stay as their own query-term chips.
   const otherTerms = createMemo(() =>
     ctx
       .queryTerms()
@@ -151,6 +153,7 @@ export function createUsageFilterFields(ctx: UsageFilterContext) {
 
 type UsageFilterFields = ReturnType<typeof createUsageFilterFields>;
 
+/** One Filter menu: the query on top, then a searchable submenu per field, then Has errors. */
 export function UsageFilterMenu(props: { model: UsageFilterFields; loading: boolean }) {
   const controls = createMenuControls();
   const filters = () => props.model.ctx.props.callbacks.filters;
@@ -197,6 +200,7 @@ export function UsageFilterMenu(props: { model: UsageFilterFields; loading: bool
           onCompositionEnd={recordCompositionEnd}
           onKeyUp={clearCompositionEnd}
           onInput={(event) => filters().onQueryDraftChange(event.currentTarget.value)}
+          // Opening the menu continues the query where it ends.
           onFocus={(event) => {
             const end = event.currentTarget.value.length;
             event.currentTarget.setSelectionRange(end, end);
@@ -219,6 +223,7 @@ export function UsageFilterMenu(props: { model: UsageFilterFields; loading: bool
   };
   const items = createMemo((): MenuEntry[] => [
     queryEntry,
+    // Suggestions complete the token being typed; a finished query (trailing space) shows none.
     ...(/\S$/u.test(props.model.ctx.props.filters.queryDraft)
       ? props.model.ctx.suggestions()
       : []
@@ -283,6 +288,7 @@ export function UsageFilterMenu(props: { model: UsageFilterFields; loading: bool
   );
 }
 
+/** Applied filters in their own row: one chip per field, then Has errors and query terms. */
 export function UsageAppliedFilters(props: {
   model: UsageFilterFields;
   count: () => string | undefined;

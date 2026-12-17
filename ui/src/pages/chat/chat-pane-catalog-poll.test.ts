@@ -301,6 +301,7 @@ it("retires a restricted transcript when its catalog route is withdrawn", async 
     }
     return original(method, ...args);
   });
+  // Give the initial handshake to the mounted pane's connection lifecycle.
   fixture.context.gateway.snapshot.hello = gatewayHelloForMethods(
     ["sessions.catalog.route", ...Object.values(methods)],
     ["operator.sessions.write"],

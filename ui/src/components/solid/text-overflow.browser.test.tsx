@@ -7,6 +7,7 @@ afterEach(cleanupSolid);
 
 async function settleLayout() {
   await document.fonts.ready;
+  // Resize delivery and the shared layout owner's read/write frame both settle.
   await new Promise<void>((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
   });

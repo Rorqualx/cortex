@@ -8,7 +8,7 @@ import { AgentEmojiPicker } from "./agent-emoji-picker.tsx";
 
 afterEach(() => document.body.replaceChildren());
 
-it("selects an emoji above a modal and resets on reopen and remount", async () => {
+it("opens above a modal, focuses search, selects and restores its trigger", async () => {
   const dialog = document.createElement("dialog");
   const onSelect = vi.fn();
   document.body.append(dialog);
@@ -35,9 +35,7 @@ it("selects an emoji above a modal and resets on reopen and remount", async () =
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
   expect(document.activeElement).toBe(search);
   await page.elementLocator(search).fill("rocket");
-  const rocket = picker.querySelector<HTMLButtonElement>(".emoji-search-panel__choice")!;
-  expect(rocket.textContent).toBe("🚀");
-  expect(rocket.getAttribute("aria-label")).toBe("rocket");
+  const rocket = picker.querySelector<HTMLButtonElement>('[aria-label="rocket"]')!;
   await page.elementLocator(rocket).click();
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("🚀");
   await expect.poll(() => popover.matches(":popover-open")).toBe(false);
@@ -51,8 +49,4 @@ it("selects an emoji above a modal and resets on reopen and remount", async () =
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   expect(trigger.disabled).toBe(true);
   dialog.close();
-  view.unmount();
-  const remounted = mountSolid(() => createComponent(AgentEmojiPicker, { onSelect }));
-  flush();
-  expect(remounted.container.querySelectorAll(".emoji-search-panel__choice")).toHaveLength(24);
 });

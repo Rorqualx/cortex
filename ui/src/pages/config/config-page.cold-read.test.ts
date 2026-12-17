@@ -353,6 +353,7 @@ describe("ConfigPage cold reads", () => {
         context,
         createRouteLoaderOptions({ pathname: `/${pageId}`, search: "", hash: "" }),
       );
+      // The lazy editor admits both reads independently before page presentation.
       await waitForSolid(() => {
         expect(request).toHaveBeenCalledWith("config.get", {});
         expect(request).toHaveBeenCalledWith("config.schema", {});

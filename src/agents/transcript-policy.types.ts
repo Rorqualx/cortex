@@ -17,6 +17,8 @@ export type TranscriptPolicy = {
     includeCamelCase?: boolean;
     keepEncryptedReasoningDetails?: boolean;
   };
+  /** Strip unverifiable thinking-block signatures before provider transport (fork policy field; optional — fixtures set it, builders may omit). */
+  sanitizeThinkingSignatures?: boolean;
   dropThinkingBlocks: boolean;
   dropReasoningFromHistory?: boolean;
   applyGoogleTurnOrdering: boolean;

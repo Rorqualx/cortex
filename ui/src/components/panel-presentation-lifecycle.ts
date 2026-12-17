@@ -1,3 +1,4 @@
+/** Publishes panel state synchronously and settles each coalesced DOM commit once. */
 export function createPanelPresentationLifecycle(
   scheduleAfterRender: (callback: () => void) => void,
   reconcile: () => void,
@@ -22,9 +23,11 @@ export function createPanelPresentationLifecycle(
     render?.();
     if (needsCommit) {
       scheduleAfterRender(() => {
+        // Detach retires this receipt before a retained host starts another render.
         if (complete !== pending) {
           return;
         }
+        // Reconciliation can publish the next commit before this one settles.
         complete = undefined;
         reconcile();
         pending?.(true);

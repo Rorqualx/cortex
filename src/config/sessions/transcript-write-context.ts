@@ -36,6 +36,7 @@ import {
   type TranscriptSourcePublication,
 } from "./transcript-write-context-store.js";
 
+
 export { SessionTranscriptWriterClaimReboundError } from "./session-transcript-writer-claim-error.js";
 export type {
   InitialSessionTranscriptWriter,
@@ -532,4 +533,8 @@ export async function runWithOwnedSessionTranscriptWrite<T>(
     return await run();
   }
   return await context.withTranscriptWrite(run);
+}
+
+export function runWithoutOwnedSessionTranscriptWrites<T>(run: () => T): T {
+  return ownedTranscriptWriteContext.exit(run);
 }

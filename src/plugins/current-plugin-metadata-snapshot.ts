@@ -86,6 +86,13 @@ export type PluginMetadataSnapshotScopeRunner = <T>(
   run: () => T,
 ) => T;
 
+export function resolvePluginMetadataControlPlaneFingerprint(
+  config?: OpenClawConfig,
+  options: Omit<NonNullable<Parameters<typeof resolvePluginControlPlaneFingerprint>[0]>, "config"> = {},
+): string {
+  return resolvePluginControlPlaneFingerprint({ config, ...options });
+}
+
 function resolveAgentWorkspaceFingerprint(config: OpenClawConfig, env?: NodeJS.ProcessEnv): string {
   return JSON.stringify(listAgentWorkspaceDirs(config, env));
 }

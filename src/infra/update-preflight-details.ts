@@ -155,3 +155,6 @@ export function createUpdatePreflightFailure(
     ],
   };
 }
+
+export const UPDATE_HANDOFF_BEFORE_TRANSFER_DETAIL =
+  "Gateway kept serving; handoff failed before ownership transfer";

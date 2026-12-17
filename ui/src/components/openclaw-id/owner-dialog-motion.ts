@@ -1,6 +1,7 @@
 import { onSettled } from "solid-js";
 import { observeResize } from "../../lib/reactive/observers.ts";
 
+/** Retain only geometry; Solid and the dialog owners still own content and focus. */
 export function createOwnerDialogMotion() {
   const heights = new Map<HTMLElement, number | undefined>();
   const moving = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
@@ -15,6 +16,7 @@ export function createOwnerDialogMotion() {
     element.style.transition = "";
   };
   const morph = () => {
+    // Clear nested height constraints together before measuring their natural sizes.
     const before = new Map<HTMLElement, number | undefined>();
     for (const [element, height] of heights) {
       if (!element.isConnected) {
@@ -61,6 +63,7 @@ export function createOwnerDialogMotion() {
     for (const element of heights.keys()) {
       heights.set(element, element.getBoundingClientRect().height);
     }
+    // Observe committed content; native disclosures keep their existing behavior.
     const observer = new MutationObserver(morph);
     observer.observe(card, {
       subtree: true,
@@ -118,6 +121,7 @@ export function createOwnerDialogMotion() {
           resolve();
         };
       });
+      // The list reconciliation now supplies the card's post-collapse height.
       heights.set(card, card.getBoundingClientRect().height);
     },
   };

@@ -5,6 +5,7 @@ import type { prepareTeamScalePaneFixture } from "./control-ui-team-scale-pane-f
 export type FixtureOptions = Parameters<typeof prepareTeamScalePaneFixture>[0]["options"] & {
   baseUrl?: string;
   now?: number;
+  /** Supply the real canvas sandbox fixture for browser/widget measurements. */
   sandboxUrl?: string;
   sandboxPort?: number;
   liveRun?: boolean;
@@ -24,11 +25,13 @@ export type FixtureOptions = Parameters<typeof prepareTeamScalePaneFixture>[0]["
   rowFacts?: boolean;
   offRosterSession?: boolean;
   archivedSession?: boolean;
+  /** Ordinary child-session activity outside the Subagents collection. */
   detailsSubagentActivity?: number;
   transcriptMessages?: number;
   richTranscript?: boolean;
   longSessionScenario?: LongSessionScenario;
   dashboardMcpApp?: { font: Buffer };
+  /** Opt into a scripted HTML dashboard with an independently fetched web font. */
   dashboardWidgetFontUrl?: string;
   dashboardPaintMarker?: boolean;
 };

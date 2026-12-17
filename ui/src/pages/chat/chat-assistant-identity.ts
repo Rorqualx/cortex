@@ -35,5 +35,7 @@ export async function loadPageAssistantIdentity(state: ChatPageHost) {
     state.assistantAvatarStatus = identity.avatarStatus ?? null;
     state.assistantAvatarReason = identity.avatarReason ?? null;
     state.assistantAgentId = identity.agentId ?? null;
-  } catch {}
+  } catch {
+    // Keep the last known identity when the Gateway cannot answer.
+  }
 }

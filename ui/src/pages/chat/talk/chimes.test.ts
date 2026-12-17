@@ -2,42 +2,37 @@ import { expect, it, vi } from "vitest";
 import { prepareTalkChimes } from "./chimes-gesture.ts";
 import { TalkChimes } from "./chimes.ts";
 import { MockAudioBufferSource } from "./input.test-support.ts";
-import type { RealtimeTalkStatus } from "./shared.ts";
 
 const allCues = { wake: true, bye: true, follow: true };
 
-function runCues(statuses: RealtimeTalkStatus[], replacement = false, enabled = allCues) {
-  const play = vi.fn();
-  const cancel = vi.fn();
-  const cues = new TalkChimes(enabled, replacement, play, cancel);
-  for (const status of statuses) {
-    cues.status(status, true);
-  }
-  return { cues, play, cancel };
-}
-
 it("plays wake once and bye once on clean stop", () => {
-  const { cues, play } = runCues([
-    "connecting",
-    "listening",
-    "thinking",
-    "connecting",
-    "listening",
-  ]);
+  const play = vi.fn();
+  const cues = new TalkChimes(allCues, false, play, vi.fn());
+  cues.status("connecting", true);
+  cues.status("listening", true);
+  cues.status("thinking", true);
+  cues.status("connecting", true);
+  cues.status("listening", true);
   cues.end(true);
   cues.status("idle", true);
   expect(play.mock.calls).toEqual([["wake"], ["bye"]]);
 });
 
 it("does not sound on failed startup or an unready stop", () => {
-  const { cues, play } = runCues(["error", "listening"]);
+  const play = vi.fn();
+  const cues = new TalkChimes(allCues, false, play, vi.fn());
+  cues.status("error", true);
+  cues.status("listening", true);
   cues.end(true);
   new TalkChimes(allCues, false, play, vi.fn()).end(true);
   expect(play).not.toHaveBeenCalled();
 });
 
 it.each(["error", "replacement"] as const)("cancels instead of playing bye on %s", (reason) => {
-  const { cues, play, cancel } = runCues(["listening"]);
+  const play = vi.fn();
+  const cancel = vi.fn();
+  const cues = new TalkChimes(allCues, false, play, cancel);
+  cues.status("listening", true);
   if (reason === "error") {
     cues.status("error", true);
   } else {
@@ -49,12 +44,16 @@ it.each(["error", "replacement"] as const)("cancels instead of playing bye on %s
 });
 
 it("keeps a ready replacement silent until clean end", () => {
-  const { play } = runCues(["listening", "idle"], true);
+  const play = vi.fn();
+  const cues = new TalkChimes(allCues, true, play, vi.fn());
+  cues.status("listening", true);
+  cues.status("idle", true);
   expect(play.mock.calls).toEqual([["bye"]]);
 });
 
 it("suppresses wake when microphone echo cancellation is not active", () => {
-  const { cues, play } = runCues([]);
+  const play = vi.fn();
+  const cues = new TalkChimes(allCues, false, play, vi.fn());
   cues.status("listening", false);
   cues.status("listening", true);
   expect(play).not.toHaveBeenCalled();
@@ -63,8 +62,11 @@ it("suppresses wake when microphone echo cancellation is not active", () => {
 });
 
 it("plays follow only when split capture reports a resumed reply, never on realtime statuses or after Stop", () => {
-  const followOnly = { wake: false, bye: false, follow: true };
-  const { cues, play } = runCues(["listening", "thinking", "listening"], false, followOnly);
+  const play = vi.fn();
+  const cues = new TalkChimes({ wake: false, bye: false, follow: true }, false, play, vi.fn());
+  cues.status("listening", true);
+  cues.status("thinking", true);
+  cues.status("listening", true);
   expect(play).not.toHaveBeenCalled();
   cues.resumedSplitCapture(true);
   cues.resumedSplitCapture(true);

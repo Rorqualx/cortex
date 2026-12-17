@@ -35,15 +35,15 @@ export function TemplateUpload() {
   const [review, setReview] = createSignal<TemplateAddReviewPlan | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [message, setMessage] = createSignal("");
-  const [chatToOpen, setChatToOpen] = createSignal<
-    (ImportedChat & { greetingPending?: true }) | null
-  >(null);
+  const [failedChat, setFailedChat] = createSignal<ImportedChat | null>(null);
+  // Only a failed review may pick again; an uncertain apply must not invite a blind retry.
   const [canChooseAgain, setCanChooseAgain] = createSignal(false);
   const [opening, setOpening] = createSignal(false);
   const [confirming, setConfirming] = createSignal(false);
   let confirmation: AbortController | undefined;
   const reviewing = () => busy() && !review();
   const applying = () => (busy() && Boolean(review())) || opening() || confirming();
+  // Keep archive bytes only for this selection's review/apply, never in persisted UI state.
   let source: TemplateUploadSource | undefined;
   let generation = 0;
   function reset() {
@@ -56,7 +56,7 @@ export function TemplateUpload() {
     setReview(null);
     setBusy(false);
     setMessage("");
-    setChatToOpen(null);
+    setFailedChat(null);
     setCanChooseAgain(false);
     setOpening(false);
   }
@@ -147,8 +147,9 @@ export function TemplateUpload() {
       reset();
     } catch {
       if (isCurrent()) {
+        // The archive has already been applied. Retry only the chat handoff.
         setReview(null);
-        setChatToOpen({ agentId, sessionKey });
+        setFailedChat({ agentId, sessionKey });
         setMessage(t("templatesCatalog.openChatFailed"));
         setOpening(false);
       }
@@ -223,14 +224,7 @@ export function TemplateUpload() {
       if (gateway.isCurrent(scope) && current === generation) {
         source = undefined;
         if (result.status === "complete" && result.sessionKey) {
-          const chat = { agentId: result.agentId, sessionKey: result.sessionKey };
-          if (result.greetingPending) {
-            setReview(null);
-            setChatToOpen({ ...chat, greetingPending: true });
-            setMessage(t("templatesCatalog.greetingPending"));
-          } else {
-            await openChat(chat);
-          }
+          await openChat({ agentId: result.agentId, sessionKey: result.sessionKey });
         } else {
           setReview(null);
           setMessage(result.error?.message ?? t("templatesCatalog.incompleteImport"));
@@ -238,6 +232,7 @@ export function TemplateUpload() {
       }
     } catch (error) {
       if (gateway.isCurrent(scope) && current === generation) {
+        // Only a failed confirmation may reselect; a submitted apply can be uncertain.
         source = undefined;
         setReview(null);
         setCanChooseAgain(!submitted);
@@ -278,7 +273,7 @@ export function TemplateUpload() {
               {t("templatesCatalog.chooseAnotherArchive")}
             </button>
           </Show>
-          <Show when={chatToOpen()} keyed>
+          <Show when={failedChat()} keyed>
             {(chat) => (
               <button
                 type="button"
@@ -286,11 +281,7 @@ export function TemplateUpload() {
                 disabled={opening()}
                 onClick={() => void openChat(chat)}
               >
-                {t(
-                  chat.greetingPending
-                    ? "templatesCatalog.openChat"
-                    : "templatesCatalog.retryOpenChat",
-                )}
+                {t("templatesCatalog.retryOpenChat")}
               </button>
             )}
           </Show>
@@ -387,7 +378,7 @@ export function TemplateUpload() {
                       </div>
                     </Show>
                     <Show when={message()}>
-                      <InlineAlert tone={chatToOpen()?.greetingPending ? "info" : "danger"}>
+                      <InlineAlert tone="danger" role="alert">
                         {message()}
                       </InlineAlert>
                     </Show>

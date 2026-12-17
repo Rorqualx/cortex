@@ -21,6 +21,7 @@ const savedDock = JSON.stringify({ open: true, dock: "right", width: 440, height
 const savedTarget = JSON.stringify({ destination: "home" });
 const contextOptions = { colorScheme: "dark", ...createControlUiE2eContextOptions() } as const;
 
+// An earlier visit left Home open; first use must not impose that saved choice.
 async function rememberOpenHome(page: Page) {
   await page.addInitScript(
     ({ dock, target }) => {
@@ -86,6 +87,7 @@ async function openSetup(page: Page) {
   return useModel;
 }
 
+// Restoration runs on the shell's committed update; let it settle before asserting absence.
 async function expectClosed(page: Page, dock: Locator) {
   await page.evaluate(
     () =>
@@ -120,6 +122,7 @@ suite.define(() => {
         await setupChat.getByText(SETUP_REPLY).first().waitFor();
         await expectClosed(page, dock);
 
+        // A real setup turn makes leaving setup eligible to minimize Ask OpenClaw.
         await setupChat.locator("textarea").fill("Thanks");
         await setupChat.locator("textarea").press("Enter");
         await expect.poll(() => setupChat.getByText(SETUP_REPLY).count()).toBe(2);
@@ -165,6 +168,7 @@ suite.define(() => {
         await page.getByRole("button", { name: "Add attachment", exact: true }).waitFor();
         expect(await page.locator(".community-invite-card").count()).toBe(0);
 
+        // Reopening restores the established choice.
         await page.goto(controlUiSessionUrl(suite.server.baseUrl, WORK_SESSION_KEY));
         await dock.getByRole("link", { name: /^Open .+ chat$/ }).waitFor();
         await expect.poll(() => dock.isVisible()).toBe(true);

@@ -50,6 +50,7 @@ function roleSourceLabel(profile: RoleProfile): string {
   }
 }
 
+/** A person's name and avatar, linked to their page in People. */
 export function RolePerson(props: { profile: RoleProfile }) {
   const context = useApplication();
   const link = () =>

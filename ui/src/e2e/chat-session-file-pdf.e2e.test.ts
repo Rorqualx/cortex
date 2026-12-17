@@ -17,6 +17,7 @@ const suite = createControlUiE2eSuite({
 });
 const sessionKey = "agent:main:main";
 
+// A complete one-page PDF, including byte-correct xref offsets; padding lives in its stream.
 function pdfFixture(padding: number) {
   const stream = `BT /F1 24 Tf 50 700 Td (Session file PDF preview) Tj ET\n%${" ".repeat(padding)}\n`;
   const objects = [
@@ -44,6 +45,8 @@ suite.define(() => {
         { name: "small.pdf", bytes: pdfFixture(0) },
         { name: "report.pdf", bytes: pdfFixture(300 * 1024) },
       ];
+      // Browser-managed downloads bypass Playwright routes, so serve real PDF bytes
+      // on the same origin as the unchanged production UI.
       const server = await reserveTestPortListener({
         offsets: [0],
         createListener: () =>

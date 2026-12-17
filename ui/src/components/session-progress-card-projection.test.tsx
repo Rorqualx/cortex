@@ -206,6 +206,7 @@ describe("session progress card projection", () => {
       }
       gateway.snapshot.hello = gatewayHelloForMethods(["progressCard.get"]);
       publish(gateway.snapshot);
+      // The new history is still pending; the Solid owner has not committed the update.
       expect(request).toHaveBeenCalledTimes(1);
       admitted = false;
       host.replaceSource(source());
@@ -249,6 +250,7 @@ describe("session progress card projection", () => {
         expect(request).toHaveBeenCalledTimes(hasTarget ? connections : 0);
         expect(active).toEqual({ snapshots: 1, events: 1 });
 
+        // A queued scope change must not reacquire subscriptions after root disposal.
         host.replaceSource({ store, target: { sessionKey: "agent:main:queued-progress" } });
         host.unmount();
         expect(active).toEqual({ snapshots: 0, events: 0 });

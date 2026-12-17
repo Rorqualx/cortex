@@ -13,6 +13,7 @@ export default function BrowserAuthRecoveryDialog(props: {
   onCheck: () => void;
   onDismiss: () => void;
 }) {
+  // Probe settlement reads the synchronous owner before its snapshot update flushes.
   const probeRead = createMemo(
     () => props.view.probe?.then(props.readProbeResult) ?? props.view.probeResult,
   );

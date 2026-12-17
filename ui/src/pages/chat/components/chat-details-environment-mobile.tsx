@@ -15,6 +15,7 @@ import {
 registerEnglishCatalog(registerChatSessionEnglish);
 registerEnglishCatalog(registerChatDetailsEnglish);
 
+/** A controlled leaf: the mobile host owns routes, facts, and retained state. */
 export function ChatDetailsEnvironmentMobile(
   props: Omit<ChatDetailsEnvironmentProps, "details" | "expanded" | "onExpandedChange"> & {
     details: Pick<ChatDetailsProps, "detailsWorkspace" | "selectedSession">;

@@ -186,6 +186,7 @@ describe("cron controller", () => {
         lastRunStatus: "all",
       });
     }
+    // Returning to the original query reuses its complete admitted inventory.
     expect(request).toHaveBeenCalledTimes(tableFilters ? 2 : 1);
     expect(state).toMatchObject({
       cronJobsReloadPending: false,

@@ -6,6 +6,7 @@ type CopyAttempt = {
   retired: ReturnType<typeof Promise.withResolvers<void>>;
 };
 
+/** Clipboard admission stays in the native gesture; Solid only presents its outcome. */
 export function createPullRequestCopy(options: {
   url: () => string | undefined;
   presented: () => boolean;
@@ -59,6 +60,7 @@ export function createPullRequestCopy(options: {
       retire();
       const attempt = { url, retired: Promise.withResolvers<void>() };
       active = attempt;
+      // Start before the action and its microtask so browser activation remains intact.
       const completion = copyToClipboard(url, () => current(attempt))
         .then((copied) => {
           if (!current(attempt)) {
@@ -81,6 +83,7 @@ export function createPullRequestCopy(options: {
           }
         });
       setReceipt({ url, result: completion });
+      // The alert slot may retire before it observes the admitted outcome.
       void completion.catch(() => {});
       await Promise.resolve();
       await present(completion, attempt).catch(() => {});

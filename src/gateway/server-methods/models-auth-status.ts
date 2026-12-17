@@ -83,6 +83,16 @@ import type {
 import { prepareUserModelAccountAction } from "./users-model-account-access.js";
 import { assertValidParams } from "./validation.js";
 
+export type {
+  ModelAuthExpiry,
+  ModelAuthLogoutResult,
+  ModelAuthOrderSetResult,
+  ModelAuthStatusProfile,
+  ModelAuthStatusProvider,
+  ModelAuthStatusResult,
+  ModelProviderCapability,
+} from "./models-auth-status.types.js";
+
 const log = createSubsystemLogger("models-auth-status");
 const PROFILE_PLAN_LABELS = new Map([
   ["prolite", "Pro Lite"],

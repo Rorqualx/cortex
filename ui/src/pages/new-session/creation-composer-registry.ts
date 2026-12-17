@@ -6,6 +6,7 @@ import type {
   CreationComposerTransfer,
 } from "./creation-composer.ts";
 
+// Accepted input stays app-scoped, but only the lazy creation/chat surfaces load its owner.
 const acceptedComposers = new WeakMap<
   CreationComposerContext,
   { entries: Map<string, CreationComposer>; release: () => void }
@@ -26,6 +27,7 @@ export function retainCreatedComposer(
       entries.clear();
       registry?.release();
     };
+    // Scope changes release accepted input custody even while its view is unmounted.
     const unsubscribe = context.gateway.subscribe(() => {
       for (const [entryKey, value] of entries) {
         if (!value.canRecover()) {

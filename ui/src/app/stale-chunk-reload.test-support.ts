@@ -42,6 +42,7 @@ export function staleImportOverrides(
   retryStale: (options: { canReload: () => boolean }) => Promise<boolean>,
 ) {
   return {
+    // Vitest wraps rejected module factories; browsers reject with the import error itself.
     isStaleChunkImportError: (error: unknown) =>
       original.isStaleChunkImportError(error instanceof Error ? (error.cause ?? error) : error),
     retryStaleChunkReloadWhenReachable: retryStale,

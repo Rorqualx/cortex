@@ -1,3 +1,6 @@
+// Plain-language text for the People page: who someone is, what their devices
+// are doing and what a removal cut. Pure functions, so the wording is tested
+// without rendering.
 import { getLocale } from "../../lib/reactive/i18n.ts";
 import type { Member, MemberDevice, OwnerDevice, RemovalSummary } from "./types.ts";
 
@@ -5,6 +8,7 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
+/** Short day ("Nov 5") for seconds since the epoch. */
 export function formatDay(seconds: number): string {
   return new Date(seconds * 1000).toLocaleDateString(getLocale(), {
     month: "short",
@@ -12,14 +16,17 @@ export function formatDay(seconds: number): string {
   });
 }
 
+/** The name to show for a member: reported name, then email, then account id. */
 export function memberName(member: Member): string {
   return member.displayName || member.email || member.accountId;
 }
 
+/** "1 device" / "2 devices". */
 export function countDevices(count: number): string {
   return `${count} ${count === 1 ? "device" : "devices"}`;
 }
 
+/** "just now", "5 min ago", "3 h ago" or "2 days ago" for a past time in ms. */
 function formatAgo(atMs: number, nowMs: number): string {
   const elapsed = Math.max(0, nowMs - atMs);
   if (elapsed < MINUTE_MS) {
@@ -35,6 +42,10 @@ function formatAgo(atMs: number, nowMs: number): string {
   return `${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
+/**
+ * A member's presence across their devices: "active now" while any device is
+ * connected, else the most recent live or persisted "last seen …", else "not seen yet".
+ */
 export function memberPresence(devices: readonly MemberDevice[], nowMs: number): string {
   if (devices.some((device) => device.connections > 0)) {
     return "active now";
@@ -48,6 +59,10 @@ export function memberPresence(devices: readonly MemberDevice[], nowMs: number):
   return seen.length > 0 ? `last seen ${formatAgo(Math.max(...seen), nowMs)}` : "not seen yet";
 }
 
+/**
+ * What a member is running right now, by session title when the host knows it:
+ * 'running "Summarize Q3 notes"', 'running 2 tasks', or undefined when idle.
+ */
 export function memberRunning(
   devices: readonly MemberDevice[],
   sessionTitle: (sessionKey: string) => string | undefined,
@@ -62,6 +77,7 @@ export function memberRunning(
     : `running ${runs.length} ${runs.length === 1 ? "task" : "tasks"}`;
 }
 
+/** Device approval provenance, resolving fingerprints to labels when listed. */
 export function deviceApprover(
   device: MemberDevice,
   memberDevices: readonly MemberDevice[],
@@ -85,6 +101,7 @@ export function deviceApprover(
   return `Approved by ${memberDevices.find((member) => member.deviceFp === approver.device_fp)?.label ?? approver.device_fp}`;
 }
 
+/** Display-only count; the Gateway owns the actual transitive revocation. */
 export function memberDeviceRemovalCount(
   devices: readonly MemberDevice[],
   target: MemberDevice,
@@ -109,10 +126,12 @@ export function memberDeviceRemovalCount(
   return removed.size;
 }
 
+/** Display role names consistently in invite summaries and the picker. */
 export function roleName(role: string): string {
   return role === "operator" ? "Operator" : role === "viewer" ? "Viewer" : role;
 }
 
+/** What a removal changed, e.g. "Bob removed · 1 connection closed · 1 task stopped". */
 export function removalNote(name: string, removal: RemovalSummary | null): string {
   if (!removal) {
     return `${name} removed`;
@@ -125,6 +144,7 @@ export function removalNote(name: string, removal: RemovalSummary | null): strin
   return parts.join(" · ");
 }
 
+/** Decorative initials only; the full reported identity stays beside the avatar. */
 export function personInitials(name: string): string {
   return name
     .split("@")[0]!

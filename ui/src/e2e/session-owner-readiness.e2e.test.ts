@@ -104,6 +104,7 @@ suite.define(() => {
               .click();
             await assignTo.click();
           }
+          // An explicit directory reload resets the menu's search generation.
           await expectBrowser(search).toHaveValue("");
           await search.fill("Nobody here");
           await expectBrowser(noMatch).toBeVisible();

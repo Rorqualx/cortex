@@ -51,7 +51,7 @@ export type McpServerSummary = {
   tls: "verify-off" | "mtls" | null;
 };
 
-type McpServersPatchBuildResult =
+export type McpServersPatchBuildResult =
   | { patch: Record<string, unknown>; replacePaths?: string[] }
   | { error: string };
 
@@ -154,6 +154,8 @@ export function summarizeMcpServers(
     .map<McpServerSummary>(([name, value]) => {
       const server = asRecord(value) ?? {};
       const url = typeof server.url === "string" ? server.url : "";
+      // Command only: stdio args routinely carry tokens, and this projection
+      // is visible to read-only operators.
       const command = typeof server.command === "string" ? server.command : "";
       const oauth = asRecord(server.oauth);
       const transport: McpServerSummary["transport"] = command
@@ -212,6 +214,7 @@ export function buildToggleMcpServerPatch(
   if (!Object.hasOwn(servers, name)) {
     return { error: t("mcpServers.missing", { name }) };
   }
+  // Enabling deletes the key so the config keeps its enabled-by-default shape.
   return { patch: { [name]: { enabled: enabled ? null : false } } };
 }
 
@@ -227,6 +230,12 @@ export function buildRemoveMcpServerPatch(
     : { error: t("mcpServers.missing", { name }) };
 }
 
+/**
+ * Apply one mutation to config.mcp.servers through the shared config seam.
+ * The builder runs after pending editor writes settle so duplicate/existence
+ * decisions use the same snapshot as the patch base hash. config.patch uses
+ * RFC 7396 semantics, so return a minimal fragment with explicit deletion nulls.
+ */
 export async function patchMcpServers(
   runtimeConfig: RuntimeConfigCapability,
   options: {

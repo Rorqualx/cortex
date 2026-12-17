@@ -253,9 +253,7 @@ describe("ordinary automation scratch editor", () => {
       expectedRevision: 4,
     });
     expect(textarea.value).toBe("My draft");
-    expect(editor.textContent).toContain(
-      "Scratch changed, but your edits are still here. Copy any edits you want to keep before choosing Reload scratch.",
-    );
+    expect(editor.textContent).toContain("Scratch changed during editing");
     expect(getButtonByText(editor, "Save scratch").disabled).toBe(true);
     expect(getButtonByText(editor, "Remove scratch").disabled).toBe(true);
 

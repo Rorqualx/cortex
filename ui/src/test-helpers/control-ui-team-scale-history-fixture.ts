@@ -45,6 +45,7 @@ export type TeamScaleFixtureAsset = {
   headers?: Record<string, string>;
 };
 
+/** A saved reply and unfinished tool group, followed by work completed while away. */
 export function createActiveTranscriptReloadFixture(prefix: unknown[] = [], appendedPairs = 1) {
   const message = (role: string, content: unknown, id: string, offset: number, runId?: string) => ({
     role,
@@ -125,6 +126,7 @@ export function createActiveTranscriptReloadFixture(prefix: unknown[] = [], appe
 }
 
 function createTranscriptThumbnail(seed: number): Buffer {
+  // Repeated 2×4 texture cells keep real decode work below the 96 KiB rendition ceiling.
   const width = 480;
   const height = 240;
   const pixels = Buffer.alloc(width * height * 3);
@@ -224,6 +226,7 @@ export function createTeamScaleHistoryFixture(options: {
       ...(messages.length > count ? { olderCursor: olderCursor(count) } : {}),
       totalMessages: messages.length,
     });
+    // Explicit long-session comparisons measure all rows; the normal fixture models boot's window.
     const fullInitialWindow =
       options.longSessionScenario !== "paging" &&
       (options.historyStateReceipt || options.longSessionScenario !== undefined);

@@ -17,7 +17,7 @@ export interface Skill {
   baseDir: string;
   discoveryRoot?: { path: string; worktree: boolean };
   fileHost?: "gateway" | "workspace";
-  /** @deprecated Ignored; retained for API compatibility until the next Plugin SDK major. */
+  /** Deterministic marker for the SKILL.md content rendered as <version>. */
   promptVersion?: string;
   sourceInfo: SourceInfo;
   disableModelInvocation: boolean;

@@ -16,6 +16,7 @@ import {
 
 const runId = "activity-run";
 
+/** A live tool stream receipt; `settle` publishes its result and returns the new message. */
 function liveTool(toolCallId: string, name: string, args: unknown, at: number) {
   const started = { phase: "start" as const, name, toolCallId, args };
   const activity = [projectAgentToolActivity(started)];
@@ -86,6 +87,7 @@ describe("transcript expansion", () => {
       expect(summary.getAttribute("aria-expanded")).toBe("true");
     };
 
+    // The live receipt for the stored call hydrates into the same open disclosure.
     const live = liveTool("first-call", "exec", args, 2_000);
     props.toolMessages = [live.message];
     await draw();

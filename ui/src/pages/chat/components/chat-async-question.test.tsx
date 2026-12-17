@@ -324,6 +324,7 @@ it("reconsiders reminders when a message-less terminal settles a published parti
   const partial = { role: "assistant", runId: "run-1", content: "Partial work" };
   const messages = [question("old", "run-1"), partial, terminal("run-2")];
   expectPending(messages, 1);
+  // Settlement changes beside, not inside, the cached history array.
   rememberLiveTerminalRun(partial, "run-1", "error");
   expectPending(messages, 0);
 });
@@ -509,6 +510,7 @@ it.each(["old", "new"])(
     expect(presentation.resolved.get(target)?.answers.get("0")?.selected).toEqual(
       new Set(["Everyone"]),
     );
+    // An archived older question remains a valid reply target; never prefer the newest title.
     if (target === "old") {
       expect(presentation.pending.map((entry) => entry.itemId)).toEqual(["new"]);
     }

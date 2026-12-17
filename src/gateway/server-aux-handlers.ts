@@ -8,6 +8,7 @@ import {
 } from "../infra/agent-run-registry.js";
 import type { ApprovalNativeRouteCoordinator } from "../infra/approval-native-route-coordinator.js";
 import type { ChannelApprovalKind } from "../infra/approval-types.js";
+import { formatErrorMessage } from "../infra/errors.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
 import {
   type ExecApprovalDecision,
@@ -38,6 +39,7 @@ import {
   type OperatorApprovalLifecycleEvent,
   type OperatorStandingGrantMintSpec,
 } from "./exec-approval-manager.js";
+import { listCoreGatewayMethodNames } from "./methods/core-method-policy.js";
 import {
   createPlacementStandingGrantRuntime,
   type PlacementStandingGrantRuntime,
@@ -404,6 +406,27 @@ export function createGatewayAuxHandlers(
     { cacheRejections: true },
   );
 
+  // Workboard (fork feature) — lazy load handlers on first RPC access.
+  const loadWorkboardHandler =
+    (method: string) => async (opts: Parameters<GatewayRequestHandler>[0]) => {
+      const handlers = await getWorkboardGatewayHandlers();
+      const handler = handlers[method];
+      if (!handler) {
+        throw new Error(`workboard handler not found: ${method}`);
+      }
+      await handler(opts);
+    };
+
+  // Add workboard to extraHandlers so they route through core descriptors. Derived
+  // from the descriptor table rather than a second hand-maintained list: a literal
+  // here drifted from src/workboard/api.ts and left workboard.research.stage
+  // registered nowhere, so it answered "unknown method" to the deep-pipeline cron.
+  const wbHandlers: GatewayRequestHandlers = {};
+  const WB_METHODS = listCoreGatewayMethodNames().filter((name) => name.startsWith("workboard."));
+  for (const m of WB_METHODS) {
+    wbHandlers[m] = loadWorkboardHandler(m) as GatewayRequestHandler;
+  }
+
   const beginCloseApprovalObservers = () => {
     for (const manager of approvalManagers) {
       manager.beginClose();
@@ -503,6 +526,67 @@ export function createGatewayAuxHandlers(
       "secrets.store.delete": secretsHandler("secrets.store.delete"),
       "secrets.store.import": secretsHandler("secrets.store.import"),
       "secrets.store.allowedHosts": secretsHandler("secrets.store.allowedHosts"),
+      ...wbHandlers,
     },
   };
+}
+
+// ── Workboard loaders (fork feature) ───────────────────────────────
+
+/** Bridge: direct-return handler → respond-callback GatewayRequestHandler. */
+export function bridgeWorkboardHandler(
+  fn: (params: Record<string, unknown>) => unknown,
+): GatewayRequestHandler {
+  return async (opts) => {
+    try {
+      // Request params live on opts.params (GatewayRequestHandlerOptions), not on
+      // opts.context — reading the latter handed every workboard handler {} so
+      // readId-gated mutations (update/assign/move/delete) failed with
+      // "missing parameter: id" while list-style reads silently ignored it.
+      const params = opts.params ?? {};
+      const result = await fn(params);
+      opts.respond(true, result);
+    } catch (error) {
+      opts.respond(false, undefined, {
+        code: ((error as Record<string, unknown>)?.code as string) ?? "workboard_error",
+        message: formatErrorMessage(error),
+      });
+    }
+  };
+}
+
+let _workboardStore: Promise<import("../workboard/store.js").WorkboardStore> | null = null;
+
+/**
+ * Shared singleton Workboard store. The RPC handlers and the dispatcher tick must
+ * use the SAME instance so their read-modify-write mutations serialize through one
+ * enqueueMutation queue (separate instances over the same DB could race a card).
+ */
+export function getWorkboardStore(): Promise<import("../workboard/store.js").WorkboardStore> {
+  if (!_workboardStore) {
+    _workboardStore = (async () => {
+      const { openWorkboardCoreStore } = await import("../workboard/core-db-store.js");
+      return openWorkboardCoreStore();
+    })();
+  }
+  return _workboardStore;
+}
+
+let _workboardGatewayHandlers: Promise<GatewayRequestHandlers> | null = null;
+
+/** Lazy-load workboard gateway handlers (first call opens DB + creates store). */
+export function getWorkboardGatewayHandlers(): Promise<GatewayRequestHandlers> {
+  if (!_workboardGatewayHandlers) {
+    _workboardGatewayHandlers = (async () => {
+      const { createWorkboardGatewayHandlers } = await import("../workboard/api.js");
+      const store = await getWorkboardStore();
+      const handlers = createWorkboardGatewayHandlers(store);
+      const wrapped: GatewayRequestHandlers = {};
+      for (const [name, fn] of Object.entries(handlers)) {
+        wrapped[name] = bridgeWorkboardHandler(fn as (params: Record<string, unknown>) => unknown);
+      }
+      return wrapped;
+    })();
+  }
+  return _workboardGatewayHandlers;
 }

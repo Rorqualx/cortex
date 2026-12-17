@@ -27,6 +27,7 @@ declare global {
   }
 }
 
+/** Hold the native identity digest across reload without delaying the socket or cached rendering. */
 export function installWarmConnectIdentityGate(): void {
   if (window !== window.top || sessionStorage.getItem("warm-connect-hold-identity") !== "1") {
     return;
@@ -44,6 +45,7 @@ export function installWarmConnectIdentityGate(): void {
   };
 }
 
+/** Install before native sockets or after the mock transport; never retain frame bodies. */
 export function installWarmConnectSocketTrace(): void {
   const trace = {
     sockets: 0,

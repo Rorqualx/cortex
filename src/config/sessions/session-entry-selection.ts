@@ -83,6 +83,13 @@ export function inheritSessionSelection(
   if (!parentEntry) {
     return {};
   }
+  // Only a deliberate USER model pick carries to a new session. Auto-fallback
+  // overrides (e.g. a quota fallback that pins kimi) and the runtime effective
+  // model are execution artifacts with no user intent — inheriting them would
+  // override the agent's configured default. When the parent has no user
+  // override, omit the model fields (and the model-derived contextTokens
+  // budget) so the new session resolves to the agent default. See
+  // model-override-provenance + resolveSessionModelRef.
   const authProfileOverrideSource = resolveSessionAuthProfileOverrideSource(parentEntry);
   const inheritModelSelection = !hasSessionActiveAutoModelFallback(parentEntry);
   const inheritAuthProfile =
@@ -109,6 +116,11 @@ export function inheritSessionSelection(
             ? { agentRuntimeOverrideSource: parentEntry.agentRuntimeOverrideSource }
             : {}),
         }
+      : {}),
+    ...(inheritModelSelection &&
+    (parentEntry.providerOverride || parentEntry.modelOverride) &&
+    typeof parentEntry.contextTokens === "number"
+      ? { contextTokens: parentEntry.contextTokens }
       : {}),
     ...(parentEntry.contextWindow ? { contextWindow: parentEntry.contextWindow } : {}),
     ...(parentEntry.thinkingLevel ? { thinkingLevel: parentEntry.thinkingLevel } : {}),

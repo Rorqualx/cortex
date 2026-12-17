@@ -16,6 +16,7 @@ export function ConfirmDialogView(props: {
   options: ConfirmDialogViewOptions;
   finish(value: ConfirmDialogChoice): void;
 }) {
+  // A confirmation keeps the request it opened for until it settles.
   const initialOptions = untrack(() => props.options);
   let skipRequested = false;
   let cancelButton!: HTMLButtonElement;
@@ -33,6 +34,7 @@ export function ConfirmDialogView(props: {
           if (!(focused instanceof HTMLElement) || !actions.contains(focused)) {
             return;
           }
+          // Keyed DOM moves can blur the retained control; never replace newer user focus.
           queueMicrotask(() => {
             const doc = focused.ownerDocument;
             if (

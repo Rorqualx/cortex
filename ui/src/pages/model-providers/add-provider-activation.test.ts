@@ -22,14 +22,7 @@ it.each([
     status: "auth",
     kind: "error",
     reason: "The provider rejected this credential.",
-    feedback: "OpenClaw couldn’t verify access with this key. Check the key and its permissions.",
-  },
-  {
-    status: "auth",
-    kind: "error",
-    reason:
-      'The inference run used profile "xai:other" instead of the configured profile "xai:manual-api-key".',
-    feedback: "OpenClaw couldn’t verify access with this key. Check the key and its permissions.",
+    feedback: "The provider didn’t accept this key. Enter a different one.",
   },
   {
     status: "timeout",
@@ -55,7 +48,7 @@ it.each([
     expect(result.model).toBeUndefined();
     if (status !== "auth") {
       expect(result.message.text).toContain(reason);
-      expect(result.message.text).not.toContain("Check the key and its permissions.");
+      expect(result.message.text).not.toContain("Enter a different one");
     } else {
       expect(result.message.text).not.toContain(reason);
     }

@@ -2,6 +2,7 @@ import { onSettled } from "solid-js";
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** Presentation only: measure existing groups around a committed UI change. */
 export function createPeopleMotion() {
   const groups = new Set<HTMLElement>();
   const watchContent = new Set<HTMLElement>();
@@ -13,6 +14,7 @@ export function createPeopleMotion() {
   const group = (options: { requestKey?: () => string; watchContent?: boolean } = {}) => {
     let element: HTMLElement;
     onSettled(() => {
+      // A request row is keyed by invite ID for this DOM lifetime.
       const requestId = options.requestKey?.();
       groups.add(element);
       if (options.watchContent) {
@@ -52,6 +54,7 @@ export function createPeopleMotion() {
       if (reducedMotion()) {
         return;
       }
+      // Measure every natural end height before constraining nested groups.
       const after = [...before]
         .filter(([element]) => element.isConnected)
         .map(([element, height]) => ({
@@ -69,6 +72,8 @@ export function createPeopleMotion() {
         element.getBoundingClientRect();
         element.style.transition = "height .28s cubic-bezier(.2,.8,.2,1)";
         element.style.height = `${next}px`;
+        // The host picker mounts asynchronously. Its natural content can grow
+        // after Solid settles, so retarget an active invite morph on that resize.
         let observer: ResizeObserver | undefined;
         if (watchContent.has(element)) {
           const sizes = new Map(
@@ -106,6 +111,7 @@ export function createPeopleMotion() {
     const before = prepared;
     let element: HTMLElement;
     onSettled(() => {
+      // Initial data has no prior groups. A newly visible section already enters as a whole.
       if (
         before.size &&
         ![...before].some(([container, height]) => height < 2 && container.contains(element))
@@ -132,6 +138,9 @@ export function createPeopleMotion() {
     const heights = new Map(
       departing.map(([, element]) => [element, element.getBoundingClientRect().height]),
     );
+    // An interrupted disclosure/error morph must not hold an ancestor at its old
+    // height while a request collapses underneath it. Preserve the row's current
+    // height; its natural ancestors then follow the collapse without a cleanup snap.
     for (const container of groups) {
       if (departing.some(([, element]) => container.contains(element))) {
         running.get(container)?.();

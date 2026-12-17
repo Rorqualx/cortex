@@ -22,6 +22,8 @@ registerEnglishCatalog(registerChatSessionOptionalEnglish);
 
 export type AutomationMenuPoint = { id: string; anchor: HTMLElement; x: number; y: number };
 
+/** Compact inventory rows omit ownership, configuration revisions and script-copy restrictions.
+ * Only the open menu observes a full definition. */
 export function AutomationRowMenu(props: {
   point: AutomationMenuPoint;
   job: CronCompactJob;

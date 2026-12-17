@@ -8,6 +8,7 @@ import {
   type DeliveryQueueStateContext,
 } from "../infra/delivery-queue-sqlite.js";
 import { computeBackoffMs } from "../infra/delivery-recovery.shared.js";
+import { isVitestRuntimeEnv } from "../infra/env.js";
 import type { GatewayScheduler } from "../infra/gateway-scheduler.js";
 import { isMemoryPressureHigh } from "../infra/host-memory.js";
 import type { DeliverOutboundPayloadsParams } from "../infra/outbound/deliver.js";
@@ -31,6 +32,7 @@ import { startSessionUpstreamMonitor } from "../sessions/session-upstream-monito
 import { runInDetachedAsyncContext } from "../shared/detached-async-context.js";
 import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.js";
 import { withAuthorizedQueuedConversationDelivery } from "./conversation-route-ownership.js";
+import { startGatewayModelCatalogRefresh } from "./model-catalog-refresh.js";
 import {
   createScheduledGatewayRunner,
   fenceScheduledGatewayContextResolver,
@@ -532,6 +534,15 @@ export function activateGatewayScheduledServices(params: {
     cfg: params.cfgAtStart,
     log: params.log,
   });
+  // Fork: live model-catalog discovery refresh. Upstream retired its sibling
+  // client-side pricing refresh in #114060 (pricing now comes from the hosted
+  // catalog); this one is fork-only and stays.
+  const stopModelCatalogRefresh = !isVitestRuntimeEnv()
+    ? startGatewayModelCatalogRefresh({
+        config: params.cfgAtStart,
+        getLog: () => params.log.child("model-catalog"),
+      })
+    : () => {};
   let deliveryRecoveryStopPromise: Promise<void> | undefined;
   const stopDeliveryRecovery = () => {
     deliveryRecoveryStopPromise ??= Promise.all([

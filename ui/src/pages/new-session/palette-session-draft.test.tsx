@@ -103,6 +103,7 @@ describe("PaletteSessionDraft", () => {
     policy.resolve({ sessionPlacement: { requiredProfile: profile } });
     await context.agents.refreshList();
     await host.coldOutcome.promise;
+    // The cold Send starts once and releases the launcher to its own draft.
     expect(host.paletteOpen).toBe(false);
     expect(host.draft).toMatchObject({ submitting: false, messageLocked: false, error: null });
     await submitted.promise;
@@ -309,6 +310,7 @@ describe("PaletteSessionDraft", () => {
       initialRun: { status: "started", runId: "retried-run" },
     });
     notice?.onAction?.();
+    // A retry while the first attempt is still settling must not start twice.
     notice?.onAction?.();
     await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(3));
     expect(create.mock.calls[2]?.[0]?.message).toBe("Start this while I keep working");
@@ -384,6 +386,7 @@ describe("PaletteSessionDraft", () => {
         await submission;
       }
       expect(create).toHaveBeenCalledOnce();
+      // Release closes the launcher once; acceptance never closes a newer prompt.
       expect(host.started).toHaveBeenCalledOnce();
       expect(host.paletteOpen).toBe(true);
       expect(context.navigateAndWait).not.toHaveBeenCalled();
@@ -401,6 +404,7 @@ describe("PaletteSessionDraft", () => {
         initialRun: { status: "rejected", error: "Initial turn rejected" },
       });
       await submit(host, "Keep the rejected task recoverable");
+      // The destination session owns the rejected prompt and its retry.
       expect(host.draft.message).toBe("");
       const notice = showToast.mock.calls.at(-1)?.[0];
       expect(notice).toMatchObject({
@@ -535,6 +539,7 @@ async function mountPreferences(initial: Record<string, unknown> = {}) {
   const select = () => agent(host);
   const worktree = () =>
     expectDefined(host.querySelector<HTMLButtonElement>('[role="switch"]'), "worktree");
+  // Wait out cold preference imports, then flush their queued presentation updates.
   await fixture.host.settingsReady.promise;
   await waitForSolid(() => {
     expect(remember().disabled).toBe(false);
@@ -740,6 +745,7 @@ describe("palette-only remembered settings", () => {
     reopen(host);
     await vi.waitFor(() => expect(select().value).toBe("other"));
     expect(remember().checked).toBe(true);
+    // The concurrently mounted full-page owner keeps writing only its ordinary key.
     place.applyFolder("/updated-default");
     await vi.waitFor(() => expect(gateway.readPreference("main")?.folder).toBe("/updated-default"));
     expect(entries[PALETTE_PREFERENCE_KEY]).toMatchObject({ agentId: "other" });

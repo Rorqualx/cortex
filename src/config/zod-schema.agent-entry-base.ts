@@ -109,7 +109,10 @@ export const AgentEntryBaseSchema = z.strictObject({
   experimental: z
     .strictObject({
       localModelLean: z.boolean().optional(),
+      groundingFaithfulness: z.boolean().optional(),
+      delegationSilentFailureAbort: z.boolean().optional(),
     })
+
     .optional(),
   skills: z.array(z.string()).optional(),
   subagents: z

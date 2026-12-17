@@ -1,3 +1,4 @@
+// Lucide folder-git-2 (ISC).
 export function ProjectFolderIcon() {
   return (
     <svg

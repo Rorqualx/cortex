@@ -241,6 +241,7 @@ it.skipIf(!available).each([true, false, "failed", "bootstrap"] as const)(
         { exact: true },
       );
       await inline.evaluate((element) => element.scrollIntoView());
+      // A negative assertion must wait for the lazy renderer, not just its outer placeholder.
       const renderer = await page.evaluateHandle(
         'import("/src/pages/templates/creator-inline-review.tsx")',
       );

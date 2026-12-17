@@ -66,6 +66,7 @@
   }
 
   .settings-segmented > .settings-segmented__btn {
+    flex: 1 1 auto;
     white-space: normal;
   }
 

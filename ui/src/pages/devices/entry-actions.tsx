@@ -12,6 +12,7 @@ export function deviceDesktopEnvironment(props: DevicesProps, environmentId: str
   )?.id;
 }
 
+/** Every request carries the same weight: an accent would read as a recommendation. */
 export function PendingDecisions(props: {
   devices: DevicesProps;
   requestId: string;
@@ -48,6 +49,7 @@ export function PendingDecisions(props: {
   );
 }
 
+/** What one device can do, shown only once its row is open. */
 export function DeviceEntryActions(props: {
   devices: DevicesProps;
   desktopEnvironment?: string;
@@ -65,6 +67,8 @@ export function DeviceEntryActions(props: {
       <div class="device-entry__actions">
         <Show when={props.desktopEnvironment}>
           {(environmentId) => (
+            // Settings routes suppress the docked Desktop panel, so the row opens the
+            // standalone desktop focus window instead of dispatching a panel toggle.
             <button
               class="btn btn--sm device-entry__desktop"
               data-device-action="desktop"

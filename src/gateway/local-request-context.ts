@@ -176,6 +176,8 @@ async function createLocalGatewayRequestContext(
     unsubscribeSessionEvents: (connId) => {
       sessionEvents.delete(connId);
     },
+    subscribeActivityEvents: () => {},
+    unsubscribeActivityEvents: () => {},
     forgetConnectionAncestors: () => {},
     subscribeSessionMessageEvents: () => undefined,
     unsubscribeSessionMessageEvents: () => {},

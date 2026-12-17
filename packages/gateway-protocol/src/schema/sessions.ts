@@ -10,6 +10,8 @@ import { HumanMentionsSchema } from "./human-mentions.js";
 import { ChatAttachmentsSchema, ChatHistoryParamsSchema } from "./logs-chat.js";
 import { PluginJsonValueSchema } from "./plugin-json-value.js";
 import { NonEmptyString, SessionLabelString } from "./primitives.js";
+import { SessionCompactionCheckpointReasonSchema } from "./session-compaction-reason.js";
+import { SessionsRecoverParamsSchema, SessionsRecoverResultSchema } from "./sessions-recover.js";
 import { SessionOwnerSchema } from "./sessions-row.js";
 import { stringLiteralUnion } from "./string-literal-union.js";
 
@@ -171,6 +173,11 @@ export const SessionsCompanionResetResultSchema = closedObject({
   ok: Type.Literal(true),
 });
 
+// Imported from a leaf module (above) and re-exported here so the fork-only
+// session-row.ts can source the value from the leaf instead of pulling it out of
+// sessions.ts, which produced a bundler init cycle (TDZ). Upstream keeps this local.
+export { SessionCompactionCheckpointReasonSchema };
+
 export const SessionOperationEventSchema = closedObject({
   operationId: NonEmptyString,
   operation: Type.Literal("compact"),
@@ -181,6 +188,34 @@ export const SessionOperationEventSchema = closedObject({
   completed: Type.Optional(Type.Boolean()),
   reason: Type.Optional(Type.String()),
 });
+
+/** Reference to the transcript location before or after compaction. */
+const SessionCompactionTranscriptReferenceSchema = closedObject({
+  sessionId: NonEmptyString,
+  sessionFile: Type.Optional(NonEmptyString),
+  leafId: Type.Optional(NonEmptyString),
+  entryId: Type.Optional(NonEmptyString),
+});
+
+/** Stored compaction checkpoint metadata for branching or restoring a session. */
+export const SessionCompactionCheckpointSchema = closedObject({
+  checkpointId: NonEmptyString,
+  sessionKey: NonEmptyString,
+  sessionId: NonEmptyString,
+  createdAt: Type.Integer({ minimum: 0 }),
+  reason: SessionCompactionCheckpointReasonSchema,
+  tokensBefore: Type.Optional(Type.Integer({ minimum: 0 })),
+  tokensAfter: Type.Optional(Type.Integer({ minimum: 0 })),
+  tokensVersion: Type.Optional(Type.Literal(1)),
+  summary: Type.Optional(Type.String()),
+  firstKeptEntryId: Type.Optional(NonEmptyString),
+  preCompaction: SessionCompactionTranscriptReferenceSchema,
+  postCompaction: SessionCompactionTranscriptReferenceSchema,
+});
+
+/** Session file grouping used by the Control UI session workspace rail. */
+
+/** Session relevance marker for browser entries. */
 
 export * from "./sessions-files.js";
 
@@ -478,6 +513,27 @@ export const SessionsCompactParamsSchema = closedObject({
   maxLines: Type.Optional(Type.Integer({ minimum: 1 })),
 });
 
+/** Lists compaction checkpoints for one session. */
+export const SessionsCompactionListParamsSchema = closedObject({
+  key: NonEmptyString,
+  agentId: Type.Optional(NonEmptyString),
+});
+
+/** Creates a new branch from a compaction checkpoint. */
+export const SessionsCompactionBranchParamsSchema = closedObject({
+  key: NonEmptyString,
+  agentId: Type.Optional(NonEmptyString),
+  checkpointId: NonEmptyString,
+});
+
+/** Restores an existing session to a compaction checkpoint. */
+export const SessionsCompactionRestoreParamsSchema = closedObject({
+  key: NonEmptyString,
+  agentId: Type.Optional(NonEmptyString),
+  checkpointId: NonEmptyString,
+});
+
+/** Repoints a session to the active-path state before one persisted user message. */
 export const SessionsRewindParamsSchema = closedObject({
   sessionKey: NonEmptyString,
   agentId: Type.Optional(NonEmptyString),
@@ -530,6 +586,45 @@ export const SessionsBranchesSwitchParamsSchema = closedObject({
 
 export const SessionsBranchesSwitchResultSchema = closedObject({});
 
+/** List response for session compaction checkpoints. */
+export const SessionsCompactionListResultSchema = closedObject({
+  ok: Type.Literal(true),
+  key: NonEmptyString,
+  checkpoints: Type.Array(SessionCompactionCheckpointSchema),
+});
+
+/** Branch response with the newly created session key and entry metadata. */
+export const SessionsCompactionBranchResultSchema = closedObject({
+  ok: Type.Literal(true),
+  sourceKey: NonEmptyString,
+  key: NonEmptyString,
+  sessionId: NonEmptyString,
+  checkpoint: SessionCompactionCheckpointSchema,
+  entry: Type.Object(
+    {
+      sessionId: NonEmptyString,
+      updatedAt: Type.Integer({ minimum: 0 }),
+    },
+    { additionalProperties: true },
+  ),
+});
+
+/** Restore response with updated session entry metadata. */
+export const SessionsCompactionRestoreResultSchema = closedObject({
+  ok: Type.Literal(true),
+  key: NonEmptyString,
+  sessionId: NonEmptyString,
+  checkpoint: SessionCompactionCheckpointSchema,
+  entry: Type.Object(
+    {
+      sessionId: NonEmptyString,
+      updatedAt: Type.Integer({ minimum: 0 }),
+    },
+    { additionalProperties: true },
+  ),
+});
+
+/** Usage report query across one session, one agent, or all agent sessions. */
 export const SessionsUsageParamsSchema = closedObject({
   key: Type.Optional(NonEmptyString),
   agentId: Type.Optional(NonEmptyString),
@@ -570,6 +665,7 @@ export const SessionsUsageParamsSchema = closedObject({
 export type SessionsCleanupParams = Static<typeof SessionsCleanupParamsSchema>;
 export type SessionsPreviewParams = Static<typeof SessionsPreviewParamsSchema>;
 export type SessionsDescribeParams = Static<typeof SessionsDescribeParamsSchema>;
+export type SessionCompactionCheckpoint = Static<typeof SessionCompactionCheckpointSchema>;
 export type SessionOperationEvent = Static<typeof SessionOperationEventSchema>;
 export type SessionObserverHealth = Static<typeof SessionObserverHealthSchema>;
 export type SessionObserverPlanProgress = Static<typeof SessionObserverPlanProgressSchema>;
@@ -587,6 +683,12 @@ export type SessionsCompanionStateParams = Static<typeof SessionsCompanionStateP
 export type SessionsCompanionStateResult = Static<typeof SessionsCompanionStateResultSchema>;
 export type SessionsCompanionResetParams = Static<typeof SessionsCompanionResetParamsSchema>;
 export type SessionsCompanionResetResult = Static<typeof SessionsCompanionResetResultSchema>;
+export type SessionsCompactionListParams = Static<typeof SessionsCompactionListParamsSchema>;
+export type SessionsCompactionBranchParams = Static<typeof SessionsCompactionBranchParamsSchema>;
+export type SessionsCompactionRestoreParams = Static<typeof SessionsCompactionRestoreParamsSchema>;
+export type SessionsCompactionListResult = Static<typeof SessionsCompactionListResultSchema>;
+export type SessionsCompactionBranchResult = Static<typeof SessionsCompactionBranchResultSchema>;
+export type SessionsCompactionRestoreResult = Static<typeof SessionsCompactionRestoreResultSchema>;
 export type SessionsRewindParams = Static<typeof SessionsRewindParamsSchema>;
 export type SessionsForkParams = Static<typeof SessionsForkParamsSchema>;
 export type SessionsRewindResult = Static<typeof SessionsRewindResultSchema>;
@@ -598,6 +700,8 @@ export type SessionsBranchesSwitchParams = Static<typeof SessionsBranchesSwitchP
 export type SessionsBranchesSwitchResult = Static<typeof SessionsBranchesSwitchResultSchema>;
 export type SessionWorktreeInfo = Static<typeof SessionWorktreeInfoSchema>;
 export type SessionsCreateResult = Static<typeof SessionsCreateResultSchema>;
+export type SessionsRecoverParams = Static<typeof SessionsRecoverParamsSchema>;
+export type SessionsRecoverResult = Static<typeof SessionsRecoverResultSchema>;
 export type SessionsSendParams = Static<typeof SessionsSendParamsSchema>;
 export type SessionsMessagesSubscribeParams = Static<typeof SessionsMessagesSubscribeParamsSchema>;
 export type SessionNarrationEvent = Static<typeof SessionNarrationEventSchema>;

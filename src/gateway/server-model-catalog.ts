@@ -30,6 +30,7 @@ type GatewayModelCatalogConfig = ReturnType<typeof getRuntimeConfig>;
 type LoadPublishedPreparedModelCatalogOwnerSnapshot = (params: {
   agentId?: string;
   agentDir?: string;
+  allowGatewaySubagentBinding?: boolean;
   config: GatewayModelCatalogConfig;
   readOnly?: boolean;
   refreshFullCatalog?: LoadPreparedModelCatalogParams["refreshFullCatalog"];
@@ -39,6 +40,11 @@ type LoadPublishedPreparedModelCatalogOwnerSnapshot = (params: {
 type LoadGatewayModelCatalogParams = {
   agentId?: string;
   agentDir?: string;
+  /**
+   * Gateway-owned readers carry the gateway's own publication flag so they resolve the
+   * configured lifecycle owner; flag-less readers stay exact and never borrow it.
+   */
+  allowGatewaySubagentBinding?: boolean;
   getConfig?: () => GatewayModelCatalogConfig;
   loadPublishedPreparedModelCatalogOwnerSnapshot?: LoadPublishedPreparedModelCatalogOwnerSnapshot;
   readOnly?: boolean;
@@ -69,6 +75,11 @@ async function loadGatewayModelCatalogOwnerSnapshot(
   const candidate = await loadOwner({
     ...(params?.agentId ? { agentId: params.agentId } : {}),
     ...(params?.agentDir ? { agentDir: params.agentDir } : {}),
+    // Fork perf: gateway-owned readers resolve the published owner under the gateway's
+    // binding flag instead of forcing a per-request ephemeral catalog rebuild.
+    ...(params?.allowGatewaySubagentBinding
+      ? { allowGatewaySubagentBinding: params.allowGatewaySubagentBinding }
+      : {}),
     config: (params?.getConfig ?? getRuntimeConfig)(),
     readOnly: params?.readOnly !== false,
     ...(params?.refreshFullCatalog !== undefined
@@ -179,6 +190,9 @@ function readPreparedGatewayModelCatalogSync(
   const owner = getPreparedModelCatalogOwnerSnapshot({
     ...(params?.agentId ? { agentId: params.agentId } : {}),
     ...(params?.agentDir ? { agentDir: params.agentDir } : {}),
+    ...(params?.allowGatewaySubagentBinding
+      ? { allowGatewaySubagentBinding: params.allowGatewaySubagentBinding }
+      : {}),
     config,
     readOnly: true,
     ...(params?.workspaceDir ? { workspaceDir: params.workspaceDir } : {}),

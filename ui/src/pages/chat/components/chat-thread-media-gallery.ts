@@ -23,6 +23,7 @@ function streamMessage(item: Extract<ChatItem, { kind: "stream" }>): ThreadMedia
   };
 }
 
+/** Membership is projected before run frames/collapsed work, never from mounted DOM rows. */
 export function projectThreadMediaMessages(items: readonly (ChatItem | MessageGroup)[]) {
   const generation = getChatItemsGeneration(items);
   const cached = threadMediaByItems.get(items);
@@ -30,6 +31,8 @@ export function projectThreadMediaMessages(items: readonly (ChatItem | MessageGr
     const live = cached.live;
     const item = live ? items[live.index] : undefined;
     if (live && item?.kind === "stream" && live.text !== item.text) {
+      // Gallery expansion reads this live lookup lazily. Replace the synthetic
+      // message so previously prepared immutable message snapshots stay valid.
       live.messages[live.slot] = streamMessage(item);
       live.text = item.text;
     }
@@ -41,6 +44,7 @@ export function projectThreadMediaMessages(items: readonly (ChatItem | MessageGr
   for (const [index, item] of items.entries()) {
     if (item.kind === "group") {
       const role = normalizeRoleForGrouping(item.role);
+      // Foreign-session media must not borrow the local thread source authority.
       if ((role !== "user" && role !== "assistant") || hasForwardedSource(item)) {
         continue;
       }

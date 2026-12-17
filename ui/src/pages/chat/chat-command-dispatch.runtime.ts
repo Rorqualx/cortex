@@ -1,14 +1,9 @@
-import type { ChatSubmissionOrder } from "../../app/chat-submissions.ts";
 import { retryControlUiImport } from "../../app/stale-chunk-reload.ts";
 import { t } from "../../i18n/index.ts";
-import { registerChatCommandResultsEnglish } from "../../i18n/locales/en-chat-command-results.ts";
 import type { ChatAttachment } from "../../lib/chat/chat-types.ts";
-import { resolveCurrentUserIdentity } from "../../lib/chat/current-user-identity.ts";
-import { chatOutboxDeliveryKey } from "../../lib/chat/outbox-store.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import {
   isUiSelectedGlobalSessionKey,
-  resolveUiConversationIdentity,
   resolveUiSelectedGlobalAgentId,
   resolveUiDefaultAgentId,
 } from "../../lib/sessions/session-key.ts";
@@ -25,12 +20,8 @@ import {
   type ChatCommandTarget,
 } from "./chat-commands.ts";
 import { setChatError } from "./chat-history-state.ts";
-import { getChatPendingInputs } from "./chat-pending-inputs.ts";
-import { admitChatSubmission, publishChatSessionProjectionMessages } from "./history-merge.ts";
+import { publishChatSessionProjectionMessages } from "./history-merge.ts";
 import { scheduleChatScroll } from "./scroll.ts";
-import { buildLocalUserMessage } from "./user-message-content.ts";
-
-registerChatCommandResultsEnglish();
 
 function isChatCommandModelCacheOwnerCurrent(
   host: ChatCommandHost,
@@ -39,6 +30,8 @@ function isChatCommandModelCacheOwnerCurrent(
   if (!isChatCommandConnectionCurrent(host, target)) {
     return false;
   }
+  // The selected-agent global session shares one UI cache key across agents.
+  // Keep delayed results out when that selection changes on the same Gateway.
   return (
     !isUiSelectedGlobalSessionKey(host, target.sessionKey) ||
     resolveUiSelectedGlobalAgentId(host) === target.agentId
@@ -54,7 +47,6 @@ export async function dispatchCapturedChatSlashCommand(
   isCurrent: () => boolean,
   runId: string | undefined,
   request: ChatCommandAdmission | undefined,
-  requestOrder: ChatSubmissionOrder | undefined,
 ): Promise<ChatCommandDispatchResult> {
   switch (name) {
     case "new":
@@ -137,7 +129,6 @@ export async function dispatchCapturedChatSlashCommand(
   }
 
   const targetIsCurrent = () => !request?.signal.aborted && isCurrent();
-  const submittedAt = Date.now();
   let result: Awaited<ReturnType<typeof executeSlashCommand>>;
   try {
     const { executeSlashCommand } = await retryControlUiImport(
@@ -184,39 +175,6 @@ export async function dispatchCapturedChatSlashCommand(
     return "failed";
   }
 
-  const pendingRunId = result.pendingInputRunId;
-  if (pendingRunId && targetIsCurrent()) {
-    const inputs = getChatPendingInputs(host)?.page.items;
-    const message = buildLocalUserMessage(
-      {
-        text: args,
-        sender:
-          resolveCurrentUserIdentity(host.hello, target.client.instanceId, host.selfUser) ??
-          undefined,
-        attachments,
-        runId: pendingRunId,
-        steerTargetRunId: requestOrder?.targetRunId,
-        queueMode: "steer",
-        createdAt: submittedAt,
-      },
-      "available",
-    );
-    if (message && host.chatSubmissions) {
-      const scope = resolveUiConversationIdentity(host, target.sessionKey, target.agentId);
-      const submission = host.chatSubmissions.retain({
-        kind: "delivered",
-        deliveryKey: chatOutboxDeliveryKey(host, scope, pendingRunId),
-        requestOrder,
-        owner: target.client,
-        ...scope,
-        sessionId: host.currentSessionId ?? undefined,
-        pendingRunId,
-        message,
-      });
-      admitChatSubmission(host, inputs, submission);
-    }
-  }
-
   if (result.trackRunId && targetIsCurrent()) {
     host.chatRunId = result.trackRunId;
     host.chatStream = "";
@@ -229,7 +187,7 @@ export async function dispatchCapturedChatSlashCommand(
 
   if (targetIsCurrent()) {
     scheduleChatScroll(host, false, false, {
-      contentChanged: Boolean(result.content || pendingRunId),
+      contentChanged: Boolean(result.content),
     });
   }
   return "completed";

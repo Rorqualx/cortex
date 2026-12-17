@@ -14,6 +14,7 @@ import {
 } from "../custodian/plugin-help.ts";
 import type { PluginSettingsField } from "./settings-editor.tsx";
 
+/** The page publishes its loaded selection; the existing Ask store owns conversation state. */
 export function createPluginHelp(context: ApplicationContext) {
   let plugin: PluginHelpReference | undefined;
   let release: (() => void) | undefined;
@@ -76,6 +77,7 @@ export function createPluginHelp(context: ApplicationContext) {
         release = undefined;
         return;
       }
+      // Each release is tied to its publication; a retiring page cannot clear a newer page.
       release = publishPluginHelpContext(context, help, plugin, { installed: Boolean(installed) });
     },
 

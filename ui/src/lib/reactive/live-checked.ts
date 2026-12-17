@@ -1,5 +1,6 @@
 import { createRenderEffect } from "@solidjs/signals";
 
+/** Keep unrelated attribute updates from overwriting native checkbox activation. */
 export function liveChecked(value: () => boolean) {
   let field: HTMLInputElement | undefined;
   let committed: boolean | undefined;
@@ -8,6 +9,7 @@ export function liveChecked(value: () => boolean) {
       field.checked = next;
     }
   };
+  // Equal-valued owner refreshes still need to restore changed native state.
   createRenderEffect(value, (next) => {
     committed = next;
     write(next);

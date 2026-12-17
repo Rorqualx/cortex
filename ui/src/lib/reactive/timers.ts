@@ -1,5 +1,6 @@
 import { createEffect, createMemo, onCleanup } from "solid-js";
 
+/** A reactive cadence; undefined pauses it. Equal source refreshes preserve the next tick. */
 export function createInterval(callback: () => void, delay: () => number | undefined) {
   createEffect(createMemo(delay), (milliseconds) => {
     if (milliseconds === undefined) {
@@ -10,6 +11,7 @@ export function createInterval(callback: () => void, delay: () => number | undef
   });
 }
 
+/** A restartable one-shot; a reactive delay arms it automatically, and undefined pauses it. */
 export function createTimeout(
   callback: () => void,
   milliseconds: number | (() => number | undefined) = 0,

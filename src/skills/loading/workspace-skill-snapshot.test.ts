@@ -18,6 +18,7 @@ import {
   setMockSkillsHomeEnv,
   type SkillsHomeEnvSnapshot,
 } from "../test-support/home-env.test-support.js";
+import { WORKSPACE_SKILLS_PROMPT_FORMAT_VERSION } from "../types.js";
 import { buildSkillSnapshot } from "./workspace-skill-prompt.js";
 
 const fixtureSuite = createFixtureSuite("openclaw-skills-snapshot-suite-");
@@ -339,6 +340,16 @@ describe("buildSkillSnapshot", () => {
       sandbox: { enabled: true },
     });
     expect(sandbox.skillEntries).toEqual([]);
+  });
+
+  it("stamps the prompt format version so persisted snapshots stay reusable", async () => {
+    const workspaceDir = await fixtureSuite.createCaseDir("workspace");
+
+    const snapshot = await buildSnapshot(workspaceDir);
+
+    // The refresh check treats a missing promptFormatVersion as stale; without
+    // this stamp every turn re-scans skills and re-persists the snapshot.
+    expect(snapshot.promptFormatVersion).toBe(WORKSPACE_SKILLS_PROMPT_FORMAT_VERSION);
   });
 
   it("keeps symlinked compatibility skills out of isolated session snapshots", async () => {

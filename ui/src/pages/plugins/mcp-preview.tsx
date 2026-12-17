@@ -7,44 +7,33 @@ import { PluginPreviewIdentity } from "./preview-identity.tsx";
 
 export type PluginMcpPreview = NonNullable<
   PluginDiscoveryDetailResult["detail"]["mcpServerDetails"]
->[number] & { app?: { name: string; description?: string; iconUrl?: string } };
+>[number] & { description?: string };
 
 export function showPluginMcpPreview(server: PluginMcpPreview, signal: AbortSignal): Promise<void> {
-  const title = server.app?.name.trim() || server.name;
   const fields = [
     [
       t("pluginsPage.mcpDetails.endpoint"),
       server.endpointRedacted ? t("pluginsPage.mcpDetails.endpointRedacted") : server.url,
     ],
-    [
-      t("pluginsPage.mcpDetails.transport"),
-      server.transport ? t(`pluginsPage.mcpDetails.transports.${server.transport}`) : undefined,
-    ],
+    [t("pluginsPage.mcpDetails.transport"), server.transport],
     [
       t("pluginsPage.mcpDetails.authentication"),
       server.auth ? t(`pluginsPage.mcpDetails.auth.${server.auth}`) : undefined,
     ],
     [t("pluginsPage.mcpDetails.scope"), server.scope],
+    [t("pluginsPage.mcpDetails.description"), server.description],
   ].filter(([, value]) => value);
-  const missingConnection = !fields.length && !server.setup;
-  if (title !== server.name) {
-    fields.unshift([t("pluginsPage.mcpDetails.appId"), server.name]);
-  }
+  const setup = server.description ? undefined : server.setup;
   return withPromiseModalHost<undefined>({ signal, value: undefined }, ({ render, finish }) => {
     render(() => (
       <openclaw-modal-dialog
         class="plugin-mcp-dialog"
-        label={title}
+        label={server.name}
         onModal-cancel={() => finish(undefined)}
       >
         <article class="oc-dialog plugin-mcp-preview">
           <header class="oc-dialog__header">
-            <PluginPreviewIdentity
-              icon="server"
-              iconUrl={server.app?.iconUrl}
-              title={title}
-              description={server.app?.description}
-            />
+            <PluginPreviewIdentity icon="server" title={server.name} />
             <IconButton
               size={28}
               class="oc-dialog__close"
@@ -67,8 +56,10 @@ export function showPluginMcpPreview(server: PluginMcpPreview, signal: AbortSign
                 </For>
               </dl>
             ) : undefined}
-            {server.setup ? <p>{server.setup}</p> : undefined}
-            {missingConnection ? <p>{t("pluginsPage.mcpDetails.unavailable")}</p> : undefined}
+            {setup ? <p>{setup}</p> : undefined}
+            {!fields.length && !setup ? (
+              <p>{t("pluginsPage.mcpDetails.unavailable")}</p>
+            ) : undefined}
           </div>
         </article>
       </openclaw-modal-dialog>

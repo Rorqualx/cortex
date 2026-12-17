@@ -1,7 +1,6 @@
-import { normalizeProviderId } from "@openclaw/model-catalog-core/provider-id";
+// Provider access keeps account credentials and plan limits together in each row.
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { resolveDefaultTokenProfileId } from "../../../../src/agents/auth-profiles/identity.js";
 import { splitTrailingAuthProfile } from "../../../../src/agents/model-ref-profile.js";
 import type { ModelsProbeResult } from "../../api/types.ts";
 import { providerDisplayLabel } from "../../components/provider-icon-data.ts";
@@ -11,7 +10,6 @@ import {
   hasProviderUsageDetails,
   ProviderUsagePanel,
 } from "../../components/solid/provider-usage.tsx";
-import { SettingsSelect } from "../../components/solid/settings-select.tsx";
 import { SettingsStatus } from "../../components/solid/settings-ui.tsx";
 import { formatUiExternalText } from "../../lib/format-error.ts";
 import { canonicalModelAuthProviderId } from "../../lib/model-auth.ts";
@@ -68,6 +66,7 @@ function modelsText(card: ModelProviderCard): string | null {
     : t("modelProviders.models", { count: String(card.modelCount) });
 }
 
+/** Where a key outside the saved accounts comes from, without saying "API key" again. */
 function keySource(card: ModelProviderCard): string | undefined {
   if (card.apiKey?.source === "config") {
     return t("modelProviders.credentials.keyFromConfig");
@@ -80,6 +79,10 @@ function keySource(card: ModelProviderCard): string | undefined {
     : t("modelProviders.credentials.keyFromEnv");
 }
 
+/**
+ * The provider's only key, shown as a row; replacing it belongs to that row, not to the footer.
+ * With several keys the Gateway picks which one a new key replaces, so no row can promise it.
+ */
 function hasKeyRow(card: ModelProviderCard, showProfiles: boolean): boolean {
   const savedKeys = card.profiles.filter((profile) => profile.type === "api_key").length;
   const sourceKeys = keySource(card) === undefined ? 0 : 1;
@@ -100,6 +103,7 @@ function CredentialRow(props: { title: string; detail?: string; action?: JSX.Ele
   );
 }
 
+/** What this viewer may not see account by account, in one line. */
 function hiddenCredentialSummary(card: ModelProviderCard): string | undefined {
   const count = (type: ModelProviderCard["profiles"][number]["type"]) =>
     card.profiles.filter((profile) => profile.type === type).length;
@@ -126,6 +130,7 @@ function hiddenCredentialSummary(card: ModelProviderCard): string | undefined {
   );
 }
 
+/** Every credential as one row: saved accounts, then a key from config or the environment. */
 function ProviderCredentials(props: ProviderRowProps) {
   const showProfiles = () => props.card.profiles.length > 0 && props.canViewProfiles;
   const keyAction = () =>
@@ -143,6 +148,8 @@ function ProviderCredentials(props: ProviderRowProps) {
         <ProviderProfiles
           {...props}
           canMutate={props.canMutate && !props.configBusy}
+          canSignInAgain={() => props.canConnect(props.card)}
+          onSignInAgain={() => props.onConnect(props.card)}
           keyAction={keySource(props.card) === undefined ? keyAction : undefined}
         />
       </Show>
@@ -186,93 +193,15 @@ function renderProbeResult(result: ModelsProbeResult | undefined) {
   );
 }
 
-export function createKeyReplacement(
-  props: ModelProvidersViewProps,
-  provider: () => string,
-  target?: () => string | undefined,
-) {
-  const keys = createMemo(() => {
-    const id = normalizeProviderId(provider());
-    if (!id || !props.canViewProfiles) {
-      return [];
-    }
-    const owner = props.authStatus?.providers.find(
-      (entry) => normalizeProviderId(entry.provider) === id,
-    );
-    const profiles = owner?.profiles.filter((profile) => profile.type === "api_key") ?? [];
-    const defaultId = resolveDefaultTokenProfileId(id);
-    const saved = profiles.map((profile) => ({
-      value:
-        profile.configuredForProvider && profile.profileId === defaultId
-          ? "config"
-          : profile.profileId,
-      label: profileIdentity(profile, profiles),
-      profileId: profile.profileId,
-      configured: profile.configuredForProvider,
-      named: Boolean(profile.displayName || profile.email || profiles.length > 1),
-    }));
-    if (owner?.apiKey?.source !== "config") {
-      return saved;
-    }
-    const shared = saved.find((key) => key.profileId === defaultId);
-    return [
-      ...saved,
-      {
-        value: "config",
-        label: shared
-          ? t("modelProviders.apiKey.configAndAccount", { account: shared.label })
-          : t("modelProviders.credentials.configKey"),
-        profileId: undefined,
-        configured: true,
-        named: false,
-      },
-    ];
-  });
-  const [choice, setChoice] = createSignal<string | undefined>((previous) =>
-    provider() ? (previous ?? (keys().length === 1 ? keys()[0]!.value : undefined)) : undefined,
-  );
-  const selected = createMemo(() => {
-    const profileId = target?.();
-    return keys().find((key) => (profileId ? key.profileId === profileId : key.value === choice()));
-  });
-  const needsChoice = () =>
-    !selected() && (target?.() !== undefined || keys().length > 1 || choice() !== undefined);
-  return {
-    profileId: () => (selected()?.configured ? undefined : selected()?.profileId),
-    needsChoice,
-    label: () => {
-      const key = selected();
-      if (!key) {
-        return undefined;
-      }
-      return key.named || target?.()
-        ? t("modelProviders.apiKey.replaceFor", { account: key.label })
-        : t("modelProviders.apiKey.replaceNamed");
-    },
-    picker: (disabled: boolean) => (
-      <Show when={!target?.() && (keys().length > 1 || needsChoice())}>
-        <SettingsSelect
-          aria-label={t("modelProviders.apiKey.replaceNamed")}
-          disabled={disabled}
-          value={selected()?.value ?? ""}
-          options={[
-            { value: "", label: t("modelProviders.login.chooseAccount"), disabled: true },
-            ...keys(),
-          ]}
-          onChange={(event) => setChoice(event.currentTarget.value)}
-        />
-      </Show>
-    ),
-  };
-}
-
 export function ApiKeyInput(props: {
   value: string;
   disabled: boolean;
   onInput: (value: string) => void;
   replace?: boolean;
+  /** Inline beside its own actions, where the placeholder already names the field. */
   labelHidden?: boolean;
   inputRef?: (element: HTMLInputElement) => void;
+  /** The label already names the field; a form with nothing else needs no second prompt. */
   labelOnly?: boolean;
 }) {
   return (
@@ -305,6 +234,7 @@ function keyEditorOpen(props: ProviderRowProps): boolean {
   return props.keyEditorProvider === props.card.id;
 }
 
+/** Opens the key form, which then stands in for this button until it closes. */
 function KeyButton(props: ProviderRowProps & { replace?: boolean }) {
   const authModeBlocked = () =>
     Boolean(props.card.configAuthMode && props.card.configAuthMode !== "api-key");
@@ -341,22 +271,19 @@ function KeyForm(props: ProviderRowProps & { onCancel?: () => void }) {
   const authModeBlocked = () =>
     props.card.apiKeySupported === false ||
     Boolean(props.card.configAuthMode && props.card.configAuthMode !== "api-key");
-  const disabled = () => busy() || configMutationDisabled(props) || authModeBlocked();
-  const provider = () => props.card.configKey ?? props.card.id;
-  const replacement = createKeyReplacement(props, provider);
+  const mutationDisabled = () => configMutationDisabled(props);
   let input: HTMLInputElement | undefined;
+  // The button that opened this form is gone, so focus moves into it.
   onSettled(() => {
     input?.focus();
   });
   return (
     <div class="model-providers__inline-form">
-      {replacement.picker(disabled())}
-      <Show when={replacement.label()}>{(label) => <strong>{label()}</strong>}</Show>
       <ApiKeyInput
         labelHidden
         inputRef={(element) => (input = element)}
         value={props.keyDraft}
-        disabled={disabled()}
+        disabled={busy() || mutationDisabled() || authModeBlocked()}
         onInput={(value) => props.onKeyDraftChange(value)}
         replace={
           props.card.apiKey?.source === "config" ||
@@ -376,8 +303,8 @@ function KeyForm(props: ProviderRowProps & { onCancel?: () => void }) {
         </button>
         <button
           class="btn primary btn--sm"
-          disabled={disabled() || replacement.needsChoice() || !props.keyDraft.trim()}
-          onClick={() => props.onSaveKey(props.card.id, provider(), replacement.profileId())}
+          disabled={busy() || mutationDisabled() || authModeBlocked() || !props.keyDraft.trim()}
+          onClick={() => props.onSaveKey(props.card.id, props.card.configKey ?? props.card.id)}
         >
           {props.busy[`check:key:${props.card.id}`]
             ? t("modelProviders.apiKey.checking")
@@ -398,6 +325,7 @@ function KeyEditor(props: ProviderRowProps & { onCancel?: () => void }) {
   );
 }
 
+/** Defaults for all agents served by this provider; removal keeps them selected. */
 function defaultModelsUsing(props: ProviderRowProps): string | undefined {
   const { primary, fallbacks, utilityModel } = props.defaultModels;
   const names = [
@@ -407,6 +335,7 @@ function defaultModelsUsing(props: ProviderRowProps): string | undefined {
     ...modelSettingFallbacks(utilityModel),
   ].flatMap((ref) => {
     const model = ref ? splitTrailingAuthProfile(ref).model : "";
+    // Aliases resolve through their catalog entry; other refs name the provider first.
     const entry = props.configuredModels.find((candidate) => modelCatalogRef(candidate) === model);
     const provider = entry?.provider ?? (model.includes("/") ? model.split("/", 1)[0] : "");
     return provider && canonicalModelAuthProviderId(provider) === props.card.id
@@ -416,6 +345,7 @@ function defaultModelsUsing(props: ProviderRowProps): string | undefined {
   return names.length ? [...new Set(names)].join(", ") : undefined;
 }
 
+/** What credential removal can delete, and the credentials it has to leave behind. */
 function removalPlan(card: ModelProviderCard): {
   removeTargets: ModelProviderRemovalTarget[];
   keptSource?: string;
@@ -446,6 +376,7 @@ function removalPlan(card: ModelProviderCard): {
     ...(configKey ? { configKey } : {}),
     removeTargets: [
       ...[...providers].map((provider) => ({ provider })),
+      // This form also clears saved API-key profiles and literal keys on config aliases.
       ...(configKey ? [{ provider: configKey, credentialType: "api_key" as const }] : []),
     ],
     ...(external ? { keptSource: external } : {}),
@@ -569,6 +500,7 @@ function ProviderActions(props: ProviderRowProps) {
   );
 }
 
+/** Gateways often echo the raw id as the name; the shared label map reads better. */
 function providerName(card: ModelProviderCard): string {
   if (card.providerName) {
     return card.providerName;
@@ -578,6 +510,7 @@ function providerName(card: ModelProviderCard): string {
     : providerDisplayLabel(card.id);
 }
 
+/** A credential that stopped working opens to its fix; anything else waits for a click. */
 function needsCredentialFix(card: ModelProviderCard): boolean {
   return (
     card.catalogStatus === "auth-rejected" ||
@@ -585,6 +518,7 @@ function needsCredentialFix(card: ModelProviderCard): boolean {
   );
 }
 
+/** One line naming the credential: the single account, a key source, or a count. */
 function credentialLine(card: ModelProviderCard): string | undefined {
   if (card.profiles.length === 1) {
     return profileIdentity(card.profiles[0]!, card.profiles);
@@ -598,6 +532,12 @@ function credentialLine(card: ModelProviderCard): string | undefined {
   );
 }
 
+/**
+ * A provider with saved credentials. Closed, it answers "does this work, and with what":
+ * identity on one line and one status word that only changes when something needs a look.
+ * Open, it lists credentials, then what they allow, then the provider's actions.
+ */
+/** One provider in the list. Connected or not, a link to `providers.<id>` lands on it. */
 function ProviderListItem(props: {
   card: ModelProviderCard;
   class: JSX.HTMLAttributes<HTMLLIElement>["class"];
@@ -622,6 +562,7 @@ export function ProviderRow(props: ProviderRowProps & { revealOrder?: boolean })
     keyEditorOpen(props) &&
     message()?.kind === "error" &&
     props.probeResults[card().id]?.status === "auth";
+  // OpenAI also reports organization billing; account quota reads never replace that data.
   const organizationUsage = () =>
     card().usage?.costHistory || card().usage?.billing?.some((entry) => entry.type === "spend");
   const accountScoped = () => hasSeparateAccountLimits(card()) && !organizationUsage();
@@ -650,6 +591,7 @@ export function ProviderRow(props: ProviderRowProps & { revealOrder?: boolean })
   const [expanded, setExpanded] = createSignal<boolean | undefined>(
     (previous) => props.revealOrder || previous,
   );
+  // Work in progress and broken credentials start open; a click always wins.
   const startsOpen = () =>
     keyEditorOpen(props) ||
     Boolean(message()) ||
@@ -658,10 +600,12 @@ export function ProviderRow(props: ProviderRowProps & { revealOrder?: boolean })
     needsCredentialFix(card()) ||
     props.providerQuery === card().id;
   const open = () => expanded() ?? startsOpen();
+  // Once the account owns the reading, don't report the older sample as its status or plan.
   const summaryCard = createMemo(() =>
     open() && shownByAccount() ? { ...card(), usage: undefined } : card(),
   );
   const detailId = () => `provider-detail-${card().id.replace(/[^a-z0-9-]/giu, "-")}`;
+  // Open, the credential rows below name the account, so the summary doesn't.
   const credential = () => (open() ? undefined : credentialLine(card()));
   return (
     <ProviderListItem card={card()} class={{ "provider-row--open": open() }}>
@@ -740,6 +684,7 @@ export function ProviderRow(props: ProviderRowProps & { revealOrder?: boolean })
   );
 }
 
+/** A provider seen in usage or the catalog without saved credentials. */
 export function UnconnectedProviderRow(props: ProviderRowProps) {
   const card = () => props.card;
   const message = () => props.messages[`key:${card().id}`] ?? props.messages[card().id];

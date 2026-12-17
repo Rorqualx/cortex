@@ -84,3 +84,44 @@ export function resolveCurrentSourceMessagingToolPartial(
   state.currentSourceMessagingToolHeldPartial = hold ? text : undefined;
   return { hold, text };
 }
+
+const MIN_DUPLICATE_TEXT_LENGTH = 10;
+
+const MIN_SUBSTRING_DUPLICATE_RATIO = 0.5;
+
+export function isMessagingToolDuplicateNormalized(
+  normalized: string,
+  normalizedSentTexts: string[],
+): boolean {
+  if (normalizedSentTexts.length === 0) {
+    return false;
+  }
+  if (!normalized || normalized.length < MIN_DUPLICATE_TEXT_LENGTH) {
+    return false;
+  }
+  return normalizedSentTexts.some((normalizedSent) => {
+    if (!normalizedSent || normalizedSent.length < MIN_DUPLICATE_TEXT_LENGTH) {
+      return false;
+    }
+    if (normalized.includes(normalizedSent)) {
+      return normalizedSent.length >= normalized.length * MIN_SUBSTRING_DUPLICATE_RATIO;
+    }
+    return (
+      normalizedSent.includes(normalized) &&
+      normalized.length >= normalizedSent.length * MIN_SUBSTRING_DUPLICATE_RATIO
+    );
+  });
+}
+
+export function isMessagingToolDuplicate(text: string, sentTexts: string[]): boolean {
+  if (sentTexts.length === 0) {
+    return false;
+  }
+  const normalized = normalizeTextForComparison(text);
+  if (!normalized || normalized.length < MIN_DUPLICATE_TEXT_LENGTH) {
+    return false;
+  }
+  return sentTexts.some((sentText) =>
+    isMessagingToolDuplicateNormalized(normalized, [normalizeTextForComparison(sentText)]),
+  );
+}

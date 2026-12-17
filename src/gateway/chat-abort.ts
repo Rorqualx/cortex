@@ -81,6 +81,7 @@ import {
   resolveSessionSubscriptionKeys,
 } from "./session-subscription-keys.js";
 
+
 export { resolveAgentRunExpiresAtMs, resolveChatRunExpiresAtMs } from "./chat-run-deadline.js";
 
 const log = createSubsystemLogger("gateway/chat-abort");
@@ -667,3 +668,13 @@ export function abortChatRunsForProvider(
   });
   return { runIds };
 }
+
+export type RestartRecoveryCandidate = {
+  runId: string;
+  sourceRunId?: string;
+  lifecycleGeneration: string;
+  sessionKey: string;
+  sessionId: string;
+  observedAt?: number;
+}
+export type { ChatAbortControllerEntry } from "./chat-abort.types.js";

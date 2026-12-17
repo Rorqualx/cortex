@@ -28,6 +28,7 @@ import { GitHubPublicationAvatar, GitHubPublicationMenu } from "./chat-github-pu
 
 registerGitHubEnglish();
 
+/** The owner admits and records work; Solid consumes only completion and presentation. */
 function createPublicationAction(publication: () => GitHubPublicationView) {
   const retirement = createMemo(() => ({ retired: publication().readiness.retired }), {
     equals: (previous, next) => previous.retired === next.retired,
@@ -62,6 +63,7 @@ function createPublicationAction(publication: () => GitHubPublicationView) {
       view.retired.then(() => false),
     ]);
     if (settled && view === presentation()) {
+      // Reconcile the owner's accepted receipt; refreshing never admits another RPC.
       yield refreshRead(read);
     }
   });
@@ -84,8 +86,10 @@ function createPublicationAction(publication: () => GitHubPublicationView) {
       const view = presentation();
       const completion = callback?.();
       if (completion) {
+        // Acknowledgement can retire its binding; commit that owner change first.
         onSettled(() => {
           const pending = present(view, completion);
+          // An owner update can remove these controls before the outcome is observed.
           void pending.catch(() => {});
           setReceipt({ retired: view.retired, completion: pending });
         });
@@ -111,6 +115,7 @@ function publicationButtonSelection(publication: GitHubPublicationView) {
   );
 }
 
+/** Images belong to the offered account, so a different recorded publisher keeps initials. */
 function publisherAvatarUrl(
   options: GitHubPublicationView["options"],
   publisher: { source: string; accountId: number },
@@ -120,6 +125,7 @@ function publisherAvatarUrl(
   return offered?.accountId === publisher.accountId ? options?.avatarUrls?.[source] : undefined;
 }
 
+/** One eligible-choice projection serves every publication presentation. */
 export function githubPublicationAccountChoices(publication: GitHubPublicationView) {
   const personal = personalGitHubPublicationSelection(publication.options);
   const shared = publication.options?.shared;
@@ -153,6 +159,7 @@ export function GitHubPublicationAccountSelector(props: {
   publication: GitHubPublicationView;
   presented?: PresentationValue;
   mobile?: boolean;
+  /** Opt embedded controls into the containing Menu’s traversal. */
   menuControls?: boolean;
   controls?: MenuControls;
 }) {
@@ -210,10 +217,13 @@ export function GitHubPublicationAccountSelector(props: {
 export function GitHubPublicationAction(props: {
   publication: GitHubPublicationView;
   presented?: PresentationValue;
+  /** Mobile places the account selector above the outcome and the primary action. */
   mobile?: boolean;
+  /** A containing menu can present the same eligible account choices. */
   accountSelector?: boolean;
   publishLabel?: string;
   pendingLabel?: string;
+  /** Opt embedded controls into the containing Menu’s traversal. */
   menuControls?: boolean;
   controls?: MenuControls;
 }) {
@@ -347,6 +357,8 @@ function PublicationButton(props: {
             : (props.publishLabel ?? t("chat.pullRequests.publishPr")),
     };
   });
+  // Observe completion without holding the live busy/disabled controls behind that read.
+  // Accepted shared requests retain their status button even without a replay callback.
   return (
     <Errored fallback={operation.error}>
       <Show
@@ -443,6 +455,7 @@ export function githubPublicationState(publication: GitHubPublicationView) {
   );
 }
 
+// One short status line; server prose and account stay one click away.
 function publicationHeadline(publication: GitHubPublicationView) {
   switch (githubPublicationState(publication)) {
     case "unavailable":
@@ -492,6 +505,7 @@ export function GitHubPublicationMobileRefresh(props: { publication: GitHubPubli
   );
 }
 
+/** `inline` leaves disclosure ownership with the caller. */
 export function GitHubPublicationDetails(props: {
   publication: GitHubPublicationView;
   inline?: boolean;

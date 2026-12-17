@@ -17,6 +17,7 @@ function settingRow(id = "gateway.publicOrigin") {
   return { row, scroll };
 }
 
+/** Runs queued frames one at a time, as a browser would between layouts. */
 function animationFrames() {
   const frames: FrameRequestCallback[] = [];
   vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
@@ -38,6 +39,7 @@ function arrive(targetId: string) {
   const pending = createPendingSettingsTarget(() => document.body);
   pending.request(targetId);
   pending.commit();
+  // The first frame finds the rendered target and starts its scroll.
   frames.run(1);
   return { frames, pending };
 }

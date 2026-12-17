@@ -52,6 +52,7 @@ export function createMediaDevicePreferences(
         device.requestsPermission = false;
         invalidate();
       });
+    // Admission stays synchronous; the retained receipt drives only status rendering.
     device.activeDiscovery = request;
     device.discovery = request;
     invalidate();
@@ -59,6 +60,7 @@ export function createMediaDevicePreferences(
   }
   const selectCamera = (deviceId: string) => {
     const retired = presentation.promise;
+    // Retire superseded presentation even if the old hardware switch stays pending.
     current?.resolve();
     const selection = Promise.withResolvers<void>();
     current = selection;
@@ -72,6 +74,7 @@ export function createMediaDevicePreferences(
         if (current !== selection) {
           return;
         }
+        // Persist only the latest camera accepted by the active Talk session.
         applySelection(videoDeviceId);
         selection.resolve();
       })
@@ -82,6 +85,7 @@ export function createMediaDevicePreferences(
           invalidate();
         }
       });
+    // Navigation releases only presentation; the device retains its actual receipt.
     return Promise.race([selection.promise, retired]);
   };
   return {
@@ -98,6 +102,7 @@ export function createMediaDevicePreferences(
       }
     },
     observe(router: Pick<ApplicationContext["router"], "getState" | "subscribe">) {
+      // Intent arrives before Solid teardown, which can be parked by the action.
       const stopNavigation = router.subscribe(() => {
         const state = router.getState();
         const target = state.pendingMatches[0] ?? state.matches[0];

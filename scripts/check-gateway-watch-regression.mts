@@ -20,7 +20,8 @@ import {
 } from "./lib/local-build-metadata.mts";
 import { hasUnjoinedWork, runManagedCommand } from "./lib/managed-child-process.mts";
 import { parseStrictNonNegativeDecimal as readNonNegativeInteger } from "./lib/numeric-options.mjs";
-import { resolveBuildRequirement } from "./run-node.mts";
+import { sleep } from "./lib/sleep.mjs";
+import { resolveBuildRequirement, stripGatewayServiceMarkers } from "./run-node.mts";
 
 const DEFAULTS = {
   outputDir: path.join(process.cwd(), ".local", "gateway-watch-regression"),
@@ -567,6 +568,14 @@ export async function runTimedWatch(
       isolatedHomeDir,
       port,
     );
+    const child = spawnCommand(command, args, {
+      cwd: process.cwd(),
+      // Strip gateway markers: the measured gateway:watch child must rebuild as a
+      // real unmanaged run would, else run-node suppresses its stale rebuilds and
+      // the harness reports a false green for the regression it exists to catch.
+      env: stripGatewayServiceMarkers({ ...process.env, ...env }),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
 
     let stdout = "";
     let stderr = "";
@@ -869,11 +878,11 @@ function warn(message: string) {
   console.error(`WARN: ${message}`);
 }
 
-function buildRunNodeDeps() {
+function buildRunNodeDeps(env: NodeJS.ProcessEnv) {
   const cwd = process.cwd();
   return {
     cwd,
-    env: process.env,
+    env,
     fs,
     spawnSync,
     distRoot: path.join(cwd, "dist"),
@@ -1034,7 +1043,11 @@ async function main() {
     refreshLocalBuildStampTimes();
   }
 
-  let preflightBuildRequirement = resolveBuildRequirement(buildRunNodeDeps());
+  // This harness must see the REAL build requirement: run-node suppresses stale
+  // rebuilds when the gateway service markers are present, which would mask the
+  // dirty-tree refusal below. Strip those markers so the probe is unmasked.
+  const probeEnv = stripGatewayServiceMarkers(process.env);
+  let preflightBuildRequirement = resolveBuildRequirement(buildRunNodeDeps(probeEnv));
   if (
     shouldRefreshBuildStampForRestoredArtifacts({
       skipBuild: options.skipBuild,
@@ -1042,7 +1055,7 @@ async function main() {
     })
   ) {
     refreshLocalBuildStampTimes();
-    preflightBuildRequirement = resolveBuildRequirement(buildRunNodeDeps());
+    preflightBuildRequirement = resolveBuildRequirement(buildRunNodeDeps(probeEnv));
   }
   if (preflightBuildRequirement.shouldBuild) {
     const summary = {

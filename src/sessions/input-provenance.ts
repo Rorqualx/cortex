@@ -371,3 +371,13 @@ export function annotateInterSessionPromptText(
   const body = stripInterSessionPromptPrefixForDisplay(text);
   return `${prefix}\n${body}`;
 }
+
+export const MAIN_SESSION_RESTART_RECOVERY_SOURCE_TOOL = "main_session_restart_recovery" as const;
+
+export function isMainSessionRestartRecoveryInputProvenance(value: unknown): boolean {
+  const provenance = normalizeInputProvenance(value);
+  return (
+    provenance?.kind === "internal_system" &&
+    provenance.sourceTool?.toLowerCase() === MAIN_SESSION_RESTART_RECOVERY_SOURCE_TOOL
+  );
+}

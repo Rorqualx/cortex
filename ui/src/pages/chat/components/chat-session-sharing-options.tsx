@@ -14,6 +14,7 @@ export type ChatSessionSharingOptionsProps = {
   onOpen: () => void;
 };
 
+// People owns placement and eligibility; its host owns the destination and focus.
 export function ChatSessionSharingOptions(props: ChatSessionSharingOptionsProps) {
   const value = () =>
     props.publicShare

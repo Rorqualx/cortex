@@ -49,8 +49,8 @@ const legacyExecAllowlistEntrySchema = z
       commandText: z.string().optional(),
     }),
   ])
-  .transform((value): ExecAllowlistEntry =>
-    typeof value === "string" ? { pattern: value } : value,
+  .transform(
+    (value): ExecAllowlistEntry => (typeof value === "string" ? { pattern: value } : value),
   );
 function createExecApprovalsSchema(allowlistEntry: z.ZodType<ExecAllowlistEntry>, legacy: boolean) {
   const agentSchema = persistedExecApprovalPolicySchema.extend({

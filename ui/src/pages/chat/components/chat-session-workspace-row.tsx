@@ -75,6 +75,7 @@ export function WorkspaceFilename(props: { name: string }) {
   );
 }
 
+/** Shared tile face: admitted image pixels or the large file icon, with an optional name. */
 export function WorkspaceTileBody(props: {
   name: string;
   mimeType?: string;
@@ -84,6 +85,7 @@ export function WorkspaceTileBody(props: {
   activity?: string;
   changed?: boolean;
 }) {
+  // A preview that fails to decode falls back to the file icon instead of a broken image.
   const [failedUrl, setFailedUrl] = createSignal<string>();
   const previewUrl = () =>
     props.previewUrl && props.previewUrl !== failedUrl() ? props.previewUrl : undefined;
@@ -139,10 +141,12 @@ export function RailRow(props: {
   searching?: boolean;
   position?: number;
   setSize?: number;
+  /** Session files can render as tiles; tree rows and search results stay rows. */
   view?: "list" | "grid";
   onToggle?: (instant: boolean) => void;
   onDownloadStart?: () => () => void;
 }) {
+  // Default session rows retain selection when a read publishes its canonical ID.
   const selected = createMemo(() =>
     props.file.artifactId ||
     (props.workspace.presentation !== undefined &&
@@ -231,7 +235,7 @@ export function RailRow(props: {
             >
               <span class="workspace-desktop__folder-icon">
                 <Show when={props.expanded} fallback={<Icon name="folder" />}>
-                  {}
+                  {/* Lucide folder-open, the approved Files glyph (ISC). */}
                   <StrokeIcon aria-hidden="true">
                     <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
                   </StrokeIcon>
@@ -370,6 +374,7 @@ export function WorkspaceRows(props: {
   };
   const [window, setWindow] = createSignal<{ items: VirtualItem[]; height: number }>();
   const rowsActive = createMemo(() => props.active);
+  // Keep a 250 -> 125 Changed filter windowed; small and mixed lists stay eager.
   const windowed = createMemo(
     () => props.rows.length >= 100 && props.rows.every((row) => !row.directory),
   );
@@ -378,6 +383,7 @@ export function WorkspaceRows(props: {
   );
   const getItemKey = createMemo(() => {
     const rows = props.rows;
+    // Geometry updates reuse positions; replacing rows invalidates the key mapping.
     return (index: number) => rows[index]!.key;
   });
   const activeId = createMemo(() => props.workspace.activeId);
@@ -396,7 +402,11 @@ export function WorkspaceRows(props: {
   const pinned = createMemo(() => {
     const focused = rowIndexes().get(focusedKey() ?? "");
     const selected = rowIndexes().get(selectedKey() ?? "");
+    // Endpoints admit native Tab from either direction; neighbors let it keep
+    // advancing without intercepting keys or creating a second focus owner.
     const indexes = [0, props.rows.length - 1, selected];
+    // Pending actions pin only authoritative current rows; an admitted removal
+    // still disposes the button and cancels its request.
     for (const key of downloads()) {
       indexes.push(rowIndexes().get(key));
     }
@@ -412,6 +422,8 @@ export function WorkspaceRows(props: {
       return;
     }
     const items = virtualizer.getVirtualItems();
+    // A revealed scroller can still carry its last hidden (zero-height) rect
+    // until ResizeObserver runs. Keep retained rows through that empty range.
     if (items.length) {
       setWindow({ items, height: virtualizer.getTotalSize() });
     }
@@ -445,9 +457,11 @@ export function WorkspaceRows(props: {
     (next) => {
       const scroller = props.viewport;
       if (!next?.active || !scroller) {
+        // Hidden rows report zero height; do not overwrite measured sizes.
         virtualizer.setOptions({ ...virtualizer.options, useCachedMeasurements: true });
         return;
       }
+      // The virtualizer keeps removed keys; retain sizes only for current files.
       for (const key of virtualizer.itemSizeCache.keys()) {
         if (!next.indexes.has(key)) {
           virtualizer.itemSizeCache.delete(key);

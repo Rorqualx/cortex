@@ -1,12 +1,14 @@
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { isSubagentSessionRow } from "../../../../src/shared/session-list-visibility.ts";
 import type { GatewaySessionRow } from "../../api/types.ts";
 import { Icon } from "../../components/solid/icon.tsx";
 import { normalizeAgentLabel } from "../../lib/agents/display.ts";
 import { presenceViewerLabel } from "../../lib/presence-users.ts";
 import { t } from "../../lib/reactive/i18n.ts";
-import { resolveUiSessionNavigationParentKey } from "../../lib/sessions/session-key.ts";
+import {
+  isSubagentSessionKey,
+  resolveUiSessionNavigationParentKey,
+} from "../../lib/sessions/session-key.ts";
 import {
   groupSessionRows,
   type SessionRowGroup,
@@ -78,7 +80,7 @@ function groupLabel(
   return group.label ?? id;
 }
 
-type SessionListProjection = {
+export type SessionListProjection = {
   groups: SessionListGroup[];
   subagents: ReadonlyMap<string, GatewaySessionRow[]>;
   rootKeys: string[];
@@ -88,34 +90,34 @@ export function projectSessionList(
   rows: readonly GatewaySessionRow[],
   props: Pick<SessionsProps, "groupBy" | "categoryCatalog" | "agents" | "agentIdentityById">,
 ): SessionListProjection {
-  const roots: GatewaySessionRow[] = [];
-  const subagentsByKey = new Map<string, GatewaySessionRow>();
-  for (const row of rows) {
-    if (isSubagentSessionRow(row.key, row)) {
-      subagentsByKey.set(row.key, row);
-    } else {
-      roots.push(row);
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const parentOf = (row: GatewaySessionRow) => {
+    if (!isSubagentSessionKey(row.key)) {
+      return undefined;
     }
-  }
-  const rootKeys = new Set(roots.map((row) => row.key));
+    const parent = resolveUiSessionNavigationParentKey(row);
+    return parent && parent !== row.key && byKey.has(parent) ? parent : undefined;
+  };
   const subagents = new Map<string, GatewaySessionRow[]>();
-  for (const row of subagentsByKey.values()) {
-    let root = resolveUiSessionNavigationParentKey(row);
+  const nested = new Set<string>();
+  for (const row of rows) {
     const seen = new Set([row.key]);
-    while (root && subagentsByKey.has(root) && !seen.has(root)) {
+    let root = parentOf(row);
+    while (root && !seen.has(root)) {
       seen.add(root);
-      root = resolveUiSessionNavigationParentKey(subagentsByKey.get(root));
+      const next = parentOf(byKey.get(root)!);
+      if (!next) {
+        break;
+      }
+      root = next;
     }
-    if (!root || !rootKeys.has(root)) {
+    if (!root || root === row.key || !byKey.has(root) || parentOf(byKey.get(root)!)) {
       continue;
     }
-    const children = subagents.get(root);
-    if (children) {
-      children.push(row);
-    } else {
-      subagents.set(root, [row]);
-    }
+    nested.add(row.key);
+    subagents.set(root, [...(subagents.get(root) ?? []), row]);
   }
+  const roots = rows.filter((row) => !nested.has(row.key));
   const pinned = roots.filter((row) => row.pinned === true);
   const rest = roots.filter((row) => row.pinned !== true);
   const mode = props.groupBy;
@@ -133,7 +135,7 @@ export function projectSessionList(
   return {
     groups: [...(pinned.length ? [{ id: PINNED_GROUP_ID, rows: pinned }] : []), ...labeled],
     subagents,
-    rootKeys: [...rootKeys],
+    rootKeys: roots.map((row) => row.key),
   };
 }
 

@@ -2,6 +2,8 @@ import { canonicalLobsterLook, lobsterLookStyle } from "./lobster-pet-identity.t
 import { renderLobsterSvg } from "./lobster-pet-look.tsx";
 import { LOBSTER_PET_PALETTES } from "./lobster-pet-palettes.ts";
 
+// Only presentation used by our trusted lobster artwork is baked. This is not
+// an SVG importer: geometry, text and local definitions come from the renderer.
 const PRESENTATION_PROPERTIES = [
   "color",
   "fill",
@@ -34,6 +36,7 @@ const PRESENTATION_PROPERTIES = [
   "white-space",
 ] as const;
 
+/** Lazy artwork boundary; callers retain ownership of selection and composition. */
 export async function loadLobsterImage(paletteId: string): Promise<HTMLImageElement | null> {
   const palette = LOBSTER_PET_PALETTES.find((entry) => entry.id === paletteId);
   if (!palette) {
@@ -56,6 +59,7 @@ export async function loadLobsterImage(paletteId: string): Promise<HTMLImageElem
     }
     host.append(artwork);
 
+    // Use the neutral pose, not a time sample (blink/breathe have seeded delays).
     const originals = [source, ...source.querySelectorAll<SVGElement>("*")];
     for (const element of originals) {
       element.style.setProperty("animation", "none", "important");
@@ -73,6 +77,8 @@ export async function loadLobsterImage(paletteId: string): Promise<HTMLImageElem
       copy.removeAttribute("class");
       copy.removeAttribute("style");
       for (const property of PRESENTATION_PROPERTIES) {
+        // Browsers may resolve fragment paint/filter URLs against the page.
+        // Keep any definitions inside this standalone SVG, never on that page.
         const value = computed
           .getPropertyValue(property)
           .replace(/url\(["']?[^)"']*#([^)"']+)["']?\)/g, 'url("#$1")');
@@ -80,6 +86,8 @@ export async function loadLobsterImage(paletteId: string): Promise<HTMLImageElem
       }
     }
 
+    // Some canonical sprites extend past their nominal viewBox (balloon string,
+    // retro antennae). Retain them and a small halo, without square stretching.
     const bounds = source.getBBox();
     const viewBox = source.viewBox.baseVal;
     const x = Math.min(viewBox.x, bounds.x) - 4;

@@ -2,6 +2,7 @@ import { onTestFinished, vi } from "vitest";
 
 let installed = false;
 
+/** jsdom has no layout; browser tests own real picker measurement and scrolling. */
 export function installModelPickerLayout() {
   if (installed) {
     return;

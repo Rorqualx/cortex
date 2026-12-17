@@ -7,6 +7,7 @@ import { notifyGatewayWorkMetricsChanged } from "../infra/gateway-work-metrics-e
 import type { ReplyOperationObservation } from "../sessions/reply-operation-state.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
+
 type CronActiveJobState = {
   activeJobs: Map<string, CronActiveJobMarker>;
   selfRemovalOwners: WeakMap<() => void, () => CronActiveJobMarker | undefined>;
@@ -111,6 +112,7 @@ export type CronActiveJobMarker = {
   onInactive?: Set<() => void>;
   inactiveNotified?: true;
   idleAdmissionWait?: { replyOperation?: ReplyOperationObservation };
+  heartbeatWait?: symbol;
 };
 
 function getCronActiveJobState(): CronActiveJobState {
@@ -489,4 +491,31 @@ export function resetCronActiveJobs() {
   state.activeJobs.clear();
   notifyActiveCronJobWaitersIfEmpty(state);
   notifyGatewayWorkMetricsChanged();
+}
+
+export function hasActiveCronJobsExceptMarkers(markersToIgnore: readonly CronActiveJobMarker[]) {
+  const state = getCronActiveJobState();
+  const ignoredMarkers = new Set(markersToIgnore);
+  for (const marker of state.activeJobs.values()) {
+    if (!ignoredMarkers.has(marker) && isMarkerActiveInGeneration(marker, state.generation)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasActiveCronJobs() {
+  return getActiveCronJobCountForGeneration(getCronActiveJobState()) > 0;
+}
+
+export function listCronHeartbeatWaitOwners(): CronActiveJobMarker[] {
+  const state = getCronActiveJobState();
+  const activeJobMarkers: CronActiveJobMarker[] = [];
+  for (const marker of state.activeJobs.values()) {
+    if (!marker.heartbeatWait || !isMarkerActiveInGeneration(marker, state.generation)) {
+      continue;
+    }
+    activeJobMarkers.push(marker);
+  }
+  return activeJobMarkers;
 }

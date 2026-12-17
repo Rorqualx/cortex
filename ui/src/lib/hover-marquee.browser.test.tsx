@@ -98,6 +98,7 @@ describe("hover marquee lifecycle", () => {
     mount();
     const remountedLabel = show(longTitle);
     container.querySelector<HTMLElement>("a")!.focus();
+    // Native visibility and layout callbacks arm the reveal timer after reconnecting.
     await expect
       .poll(async () => {
         await vi.advanceTimersByTimeAsync(500);

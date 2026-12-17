@@ -288,6 +288,7 @@ export function SidebarPanel(
   props: { definition: SidebarPanelDefinition; visible?: boolean } & PanelHostProps,
 ) {
   const Panel = dynamic(() => embeddedPanels[props.definition.slot]);
+  // Heavy saved tabs stay cold until first shown, then retain their controls while hidden.
   const [activated] = createSignal(
     (previous = false) =>
       previous ||

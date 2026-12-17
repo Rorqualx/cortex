@@ -1,3 +1,5 @@
+// The People sections of the Access page. Each takes plain data and callbacks, so the
+// page owns all Gateway access and the sections can be restyled independently.
 import { createMemo, createSignal, For, latest, Show } from "solid-js";
 import type { AccessParams } from "./access-location.ts";
 import { roleText } from "./access-text.ts";
@@ -22,6 +24,7 @@ export function PendingRequests(props: {
   motion: PeopleMotion;
   invites: Invite[];
   reviewing?: boolean;
+  /** Display fingerprint by device key, for the device each request comes from. */
   fingerprints: ReadonlyMap<string, string>;
   disabled: boolean;
   error?: PeopleOperationError | null;
@@ -189,6 +192,7 @@ export function PendingRequests(props: {
   );
 }
 
+/** One member row; Remove asks for confirmation and says what removal does. */
 function MemberRow(props: {
   motion: PeopleMotion;
   member: Member;
@@ -300,6 +304,7 @@ function MemberRow(props: {
   );
 }
 
+/** Members: the owner, each member with devices and activity, and open invites. */
 export function Members(props: {
   selectedMember?: string;
   selectedDevice?: string;

@@ -13,6 +13,7 @@ import { skillPageForLocation, skillsRouteLocation } from "./route-location.ts";
 
 type Surface = "discovery" | "settings";
 
+/** Which skill page the address names, and the ways to open and leave one. */
 function createSkillPageRoute(options: {
   context: ApplicationContext;
   surface: () => Surface;
@@ -20,6 +21,7 @@ function createSkillPageRoute(options: {
 }) {
   const { context } = options;
   const [location, setLocation] = createSignal<RouteLocation>(context.router.getState().location);
+  // Search and hash changes keep the page value when the address still names the same skill.
   const page = createMemo(() => skillPageForLocation(location(), context.basePath), {
     equals: (left, right) =>
       left === right ||
@@ -34,6 +36,7 @@ function createSkillPageRoute(options: {
     const explicit = new URLSearchParams(skillsRouteLocation(location()).search).get("agent");
     const agentId = options.scope().agentId ?? explicit;
     const defaultId = context.agents.state.agentsList?.defaultId;
+    // Keep copied links scoped to an explicitly selected agent or to a different surface.
     return agentId && (explicit !== null || route !== listRoute() || agentId !== defaultId)
       ? `?agent=${encodeURIComponent(agentId)}`
       : "";
@@ -62,12 +65,17 @@ function createSkillPageRoute(options: {
     close(this: void) {
       context.navigate(listRoute(), { search: agentSearch(listRoute()) });
     },
+    /** Either Skills list, for the same agent. */
     navigateList(route: "skills" | "skill-settings") {
       context.navigate(route, { search: agentSearch(route) });
     },
   };
 }
 
+/**
+ * A skill's page reads what it shows on its own: the card for an installed skill, the registry
+ * detail for a ClawHub skill. Each read is scoped to the connection, agent and revision.
+ */
 function createSkillPageReads(options: {
   page: () => SkillPageRef | null;
   scope: () => {
@@ -108,6 +116,7 @@ function createSkillPageReads(options: {
     }
     const cardRequest =
       skillKey && current.skill?.skillCard?.present ? `${skillKey}\u0000${scope}` : "";
+    // An accepted report can invalidate the cached card on the same page and agent.
     if (
       skillKey &&
       cardRequest &&
@@ -134,6 +143,7 @@ function createSkillPageReads(options: {
   return {
     readSnapshot,
     synchronizeReads,
+    /** The open page reads again once its scope settles, for a new agent or connection. */
     reset() {
       cardScope = "";
       clawhubScope = "";
@@ -141,6 +151,7 @@ function createSkillPageReads(options: {
   };
 }
 
+/** The skill pages of one Skills surface: the address, the reads, and the open installed key. */
 export function createSkillPages(options: {
   context: ApplicationContext;
   surface: () => Surface;
@@ -166,6 +177,7 @@ export function createSkillPages(options: {
     openInstalled: (skillKey) => {
       options.setOpenedKey(skillKey);
       if (skillKey) {
+        // The page needs the stored API key's source; read config only once one opens.
         void options.context.runtimeConfig.ensureDisplayLoaded();
       }
     },

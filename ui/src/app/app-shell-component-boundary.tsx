@@ -22,6 +22,7 @@ const ModalLoadState = lazy(async () => {
   return { default: LazyElementModal };
 });
 
+/** A cold failure still needs the dialog's registration; its own failure stays visible inline. */
 export function ShellLoadState(props: {
   state: LazyElementState;
   onRetry: () => void;
@@ -39,6 +40,7 @@ export function ShellLoadState(props: {
   );
 }
 
+/** Optional chrome owns loading/error presentation, without taking shell action custody. */
 export function ShellComponentBoundary(props: {
   children: Element;
   label: string;
@@ -129,6 +131,7 @@ export function ShellComponentBoundary(props: {
   );
 }
 
+/** Requested components remain resident; readiness comes only from their mounted hosts. */
 export function ShellRequestedComponent(props: {
   host: ShellComponentHost;
   component: ShellComponent;

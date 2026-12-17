@@ -16,13 +16,8 @@ import { getPluginToolMeta } from "../plugins/tool-metadata.js";
 import { isPlainObject } from "../utils.js";
 import { runAgentToolSourceExecutionGuard } from "./agent-tool-source-execution-guard.js";
 import type { HookContext } from "./agent-tools.before-tool-call.js";
-import {
-  buildBlockedToolResult,
-  isToolWrappedWithBeforeToolCallHook,
-  recordAdjustedParamsForToolCall,
-  recordStructuredReplayTrustForToolCall,
-  runBeforeToolCallHook,
-} from "./agent-tools.before-tool-call.js";
+import { buildBlockedToolResult, isToolWrappedWithBeforeToolCallHook, recordStructuredReplayTrustForToolCall, runBeforeToolCallHook } from "./agent-tools.before-tool-call.js";
+import { recordAdjustedParamsForToolCall } from "./agent-tools.before-tool-call.state.js";
 import {
   finalizeBeforeToolCallExecutionParams,
   prepareBeforeToolCallExecutionParams,
@@ -141,6 +136,72 @@ function attachAdapterExecutionPreparer<T extends ToolDefinition>(definition: T)
   );
 }
 
+const CLIENT_TOOL_NAME_CONFLICT_PREFIX = "client tool name conflict:";
+
+export function findClientToolNameConflicts(params: {
+  tools: ClientToolDefinition[];
+  existingToolNames?: Iterable<string>;
+}): string[] {
+  const existingNormalized = new Set<string>();
+  for (const name of params.existingToolNames ?? []) {
+    const trimmed = name.trim();
+    if (trimmed) {
+      existingNormalized.add(normalizeToolPolicyName(trimmed));
+    }
+  }
+
+  const conflicts = new Set<string>();
+  const seenClientNames = new Map<string, string>();
+  for (const tool of params.tools) {
+    const rawName = (tool.function?.name ?? "").trim();
+    if (!rawName) {
+      continue;
+    }
+    const normalizedName = normalizeToolPolicyName(rawName);
+    if (existingNormalized.has(normalizedName)) {
+      conflicts.add(rawName);
+    }
+    const priorClientName = seenClientNames.get(normalizedName);
+    if (priorClientName) {
+      conflicts.add(priorClientName);
+      conflicts.add(rawName);
+      continue;
+    }
+    seenClientNames.set(normalizedName, rawName);
+  }
+  return Array.from(conflicts);
+}
+
+export function createClientToolNameConflictError(conflicts: string[]): Error {
+  return new Error(`${CLIENT_TOOL_NAME_CONFLICT_PREFIX} ${conflicts.join(", ")}`);
+}
+
+/** Detect client tool conflict errors without depending on object identity. */
+export function isClientToolNameConflictError(err: unknown): err is Error {
+  return err instanceof Error && err.message.startsWith(CLIENT_TOOL_NAME_CONFLICT_PREFIX);
+}
+
+/** Sorts tools by name in code-unit order for deterministic serialization. */
+function sortToolsByName<T extends { name?: string; function?: { name?: string } }>(
+  tools: T[],
+): T[] {
+  // `.map()` preserves input array order, so tool blocks serialize in whatever
+  // order the caller assembled the tools — identical tool subsets built from
+  // different sources produced different prompt tool blocks and missed
+  // provider-side prompt-prefix cache hits. Sorting at this boundary makes the
+  // serialized tool list a pure function of the tool set. Array#sort is stable,
+  // and duplicate names are rejected elsewhere (client-tool conflict checks),
+  // so the result is fully deterministic.
+  const nameOf = (tool: T): string =>
+    (tool.function ? (tool.function.name ?? "") : (tool.name ?? "")) || "";
+  return [...tools].sort((a, b) => {
+    const an = nameOf(a);
+    const bn = nameOf(b);
+    return an < bn ? -1 : an > bn ? 1 : 0;
+  });
+}
+
+/** Convert executable agent tools into session definitions with hook handling. */
 export function toToolDefinitions(
   tools: AnyAgentTool[],
   hookContext?: HookContext,
@@ -148,7 +209,7 @@ export function toToolDefinitions(
 ): ToolDefinition[] {
   const resolveAbortSignal = (signal?: AbortSignal) =>
     signal && abortSignal ? AbortSignal.any([signal, abortSignal]) : (signal ?? abortSignal);
-  return tools.map((tool) => {
+  return sortToolsByName(tools).map((tool) => {
     const name = tool.name || "tool";
     const toolOwnerPluginId = getPluginToolMeta(tool)?.pluginId;
     const normalizedName = normalizeToolPolicyName(name);
@@ -343,7 +404,7 @@ export function toClientToolDefinitions(
   hookContext?: HookContext,
 ): ToolDefinition[] {
   const recorder = typeof onClientToolCall === "object" ? onClientToolCall : undefined;
-  return tools.map((tool) => {
+  return sortToolsByName(tools).map((tool) => {
     const func = tool.function;
     const definition = {
       name: func.name,

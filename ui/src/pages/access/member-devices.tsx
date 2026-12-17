@@ -86,6 +86,7 @@ function DeviceRow(props: MemberDevicesProps & { device: MemberDevice }) {
   );
 }
 
+/** Device details stay with their member; the page owns the signed removal. */
 export function MemberDevices(props: MemberDevicesProps) {
   return (
     <>

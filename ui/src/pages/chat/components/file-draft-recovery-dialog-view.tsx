@@ -21,6 +21,7 @@ export function FileDraftRecoveryDialog(props: {
   settled: () => boolean;
   finish: () => void;
 }) {
+  // Review the opening batch; successful discards remove entries from this dialog.
   const initialDrafts = untrack(() => [...props.drafts]);
   let keepButton!: HTMLButtonElement;
   const [remaining, setRemaining] = createStore(initialDrafts, { shallow: true });

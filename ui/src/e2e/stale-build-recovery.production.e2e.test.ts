@@ -23,6 +23,7 @@ const suite = createControlUiE2eSuite({
     const currentBuild = prebuilt?.root ?? inject("controlUiE2eBuildRoot");
     const gateway = await createOpenClawTestInstance({
       name: "protocol-mismatch-recovery",
+      // The producer owns these public runtime bytes; never trigger private-QA preparation.
       ...(prebuilt ? { entrypoint: ["dist/index.js"] } : {}),
     });
     try {
@@ -43,6 +44,7 @@ const suite = createControlUiE2eSuite({
       await buildProductionControlUiE2e(obsoleteRoot, "obsolete-protocol-build", {
         protocolVersion: PROTOCOL_VERSION + 1,
       });
+      // Both deployments keep their hashed assets; only the served document changes.
       await cp(path.join(currentRoot, "assets"), path.join(obsoleteRoot, "assets"), {
         recursive: true,
       });
@@ -98,6 +100,8 @@ suite.define(() => {
           if (frame.type === "res" && ids.has(frame.id)) {
             outcomes.push(frame);
             if (!frame.ok) {
+              // Publish the complete current document before forwarding the real rejection.
+              // The custom asset root revalidates files rather than caching bundled bytes.
               copyFileSync(
                 path.join(currentRoot, "index.html"),
                 path.join(obsoleteRoot, "index.html"),

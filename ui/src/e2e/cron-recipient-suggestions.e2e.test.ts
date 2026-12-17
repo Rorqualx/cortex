@@ -93,6 +93,7 @@ suite.define(() => {
       const retry = await gateway.waitForRequest("cron.update", { after: retryCount });
       expect(retry.params).toEqual(params);
 
+      // Have the fixture return the submitted recipient on the next load.
       const saved = {
         ...job,
         configRevision: "digest-v2",

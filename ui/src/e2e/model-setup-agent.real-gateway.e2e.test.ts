@@ -21,6 +21,7 @@ const suite = createControlUiE2eSuite({
     fixture = await startProviderBrowserLoginFixture({
       firstRun: true,
       agents: {
+        // The local provider supplies the Accounts section. Chat still needs provider sign-in.
         defaults: { modelPolicy: { allow: [`${loginProvider}/*`] } },
         entries: {
           main: { identity: { name: "Atlas" } },

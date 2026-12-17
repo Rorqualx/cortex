@@ -3,7 +3,6 @@ export const databaseWorkerExtensionTestRoots = [
   "extensions/memory-core",
   "extensions/skill-workshop",
   "extensions/team-reports",
-  "extensions/workboard",
 ];
 
 export const databaseWorkerExtensionTestFiles = [

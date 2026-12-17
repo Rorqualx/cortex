@@ -20,6 +20,7 @@ import { containsAsciiControlCharacter } from "@openclaw/normalization-core/stri
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 import { Type, type Static } from "typebox";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
+import { evaluateWebPolicy, loadPolicy } from "../../exec-policy/index.js";
 import { sha256Hex } from "../../infra/crypto-digest.js";
 import type { GuardedFetchResult } from "../../infra/net/fetch-guard.js";
 import {

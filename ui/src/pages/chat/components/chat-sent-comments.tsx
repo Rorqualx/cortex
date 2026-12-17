@@ -114,6 +114,7 @@ function SentComments(props: {
   const sources = () => props.sources;
   const inline = createMemo(() => Boolean(props.inline));
   const [revealed, setRevealed] = createSignal(false);
+  // Ignore fallback JSX identity: sibling cards must not restart these reads.
   const request = createMemo(
     () => {
       const current = sources();
@@ -140,6 +141,7 @@ function SentComments(props: {
       return source.snapshot?.value?.preview ?? previous?.[index];
     });
     if (!inline() && !revealed()) {
+      // A warm preview does not open the contents of a collapsed comment chip.
       return values.map((value) => (value === null ? null : undefined));
     }
     const controller = new AbortController();
@@ -167,6 +169,7 @@ function SentComments(props: {
                 source.snapshot.value = comment
                   ? { preview: comment, src: source.src!, sizeBytes: source.sizeBytes }
                   : undefined;
+                // The shared media owner bounds idle successes across virtual-row remounts.
                 source.snapshot.retainUntil = comment ? Infinity : undefined;
               }
               return { index, comment };
@@ -174,6 +177,7 @@ function SentComments(props: {
         );
       }
     });
+    // Retain the accepted quote through remounts and ticket renewal while the new source is read.
     return (async function* () {
       yield values;
       while (pending.size) {

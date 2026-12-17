@@ -53,6 +53,7 @@ export function usageState(
   return { base, usage, setFilters, setDisplay, onChange, onDatesChange };
 }
 
+/** Open a Usage menu through its real trigger and optional field submenu. */
 function openUsageMenu(
   root: Pick<ParentNode, "querySelector">,
   name: "filter" | "display",
@@ -67,6 +68,7 @@ function openUsageMenu(
     menu.addEventListener(
       "overlay-show",
       () => {
+        // JSDOM has no scrolling layout; exercise real Menu opening and selection.
         for (const item of menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')) {
           item.scrollIntoView = vi.fn();
         }

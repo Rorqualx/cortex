@@ -15,6 +15,7 @@ export default function SidebarSessionRename(props: {
   currentSession: SidebarRecentSession;
   onClose(): void;
 }) {
+  // Presentation is bound to the instance captured by the double-click, not a later row.
   const target = props.session;
   const context = props.host.sessionDataContext;
   const sessions = context?.sessions;
@@ -63,6 +64,8 @@ export default function SidebarSessionRename(props: {
       close();
       return;
     }
+    // Enter and its ensuing blur share one in-flight submission. The same input
+    // retains the rejected draft; expected errors remain owned by the organizer.
     pending = true;
     setSaving(true);
     try {

@@ -35,6 +35,7 @@ export async function expectAttachmentErrorToast(toast: Locator, minimumContrast
     };
   });
   const colors = await toast.page().evaluate(resolveRenderedColors, raw);
+  // The icon carries the only error signal; the card keeps the neutral surface.
   expect(colors.icon).toEqual(colors.danger);
   expect(colors.foreground).not.toEqual(colors.danger);
   expect(colors.background).toEqual(colors.neutral);

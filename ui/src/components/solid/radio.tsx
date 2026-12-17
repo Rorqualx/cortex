@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import "./radio.css";
 
+/** The single-choice mark for rows that own `role="radio"`; they pass their state in. */
 export function RadioMark(props: { checked?: boolean; disabled?: boolean; class?: string }) {
   return (
     <span
@@ -12,6 +13,11 @@ export function RadioMark(props: { checked?: boolean; disabled?: boolean; class?
   );
 }
 
+/**
+ * A native radio wrapped in its label, so clicking the text checks it, the
+ * accessible name comes from the children, and same-`name` inputs keep the
+ * browser's arrow-key group behavior. The input itself wears the mark.
+ */
 export function Radio(props: {
   name: string;
   value?: string;

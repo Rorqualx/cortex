@@ -157,6 +157,7 @@ export function createPluginDiscovery(gateway: PluginDiscoveryGateway, onChange:
       }
       const entries = new Map(state.result.items.map((item) => [item.id, item]));
       for (const item of page.items) {
+        // Cursor projections replace first-page placeholders with current Gateway local state.
         entries.set(item.id, item);
       }
       const items = [...entries.values()];
@@ -207,6 +208,9 @@ export function createPluginDiscovery(gateway: PluginDiscoveryGateway, onChange:
     state.remoteError = page.remoteError ?? null;
     if (page.overview) {
       overview = page.remoteError ? null : page;
+      // The overview is already fetched for cards. Use its canonical categories
+      // if it beats the lightweight read (including older ClawHub servers that
+      // cannot serve that endpoint), and retire the slower request.
       if (page.categories) {
         categoriesTask.reset();
         state.categories = page.categories;
@@ -294,6 +298,7 @@ export function createPluginDiscovery(gateway: PluginDiscoveryGateway, onChange:
     state.loadMoreError = null;
     loadMoreTask.reset();
     if (isGroupedOverview() && overview) {
+      // Retire the search before restoring the overview; late results belong to the old intent.
       browseTask.reset();
       applyPage(overview);
       onChange();
@@ -329,6 +334,7 @@ export function createPluginDiscovery(gateway: PluginDiscoveryGateway, onChange:
       );
     },
     invalidate(): void {
+      // Reconnects reload the latest input without replaying its manual observation.
       disconnect();
       committedQuery = state.query.trim();
       state.result = null;
@@ -345,6 +351,7 @@ export function createPluginDiscovery(gateway: PluginDiscoveryGateway, onChange:
     disconnect,
     inventoryChanged: () => previews?.fill(),
     async refresh(): Promise<void> {
+      // Inventory publication and explicit refresh retire cached local installation facts.
       retireOverview();
       await loadSelection();
     },
@@ -397,6 +404,7 @@ export function createPluginDiscovery(gateway: PluginDiscoveryGateway, onChange:
         state.category = null;
       }
       cancelSearch();
+      // Canceling a debounce can leave reset filters whose results still need loading.
       if (
         nextQuery === committedQuery &&
         !resetFilters &&
@@ -415,6 +423,7 @@ export function createPluginDiscovery(gateway: PluginDiscoveryGateway, onChange:
       const read = Promise.withResolvers<PageReadResult>();
       const timer = setTimeout(() => {
         search = null;
+        // Only a newly settled query records a manual search.
         const manual = nextQuery !== committedQuery && nextQuery.length >= 2;
         committedQuery = nextQuery;
         void loadSelection(manual);

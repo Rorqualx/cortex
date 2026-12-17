@@ -25,6 +25,7 @@ registerEnglishCatalog(registerChatGoalsOptionalEnglish);
 
 const GOAL_REQUEST_TIMEOUT_MS = 30_000;
 
+/** Goal writes are idempotent by state, so one retry after a lost ACK is safe. */
 export async function executeChatGoalOperation(
   host: ChatHost,
   operation: {
@@ -83,6 +84,7 @@ export async function executeChatGoalOperation(
       entry.sessionId === sessionId &&
       (entry.agentId === undefined || entry.agentId === rowAgentId),
   );
+  // A newer event or a replacement goal wins over a delayed mutation response.
   if (
     row?.goal?.id === params.goalId &&
     (!result.goal || result.goal.updatedAt >= row.goal.updatedAt)

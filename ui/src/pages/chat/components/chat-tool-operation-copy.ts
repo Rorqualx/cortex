@@ -27,10 +27,12 @@ export function defaultAutomationLabel() {
 
 function readMessageReceipt(card: ToolCard): Record<string, unknown> | undefined {
   const details = asNullableRecord(card.details);
+  // History projects only a few fields from details; the channel receipt stays in the JSON output.
   const receipt = {
     ...safeParseJsonRecord(unwrapToolResultTextForDisplay(card.outputText ?? "")),
     ...(asNullableRecord(asNullableRecord(details?.result)?.details) ?? details),
   };
+  // Telegram can echo the attempted change in a refusal. None of those fields confirms an effect.
   if (receipt.ok === false) {
     return { ok: false };
   }
@@ -54,6 +56,7 @@ function describedNodeName(selector: unknown, details: unknown): string | undefi
   if (!/^\p{L}[\p{L}\p{M}\p{N} '’-]*$/u.test(node)) {
     return undefined;
   }
+  // IDs, their prefixes and IPs cannot contain spaces. A single token needs a recorded name.
   if (node.includes(" ")) {
     return node;
   }
@@ -74,6 +77,7 @@ function completedMediaGenerationPhase(card: ToolCard, kind: string) {
   if (Array.isArray(receipt?.attachments)) {
     return receipt.async !== true && receipt.attachments.length > 0 ? "done" : "action";
   }
+  // History may keep only the producer's opening sentence (after an optional review notice).
   const output = unwrapToolResultTextForDisplay(card.outputText ?? "");
   const startedKind =
     /^(?:Review-before-delivery is enabled\.[^\n]*\n)?Background task started for (image|music|video) generation \([^\s()]+\)\./u.exec(
@@ -100,6 +104,7 @@ function completedCrabboxPhase(card: ToolCard, operation: "create" | "stop") {
   if (operation === "stop" && receipt?.stopped === true && asNullableRecord(receipt.environment)) {
     return "done";
   }
+  // History can omit structured details but retain the tool's result sentence.
   const output = unwrapToolResultTextForDisplay(card.outputText ?? "");
   if (operation === "create") {
     if (/^Reusing Crabbox \S+\.(?:\r?\n|$)/u.test(output)) {
@@ -116,6 +121,7 @@ function completedCrabboxPhase(card: ToolCard, operation: "create" | "stop") {
     : "action";
 }
 
+// These labels describe the publication, not merely a successful tool call.
 const knowledgePublicationTools = new Set([
   "knowledge_annotate",
   "knowledge_correct",
@@ -144,6 +150,7 @@ function knowledgePublicationQualifier(receipt: Record<string, unknown> | null |
     case "rejected":
       return "operationNotApplied";
     case undefined:
+      // Only a published agent receipt omits state and carries the new revision and full hash.
       if (
         typeof receipt?.id === "string" &&
         /^\S{1,96}$/u.test(receipt.id) &&
@@ -200,6 +207,7 @@ export function catalogToolOperation(
   }
   const model = name === "session_status" ? normalizeOptionalString(args?.model) : undefined;
   if (model) {
+    // This overload can set an override. A status label would imply a read-only call.
     return {
       label: t("chat.toolCards.namedOperation", {
         action: resolveToolDisplayIdentity(call.name).label,
@@ -209,6 +217,7 @@ export function catalogToolOperation(
       showOutcome: true,
     };
   }
+  // A completed tool call is not a delivery receipt. A turn can also finish without a reply.
   if (outcome === "succeeded" && (name === "conversations_send" || name === "conversations_turn")) {
     const status =
       asNullableRecord(card.details)?.status ??
@@ -317,6 +326,7 @@ export function catalogToolOperation(
         ? "done"
         : "action";
   if (name === "session_project" && operation === "move" && phase === "done") {
+    // The call yields before checkout preparation. Only the move result confirms the change.
     const status =
       asNullableRecord(card.details)?.status ?? safeParseJsonRecord(card.outputText ?? "")?.status;
     phase = status === "started" ? "requested" : status === "moved" ? "done" : "action";
@@ -330,6 +340,7 @@ export function catalogToolOperation(
   if (name === "message" && operation === "reply" && phase === "done") {
     const receipt = readMessageReceipt(card);
     const messageId = normalizeOptionalString(receipt?.messageId);
+    // repliedTo is the parent. The iMessage bridge can return "ok" or "unknown" without a new ID.
     if (
       !normalizeOptionalString(receipt?.repliedTo) ||
       !messageId ||
@@ -342,6 +353,7 @@ export function catalogToolOperation(
   }
   const remember = name === "knowledge_remember";
   if (phase === "done" && (remember || knowledgePublicationTools.has(name))) {
+    // The dispatcher retains the called tool's structured result even when history omits its text.
     const details = asNullableRecord(card.details);
     const structured = asNullableRecord(asNullableRecord(details?.result)?.details) ?? details;
     const result =
@@ -350,6 +362,7 @@ export function catalogToolOperation(
         ? structured
         : safeParseJsonRecord(unwrapToolResultTextForDisplay(card.outputText ?? ""));
     const receipt = remember ? asNullableRecord(result?.receipt) : result;
+    // All duplicates need no publication. An "inserted" item alone does not prove a save.
     const allDuplicates =
       remember &&
       result?.receipt === null &&
@@ -388,6 +401,7 @@ export function catalogToolOperation(
           : "checked";
     }
   }
+  // Searches and page reads stay distinguishable by what they looked for.
   const queryBatch =
     name === "web_search" && Array.isArray(args?.queries) && args.queries.length > 1;
   const input =
@@ -418,6 +432,7 @@ export function catalogToolOperation(
     ? t("chat.toolCards.namedOperation", { action: label, name: target })
     : label;
   const hasTarget = Boolean(query || target);
+  // A publication receipt qualifies a completed call; the row's outcome slot covers the rest.
   return qualifier
     ? { label: t(`chat.toolCards.${qualifier}`, { action: named }), hasTarget }
     : { label: named, hasTarget, showOutcome: true };

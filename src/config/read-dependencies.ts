@@ -59,6 +59,8 @@ const dependencies: Record<string, Dependency> = {
   surfaces: "unknown",
   proxy: "unknown",
   audit: "unknown",
+  attestation: "unknown",
+  compression: "unknown",
 } satisfies Record<Exclude<keyof OpenClawConfig, keyof typeof otherReaders>, Dependency>;
 
 export function configPathAffectsReader(path: string, reader: Reader): boolean {

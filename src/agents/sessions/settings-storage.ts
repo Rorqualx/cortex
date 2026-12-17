@@ -68,6 +68,9 @@ export interface Settings {
   transport?: TransportSetting;
   steeringMode?: "all" | "one-at-a-time";
   followUpMode?: "all" | "one-at-a-time";
+  // When true, a follow-up aborts in-flight preemptable tools (e.g. bash) so it
+  // reaches the model before the current tool batch finishes. Default: false.
+  preemptOnSteer?: boolean;
   theme?: string;
   compaction?: CompactionSettings;
   branchSummary?: BranchSummarySettings;

@@ -1,9 +1,11 @@
+import { extractLeadingHttpStatus } from "../../shared/assistant-error-format.js";
 import { classifyFailoverReasonCore, classifyFailoverSignalCore } from "./classify-core.js";
 import {
   classifyProviderPluginError,
   type PreparedProviderFailoverOwner,
 } from "./provider-patterns.js";
 import type { FailoverClassification, FailoverReason, FailoverSignal } from "./signal.js";
+
 export { isUnclassifiedNoBodyHttpSignal } from "./classification-rules.js";
 export { isLikelyContextOverflowError } from "./context-overflow.js";
 export {
@@ -35,3 +37,13 @@ export function classifyFailoverReason(
     classifyProviderPluginError({ ...context, providerPlugin: opts?.providerPlugin }),
   );
 }
+export function isFailoverErrorMessage(raw: string, opts?: { provider?: string }): boolean {
+  return classifyFailoverReason(raw, opts) !== null;
+}
+
+export function isTransientHttpError(raw: string): boolean {
+  const status = extractLeadingHttpStatus(raw.trim());
+  return status != null && (status.code === 499 || (status.code >= 500 && status.code < 600));
+}
+export { isCloudCodeAssistFormatError } from "./classify-core.js";
+export { isContextOverflowError } from "./context-overflow.js";

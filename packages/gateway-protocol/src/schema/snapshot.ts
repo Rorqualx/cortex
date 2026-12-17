@@ -57,7 +57,26 @@ const HealthSessionSummarySchema = closedObject({
   ),
 });
 
-const HealthSnapshotSchema = closedObject({
+/** Payload broadcast on the `presence` event; full snapshot, not a delta. */
+export const PresenceEventSchema = closedObject({
+  presence: Type.Array(PresenceEntrySchema),
+});
+
+/** Version metadata describing an available OpenClaw update. */
+export const UpdateAvailableDataSchema = closedObject({
+  currentVersion: NonEmptyString,
+  latestVersion: NonEmptyString,
+  channel: NonEmptyString,
+});
+
+/** Payload broadcast on the `update.available` event; null clears a prior notice. */
+export const UpdateAvailableEventSchema = closedObject({
+  updateAvailable: Type.Union([UpdateAvailableDataSchema, Type.Null()]),
+});
+
+export const HealthSnapshotSchema = closedObject({
+  // Every field is optional because hello snapshots use an empty object until
+  // the asynchronous health producer has populated the cache.
   ok: Type.Optional(Type.Literal(true)),
   coreReady: Type.Optional(Type.Boolean()),
   ts: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -195,7 +214,8 @@ const HealthSnapshotSchema = closedObject({
   sessions: Type.Optional(HealthSessionSummarySchema),
 });
 
-const SessionDefaultsSchema = closedObject({
+/** Default session routing keys included in initial gateway snapshots. */
+export const SessionDefaultsSchema = closedObject({
   defaultAgentId: NonEmptyString,
   modelConfigured: Type.Optional(Type.Boolean()),
   ownership: Type.Optional(AgentOwnershipSchema),
@@ -231,3 +251,5 @@ export const SnapshotSchema = closedObject({
 export type Snapshot = Static<typeof SnapshotSchema>;
 export type PresenceEntry = Static<typeof PresenceEntrySchema>;
 export type StateVersion = Static<typeof StateVersionSchema>;
+export type PresenceEvent = Static<typeof PresenceEventSchema>;
+export type UpdateAvailableEvent = Static<typeof UpdateAvailableEventSchema>;

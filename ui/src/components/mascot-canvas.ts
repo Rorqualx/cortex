@@ -1,4 +1,5 @@
 /* oxlint-disable unicorn/no-array-fill-with-reference-type -- CanvasRenderingContext2D.fill is not Array.fill. */
+// Canvas-only rendering for the canonical 120x120 Clawd vector.
 import {
   clampMascotValue as clamp,
   mascotBell as bell,
@@ -322,6 +323,7 @@ function drawEffect(ctx: CanvasRenderingContext2D, pose: MascotPose, palette: Ma
   }
 }
 
+/** Draw one pose. Whole-body float is applied by the host to avoid canvas clipping. */
 export function drawMascot(
   pose: MascotPose,
   palette: MascotPalette,

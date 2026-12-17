@@ -7,6 +7,8 @@ import {
 } from "./model-gateway.test-support.ts";
 import { openTencentTokenHubKeyForm } from "./model-providers.test-support.ts";
 
+// A first-run agent has no model. Adding a provider's API key from Models must end in a chat
+// that answers, without a detour through Set up a model.
 const chatRequests: { hasAuth: boolean }[] = [];
 const fixture = createModelGatewayFixture({
   name: "Adding the first provider ends in a working chat",
@@ -18,6 +20,7 @@ const fixture = createModelGatewayFixture({
     plugins: { allow: ["tencent"] },
     models: {
       providers: {
+        // No inline model list: a listed loopback endpoint is a keyless local server.
         "tencent-tokenhub": {
           baseUrl: `${base}/v1`,
           api: "openai-completions",
@@ -43,7 +46,8 @@ suite.define(() => {
         let clicks = 0;
         const started = Date.now();
         const form = await openTencentTokenHubKeyForm(page);
-        clicks += 2;
+        clicks += 2; // Connect, then choose the TokenHub key.
+        // A provider with config still shows its display name, not its config id.
         expect((await form.locator(".oc-dialog__title").textContent())?.trim()).toBe(
           "Tencent TokenHub",
         );
@@ -51,6 +55,7 @@ suite.define(() => {
         await form.getByRole("button", { name: "Save provider", exact: true }).click();
         clicks++;
 
+        // The dialog ends on a model that passed the same check as Test & use.
         const startChat = form.getByRole("button", { name: /^Start a new chat with / });
         await startChat.waitFor({ timeout: 30_000 });
         expect(await form.textContent()).toContain("is ready to chat.");

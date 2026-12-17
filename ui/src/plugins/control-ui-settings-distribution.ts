@@ -8,4 +8,5 @@ export type ControlUiSettingsDistribution = Pick<
   settingsViews: readonly PluginManifestControlUiSettingsView[];
 };
 
+// The Vite adapter adds the packaged row declarations only to Settings consumers.
 export const controlUiSettingsDistributions: readonly ControlUiSettingsDistribution[] = [];

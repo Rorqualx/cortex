@@ -137,6 +137,7 @@ async function openOutputs(details: Locator) {
     await summary.click();
   }
   await details.getByRole("button", { name: "View all", exact: true }).waitFor();
+  // The row is visible before its disclosure finishes changing height.
   await waitForLayoutSettled(details.page(), '[data-details-group="outputs"]');
 }
 
@@ -195,6 +196,7 @@ suite.define(() => {
           );
           await writeFile(path.join(suite.artifactDir, "empty.png"), shot.png);
         }
+        // A late first row must use the live layout transition, not cached restoration.
         const gutterEntrances = await frame.evaluateHandle((el) => {
           const events: string[] = [];
           el.addEventListener("transitionrun", (event) => {
@@ -228,6 +230,7 @@ suite.define(() => {
         expect(right(await layoutBox(transcript))).toBeLessThanOrEqual(panel.x);
         expect(right(panel)).toBeLessThanOrEqual((await layoutBox(home)).x);
 
+        // At 1650px Home leaves 1158px for chat, below the old 1200px cutoff.
         await page.setViewportSize({ width: 1650, height: 960 });
         await waitForLayoutSettled(page, ".assistant-panel--right, .chat-main__conversation-frame");
         expect(await details.getAttribute("role")).toBe("complementary");
@@ -315,6 +318,7 @@ suite.define(() => {
       await setup(page);
       await selectChatLayoutAction(page, /^Swap /);
       await page.locator('[data-panel-slot="dashboard"][data-region="main"]').waitFor();
+      // The main conversation occupies the side region immediately after swapping.
       await expectBesidePanel(page, await openChatDetails(page));
       for (const side of ["Files", "Terminal", "Side chat"]) {
         await openChatSidePanelType(page, side);

@@ -44,6 +44,7 @@ export function handleShellMetadataEvent(
       modelInvalidation ?? "preserve",
       {
         commandsChanged,
+        // Fulfillment observations change speed hints, not session descriptor facts.
         refreshSessionFacts: metadataChange?.authChanged !== false,
       },
     );

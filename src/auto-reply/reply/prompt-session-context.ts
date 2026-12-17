@@ -46,7 +46,8 @@ function normalizePromptRouteChannel(raw?: string | null): string | undefined {
   return normalized && normalized !== "none" ? normalized : undefined;
 }
 
-function isStoredConversationRoute(params: {
+/** Whether an explicit route names the stored conversation, before inheritance fills coordinates. */
+export function isStoredConversationRoute(params: {
   channel?: string;
   to?: string;
   accountId?: string;

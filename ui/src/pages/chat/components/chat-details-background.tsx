@@ -33,7 +33,9 @@ registerEnglishCatalog(registerChatDetailsEnglish);
 type Props = {
   details: ChatDetailsProps;
   presented: boolean;
+  /** Desktop renders its own process list; other consumers retain the native summary. */
   showProcesses?: boolean;
+  /** Supplied only by the native desktop composition; mobile keeps its own body. */
   desktopSubagents?: {
     expanded: boolean;
     onExpandedChange: (expanded: boolean) => void;
@@ -43,8 +45,10 @@ type Props = {
 type State = "running" | "queued" | "failed" | "stopped" | "done";
 type Tally = Record<State, number>;
 
+// The bar fills settled work from the start; the text leads with what is still going.
 const SEGMENTS = ["done", "failed", "stopped", "running", "queued"] as const;
 const SUMMARY = ["running", "queued", "done", "failed", "stopped"] as const;
+// Rows list what still needs attention first: live work, then failures.
 const ORDER: Record<State, number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
 const subagentState = (row: ChatSubagentActivityRow): State =>
@@ -73,6 +77,10 @@ function BackgroundMore(props: {
   );
 }
 
+/**
+ * One collapsible kind of background work. The heading keeps the observed counts
+ * and their bar visible while collapsed; the body previews the first rows.
+ */
 function BackgroundGroup(props: {
   kind: "subagents" | "processes";
   title: string;
@@ -158,6 +166,7 @@ function BackgroundGroup(props: {
   );
 }
 
+/** Keep the native fallback's tally/actions while giving desktop the same reveal. */
 function DesktopBackgroundGroup(props: {
   kind: "subagents" | "processes";
   desktop: NonNullable<Props["desktopSubagents"]>;
@@ -194,6 +203,7 @@ function DesktopBackgroundGroup(props: {
   );
 }
 
+/** The subagents and background processes this session started, as two groups. */
 export function ChatDetailsBackground(
   props: Props,
   processes: () => ProcessesPanelData | undefined,
@@ -326,6 +336,7 @@ export function ChatDetailsBackground(
   );
 }
 
+/** Render the native host's shared process observation. */
 function DetailsProcesses(
   props: Pick<Props, "details" | "presented"> & {
     processes: () => ProcessesPanelData | undefined;

@@ -121,7 +121,7 @@ function readDeclaredName(fd: number, size: number): string | undefined {
   return undefined;
 }
 
-function readSkillFileSync(params: {
+export function readSkillFileSync(params: {
   rootRealPath: string;
   filePath: string;
   maxBytes?: number;

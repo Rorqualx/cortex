@@ -11,6 +11,7 @@ export type ProjectionResourceSnapshot = {
   scans: Record<string, ProjectionScanCounts>;
 };
 
+/** Benchmark-only native-boundary instrumentation; never constructed in CPU mode. */
 export function createProjectionResourceProbe() {
   const sources: ProjectionResourceSnapshot["sources"] = {};
   const scans: ProjectionResourceSnapshot["scans"] = {};
@@ -101,6 +102,7 @@ export function createProjectionResourceProbe() {
       callbacks: 0,
       cleanupCalls: 0,
     });
+    // Preserve Set-style duplicate callback identity at the native boundary.
     const entries = new WeakMap<
       object,
       { callback: (...args: unknown[]) => unknown; active: boolean }

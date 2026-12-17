@@ -21,6 +21,7 @@ const input = (kind: string, container: Element = host) =>
   container.querySelector<HTMLInputElement>(`.agent-chat__${kind}-input`)!;
 const clickSpy = (element: HTMLElement) =>
   vi.spyOn(element, "click").mockImplementation(() => undefined);
+// The menu body is lazy; a cold transform on a loaded CI shard can outlast waitForSolid.
 beforeAll(() => import("./chat-composer-plus-menu-content.tsx"));
 
 beforeEach(() => {
@@ -179,6 +180,7 @@ it.each(
     expect(photoInput.hasAttribute("capture")).toBe(false);
     expect(input("file").hasAttribute("accept")).toBe(false);
     await camera.updateComplete;
+    // A callback retained from the earlier render would now reject this picker.
     initialProps.disabled = true;
     await draw({ ...initialProps, disabled: false });
     const clickNative = clickSpy(nativeInput);

@@ -30,6 +30,8 @@ type Surface = {
   routeError: boolean;
 };
 
+// This samples the new document's visible DOM. Compositor old-page continuity
+// is covered separately by the calibrated real-clock warm-reload filmstrip.
 function installVisibleSurfaceProbe() {
   const samples: Surface[] = [];
   const read = (): Surface => {
@@ -169,6 +171,7 @@ async function prepareWarmPage(page: Page) {
   expect(
     saved?.snapshot.details?.subagents?.counts.reduce((total, count) => total + count.count, 0),
   ).toBe(18);
+  // Live owner publications persist the boot record after the snapshot save settles.
   await expect
     .poll(
       () =>
@@ -215,6 +218,7 @@ suite.define(() => {
         await Promise.all([pane.request, sidebar.request]);
         await releaseModule(page, pane);
         await page.clock.runFor(100);
+        // Pane work must continue while the independent sidebar module is held.
         await page.locator(".chat-virtual-row").first().waitFor({ state: "attached" });
         expect(await readSurface(page)).toEqual({
           skeleton: false,

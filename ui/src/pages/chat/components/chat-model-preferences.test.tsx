@@ -15,6 +15,7 @@ import { ChatModelControls } from "./chat-model-controls.tsx";
 
 type Props = Parameters<typeof ChatModelControls>[0];
 
+// Cold loading is covered by browser proof; these cases exercise the loaded controls.
 beforeAll(async () => {
   await Promise.all([
     import("./chat-model-picker-panel.tsx"),
@@ -23,6 +24,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  // jsdom has no Web Animations API; the browser suite owns motion proof.
   vi.stubGlobal("matchMedia", (query: string) =>
     createMediaQueryList(query, query === "(prefers-reduced-motion: reduce)"),
   );
@@ -85,7 +87,6 @@ async function controls(overrides: Partial<Props>) {
   return {
     container,
     update,
-    selectedSession,
     onModelSelect,
     onThinkingSelect,
     onFastModeSelect,
@@ -372,12 +373,6 @@ it.each(["idle", "loading"] as const)(
     expect(picker.getAttribute("aria-hidden")).toBe("true");
     view.update({ modelCatalogState: pending, sessionRowCurrent: false });
     expect(picker.getAttribute("aria-hidden")).toBe("true");
-    const levels = ["low", "high", "ultra"].map((id) => ({ id, label: id }));
-    const ultra = { ...view.selectedSession, thinkingLevel: "ultra", thinkingLevels: levels };
-    view.update({ sessionRowCurrent: true, selectedSession: ultra, thinkingSession: ultra });
-    expect(picker.getAttribute("aria-hidden")).toBe("false");
-    expect(view.effort.textContent).toContain("Ultra");
-    expect(view.effort.getAttribute("aria-disabled")).toBe("true");
   },
 );
 

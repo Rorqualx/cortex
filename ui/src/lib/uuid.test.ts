@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Control UI tests cover uuid behavior.
 import { describe, expect, it, vi } from "vitest";
 import { generateUUID } from "./uuid.ts";
 

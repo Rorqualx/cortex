@@ -12,6 +12,7 @@ export function registerLazyLocaleCatalog(
   catalog: TranslationMap,
   loader: LazyLocaleCatalog,
 ): void {
+  // Keep the loader with its catalog across Vite module reloads, outside key enumeration.
   Object.defineProperty(catalog, localeCatalog, { value: loader });
 }
 

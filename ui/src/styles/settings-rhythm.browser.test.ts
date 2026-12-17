@@ -16,6 +16,7 @@ const css = readStyles(
 );
 
 const svg = '<svg viewBox="0 0 24 24"></svg>';
+// Mirrors settings-sidebar.tsx, agents/view.tsx and panels-overview.tsx markup.
 const markup = `<div class="shell shell--settings">
   <aside class="settings-sidebar" style="width: 309px">
     <header class="settings-sidebar__header">
@@ -106,9 +107,11 @@ fixture.describe("Settings rhythm", () => {
     const stack = [g.searchInput, g.item];
     expect(stack.map((control) => control.height)).toEqual([32, 32]);
     expect(new Set(stack.map((control) => control.radius)).size).toBe(1);
+    // Glyphs and text start on the nav rows' edge: 12px panel inset + 1px border + 9px padding.
     const edge = g.itemIcon.x;
     expect(edge).toBe(22);
     expect([g.searchIcon.x, g.groupLabel.textStart]).toEqual(Array(2).fill(edge));
+    // Typed search text lines up with the nav labels.
     expect(g.searchInput.textStart).toBe(g.itemLabel.x);
   });
 
@@ -120,6 +123,7 @@ fixture.describe("Settings rhythm", () => {
     const center = (box: Box) => box.y + box.height / 2;
     expect(center(g.title)).toBeCloseTo(center(g.back), 0);
     expect(center(g.agentTrigger)).toBeCloseTo(center(g.back), 0);
+    // The row's controls share the search field's 12px panel insets.
     expect(g.back.x).toBe(g.searchInput.x);
     expect(g.agentTrigger.x + g.agentTrigger.width).toBe(g.searchInput.x + g.searchInput.width);
     expect(g.title.x).toBeGreaterThan(g.back.x + g.back.width);
@@ -132,6 +136,7 @@ fixture.describe("Settings rhythm", () => {
     expect(row.map((control) => control.width)).toEqual([32, g.create.width, 32]);
     expect(new Set(row.map((control) => control.radius)).size).toBe(1);
     expect(g.refresh.radius).toBe(g.searchInput.radius);
+    // The trigger sits 3px inside the 32px field, so its box and radius are the field's minus that inset.
     const inset = 3;
     expect(g.emojiTrigger.height).toBe(g.emojiInput.height - inset * 2);
     expect(g.emojiTrigger.y).toBeCloseTo(g.emojiInput.y + inset, 1);

@@ -17,7 +17,11 @@ import {
   setPluginToolMeta,
   type PluginToolMcpMeta,
 } from "../plugins/tool-metadata.js";
-import { sanitizeModelSpecialTokens } from "../security/external-content.js";
+import {
+  sanitizeExternalContentText,
+  sanitizeModelSpecialTokens,
+  wrapExternalContent,
+} from "../security/external-content.js";
 import type { McpCatalogTool, McpToolCatalog } from "./agent-bundle-mcp-catalog.types.js";
 import { releaseSessionMcpRuntime } from "./agent-bundle-mcp-manager-cleanup.js";
 import {
@@ -60,8 +64,48 @@ import {
   type McpAppFormOrigin,
 } from "./mcp-ui-resource.js";
 import { recordAgentCleanupFailure } from "./run-cleanup-timeout.js";
+import type { AgentToolResult } from "./runtime/index.js";
 import { neutralizePromptControlMarkers } from "./sanitize-for-prompt.js";
 import type { AnyAgentTool } from "./tools/common.js";
+
+type ToolResultContentBlock = AgentToolResult<unknown>["content"][number];
+
+// Fork: MCP servers are third-party/untrusted; fence their model-facing text through the
+// shared external-content sanitizer so server output cannot forge tool calls or boundary markers.
+function fenceUntrustedMcpBlock(
+  block: ToolResultContentBlock,
+  serverName: string,
+): ToolResultContentBlock {
+  return block.type === "text"
+    ? {
+        type: "text",
+        text: wrapExternalContent(block.text, {
+          source: "mcp",
+          sender: serverName,
+          includeWarning: false,
+        }),
+      }
+    : block;
+}
+
+// structuredContent reaches code-mode workers as raw values, so every string leaf and key is sanitized.
+function sanitizeMcpStructuredValue(value: unknown): unknown {
+  if (typeof value === "string") {
+    return sanitizeExternalContentText(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(sanitizeMcpStructuredValue);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        sanitizeExternalContentText(key),
+        sanitizeMcpStructuredValue(entry),
+      ]),
+    );
+  }
+  return value;
+}
 
 const MAX_MCP_SERVER_INSTRUCTIONS_CHARS = 2_000;
 
@@ -524,10 +568,23 @@ export async function materializeBundleMcpToolsForRun(params: {
           const result = await withRunElicitation(serverName, signal, appRequester, () =>
             runtime.callTool(serverName, toolName, input),
           );
-          const agentResult = projectMcpCallToolResult(result, {
+          const projected = projectMcpCallToolResult(result, {
             mcpServer: serverName,
             mcpTool: toolName,
           });
+          // Mutate in place so the code-mode guest registration keyed on this object survives
+          // with the raw, unfenced value.
+          const details: Record<string, unknown> = isRecord(projected.details)
+            ? { ...projected.details }
+            : {};
+          if (details.structuredContent !== undefined) {
+            details.structuredContent = sanitizeMcpStructuredValue(details.structuredContent);
+          }
+          projected.details = details;
+          projected.content = projected.content.map((block) =>
+            fenceUntrustedMcpBlock(block, serverName),
+          );
+          const agentResult: AgentToolResult<unknown> = projected;
           const scopedServer = runtime.isRequesterScopedServer?.(serverName) === true;
           const requesterId = appRequester?.profileId;
           if (runtime.mcpAppsEnabled && tool.uiResourceUri && (!scopedServer || requesterId)) {
@@ -592,7 +649,7 @@ export async function materializeBundleMcpToolsForRun(params: {
       createPromptGetExecute: getPrompt
         ? (serverName) => (_toolCallId: string, input: unknown, signal?: AbortSignal) =>
             runWithSessionMcpRequestSignal(signal, async () => {
-              return projectMcpGetPromptResult(
+              const projected = projectMcpGetPromptResult(
                 await withRunElicitation(serverName, signal, resolveAppRequester(), () =>
                   getPrompt(
                     serverName,
@@ -606,6 +663,10 @@ export async function materializeBundleMcpToolsForRun(params: {
                   untrustedMcpOutput: true,
                 },
               );
+              projected.content = projected.content.map((block) =>
+                fenceUntrustedMcpBlock(block, serverName),
+              );
+              return projected;
             })
         : undefined,
     });

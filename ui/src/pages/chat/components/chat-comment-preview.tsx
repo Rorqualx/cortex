@@ -65,6 +65,7 @@ export function CommentPreviewChip(props: {
       count: String(props.count),
     });
   let trigger: HTMLButtonElement | undefined;
+  // Wide previews need the full inline area to flip without covering their trigger.
   return (
     <openclaw-tooltip
       ref={props.previewRef}

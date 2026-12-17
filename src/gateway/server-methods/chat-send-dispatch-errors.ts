@@ -31,6 +31,10 @@ import {
   getRpcSourceLifecycleGeneration,
   getRpcSourceStartedAt,
 } from "../../sessions/session-controller.rpc-sources.js";
+import {
+  readLedger,
+  sessionActivityRegistry as sessionAwarenessRegistry,
+} from "../../session-awareness/index.js";
 import { resolveStateContentionPresentation } from "../../sessions/session-run-error-presentation.js";
 import type { UserTurnTranscriptRecorder } from "../../sessions/user-turn-transcript.js";
 import { SESSION_REFRESH_GUIDANCE } from "../../shared/run-failure-notice.js";
@@ -63,7 +67,7 @@ import type { PreparedChatSendSession } from "./chat-send-session.js";
 import { emitSessionsChanged } from "./session-change-event.js";
 import type { GatewayRequestContext, RespondFn } from "./types.js";
 
-function formatReturnedAgentErrors(params: {
+export function formatReturnedAgentErrors(params: {
   payloads: Pick<ReplyPayload, "text">[];
   runtimeError?: string;
   fallbackError?: string;
@@ -728,6 +732,13 @@ export function createChatSendDispatchErrorLifecycle(params: {
   const finalize = async () => {
     await settleTerminalPersistence();
     const dispatchError = pendingDispatchLifecycleError;
+    // Fork: release all file claims / read-ledger state held by this session,
+    // regardless of dispatch outcome. Upstream now keeps the admitted root alive
+    // across error persistence by deferring cleanupAdmittedRun to the finally below.
+    sessionAwarenessRegistry.releaseAllForSession(sessionKey);
+    readLedger.clearSession(sessionKey);
+    // Commands and reply-dispatch runtimes have already published their terminal.
+    // Native agent events keep ownership until their own terminal delivery completes.
     const clearRun = () => {
       if (
         !isQueuedFollowupEnqueued() &&

@@ -35,6 +35,7 @@ export function createSidebarRegionGeometry(
             `${content.dataset.panelSlot ?? "conversation"}:${content.getBoundingClientRect().width}`,
         )
         .join(":");
+      // Compare content widths with the last visible commit, including role swaps.
       return () => {
         if (!presented()) {
           return;

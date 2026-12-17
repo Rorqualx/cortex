@@ -19,17 +19,21 @@ import {
   readToolAllowlistIntersection,
 } from "../../tool-policy.js";
 
-function createUniformCodingToolConstructionPlan(
-  include: boolean,
-): OpenClawCodingToolConstructionPlan {
-  return {
-    includeBaseCodingTools: include,
-    includeShellTools: include,
-    includeChannelTools: include,
-    includeOpenClawTools: include,
-    includePluginTools: include,
-  };
-}
+const ALL_CODING_TOOL_CONSTRUCTION_PLAN: OpenClawCodingToolConstructionPlan = {
+  includeBaseCodingTools: true,
+  includeShellTools: true,
+  includeChannelTools: true,
+  includeOpenClawTools: true,
+  includePluginTools: true,
+};
+
+const NO_CODING_TOOL_CONSTRUCTION_PLAN: OpenClawCodingToolConstructionPlan = {
+  includeBaseCodingTools: false,
+  includeShellTools: false,
+  includeChannelTools: false,
+  includeOpenClawTools: false,
+  includePluginTools: false,
+};
 
 function isBundleMcpAllowlistName(normalized: string): boolean {
   return normalized === "bundle-mcp" || normalized.includes(TOOL_NAME_SEPARATOR);
@@ -136,14 +140,14 @@ function resolveCodingToolConstructionPlanForAllowlist(
   toolsAllow?: string[],
 ): OpenClawCodingToolConstructionPlan {
   if (!toolsAllow) {
-    return createUniformCodingToolConstructionPlan(true);
+    return { ...ALL_CODING_TOOL_CONSTRUCTION_PLAN };
   }
   const restrictions = readToolAllowlistIntersection(toolsAllow);
   if (!restrictions && toolsAllow.length === 0) {
-    return createUniformCodingToolConstructionPlan(false);
+    return { ...NO_CODING_TOOL_CONSTRUCTION_PLAN };
   }
   if (!restrictions && hasWildcardToolAllowlist(toolsAllow)) {
-    return createUniformCodingToolConstructionPlan(true);
+    return { ...ALL_CODING_TOOL_CONSTRUCTION_PLAN };
   }
   const constructionEntries = restrictions?.flat() ?? toolsAllow;
   const expanded = expandToolGroups(expandShippedCoreToolPolicyNames(constructionEntries));
@@ -189,7 +193,7 @@ export function resolveEmbeddedAttemptToolConstructionPlan(params: {
     return {
       constructTools: false,
       includeCoreTools: false,
-      codingToolConstructionPlan: createUniformCodingToolConstructionPlan(false),
+      codingToolConstructionPlan: { ...NO_CODING_TOOL_CONSTRUCTION_PLAN },
     };
   }
   const toolsAllow = mergeForcedEmbeddedAttemptToolsAllow(params.toolsAllow, {
@@ -237,6 +241,16 @@ function shouldCreateBundleRuntimeForAttempt(
   );
 }
 
+/** Returns whether the allowlist requires any built-in coding/OpenClaw tools. */
+export function shouldBuildCoreCodingToolsForAllowlist(toolsAllow?: string[]): boolean {
+  return resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow }).includeCoreTools;
+}
+
+/**
+ * Decides whether the bundled MCP runtime is needed for this attempt. Bundle
+ * runtime creation follows explicit bundle/plugin names or globs that can reach
+ * a configured server namespace. Final tool policy remains authoritative.
+ */
 export function shouldCreateBundleMcpRuntimeForAttempt(
   params: BundleRuntimeParams & { resolveConfiguredMcpNamespaces?: () => string[] },
 ): boolean {
@@ -254,6 +268,9 @@ export function shouldCreateBundleMcpRuntimeForAttempt(
   });
 }
 
+/**
+ * Discovers LSP tools for plugin grants or patterns that can match their namespace.
+ */
 export function shouldCreateBundleLspRuntimeForAttempt(params: BundleRuntimeParams): boolean {
   return shouldCreateBundleRuntimeForAttempt(params, (names) =>
     names.some(

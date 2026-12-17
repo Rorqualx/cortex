@@ -16,6 +16,8 @@ export const AgentsFileEntrySchema = closedObject({
 
 export const AgentsFilesListParamsSchema = closedObject({
   agentId: NonEmptyString,
+  // Fork: alternate directory to list (project folder picker); ~ expands to home.
+  path: Type.Optional(Type.String()),
 });
 
 export const AgentsFilesListResultSchema = closedObject({
@@ -27,6 +29,8 @@ export const AgentsFilesListResultSchema = closedObject({
 export const AgentsFilesGetParamsSchema = closedObject({
   agentId: NonEmptyString,
   name: NonEmptyString,
+  // Fork: full path for active-directory file reads.
+  path: Type.Optional(Type.String()),
 });
 
 export const AgentsFilesGetResultSchema = closedObject({

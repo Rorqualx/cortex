@@ -84,6 +84,7 @@ function mountPage(
       },
     }),
   );
+  // dom.setup owns unmounting; Vitest finishes capability cleanup afterward.
   onTestFinished(() => runtimeConfig.dispose());
   const page = expectDefined(
     mounted.container.querySelector("openclaw-cloud-workers-page"),

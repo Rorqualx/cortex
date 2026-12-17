@@ -1,5 +1,6 @@
 import type { ChatPaneRuntime } from "./chat-pane-render.ts";
 
+/** The native host registration and retained view share one input contract. */
 export const chatPaneProperties = {
   mcpAppLaunch: { default: undefined },
   paneId: { default: "single" },

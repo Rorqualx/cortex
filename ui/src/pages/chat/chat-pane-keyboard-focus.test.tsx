@@ -97,7 +97,7 @@ it.each([
     thread.firstElementChild!.dispatchEvent(
       new KeyboardEvent("keydown", { ...fixture, key, bubbles: true, cancelable: true }),
     );
-    await vi.dynamicImportSettled();
+    await Promise.resolve();
     expect(request).toHaveBeenCalledTimes(loadsHistory ? 1 : 0);
     expect(pane.historyAutoLoadBlocked).toBe(!loadsHistory);
   },

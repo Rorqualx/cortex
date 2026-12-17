@@ -16,12 +16,17 @@ import { createControlUiSettingsComponents } from "./control-ui-settings-compone
 
 registerEnglishCatalog(registerPluginManagementEnglish);
 
+/**
+ * Facts that end a mounted view. Connection state and the transport epoch reach the
+ * view through update(), so a same-client reconnect keeps its presentation and drafts.
+ */
 function viewLifetime(application: ApplicationContext, snapshot: ControlUiSettingsSnapshot) {
   const gateway = application.gateway.snapshot;
   return {
     client: gateway.client,
     key: JSON.stringify([
       gatewayPresentationScope(application.gateway).key,
+      // A transport drop retains hello; a connect rejection clears it.
       gateway.hello ? hasOperatorReadAccess(gateway.hello.auth ?? null) : null,
       snapshot.agentId,
       snapshot.engine.kind,
@@ -126,6 +131,7 @@ export function ControlUiSettingsPresentation(props: {
               throw new Error("The Gateway is offline or operator access is unavailable.");
             }
             const result = await gateway.client.request<T>(method, params);
+            // The view survives reconnects; replies from an earlier transport epoch do not.
             if (current().connectionEpoch !== epoch) {
               throw new Error("The Gateway connection changed before this request completed.");
             }
@@ -149,11 +155,13 @@ export function ControlUiSettingsPresentation(props: {
           },
         };
         const mounted = loaded.view.mount(container!, context);
+        // The runtime owns assets through abort; this owner disposes only the mounted view.
         next.dispose = () => mounted.dispose();
         if (lifetime.aborted || owner !== next) {
           next.dispose();
           return;
         }
+        // The loaded view's abort also owns retirement of its mounted presentation.
         listen(
           lifetime,
           "abort",
@@ -173,6 +181,7 @@ export function ControlUiSettingsPresentation(props: {
         }
       });
   };
+  // Owner notifications retire authority synchronously and publish committed presentation facts.
   onSettled(() => {
     const stop = props.subscribe(sync);
     sync();

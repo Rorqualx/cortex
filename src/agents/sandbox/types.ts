@@ -1,10 +1,155 @@
-import type { SchemaContract } from "../../../packages/gateway-protocol/src/schema-contract.js";
-import type { AgentSandboxConfig } from "../../config/types.agents-shared.js";
-import type { SandboxDockerSettings } from "../../config/types.sandbox.js";
 import type { SkillEligibilityContext, SkillUsagePath } from "../../skills/types.js";
+/**
+ * Sandbox runtime configuration and context types.
+ *
+ * Shared by config resolution, backend creation, tool policy checks, and runtime prompt/tool wiring.
+ */
 import type { SandboxBackendHandle, SandboxBackendId } from "./backend-handle.types.js";
-import type { SandboxFsBridge, SandboxFsPreparation } from "./fs-bridge.types.js";
+import type { SandboxFsBridge } from "./fs-bridge.types.js";
+import type { SandboxDockerConfig } from "./types.docker.js";
+import type { SandboxFsPreparation } from "./fs-bridge.types.js";
 
+export type { SandboxDockerConfig } from "./types.docker.js";
+
+export const SANDBOX_DEFAULT_TOOL_ALLOW = Symbol.for("openclaw.sandbox.defaultToolAllow");
+
+export type SandboxToolPolicy = {
+  [SANDBOX_DEFAULT_TOOL_ALLOW]?: readonly string[];
+  allow?: string[];
+  deny?: string[];
+};
+
+export type SandboxToolPolicySource = {
+  source: "agent" | "global" | "default";
+  key: string;
+};
+
+export type SandboxToolPolicyResolved = SandboxToolPolicy & {
+  allow: string[];
+  deny: string[];
+  sources: {
+    allow: SandboxToolPolicySource;
+    deny: SandboxToolPolicySource;
+  };
+};
+
+export type SandboxWorkspaceAccess = "none" | "ro" | "rw";
+
+export type SandboxIsolationSubject =
+  | { kind: "profile"; profileId: string }
+  | { kind: "session"; sessionKey: string };
+
+export type SandboxBrowserConfig = {
+  enabled: boolean;
+  image: string;
+  containerPrefix: string;
+  network: string;
+  cdpPort: number;
+  cdpSourceRange?: string;
+  vncPort: number;
+  noVncPort: number;
+  headless: boolean;
+  noVncEnabled: boolean;
+  allowHostControl: boolean;
+  autoStart: boolean;
+  autoStartTimeoutMs: number;
+  binds?: string[];
+};
+
+export type SandboxPruneConfig = {
+  idleHours: number;
+  maxAgeDays: number;
+};
+
+export type SandboxSshConfig = {
+  target?: string;
+  command: string;
+  workspaceRoot: string;
+  strictHostKeyChecking: boolean;
+  updateHostKeys: boolean;
+  identityFile?: string;
+  certificateFile?: string;
+  knownHostsFile?: string;
+  identityData?: string;
+  certificateData?: string;
+  knownHostsData?: string;
+};
+
+export type SandboxScope = "session" | "agent" | "shared";
+
+export type SandboxOsSandboxConfig = {
+  enabled: boolean;
+  extraWritableRoots: string[];
+  extraProtectedMetadata: string[];
+  network: "deny" | "allow" | "allow-loopback";
+};
+
+export type SandboxConfig = {
+  mode: "off" | "non-main" | "all";
+  backend: SandboxBackendId;
+  scope: SandboxScope;
+  workspaceAccess: SandboxWorkspaceAccess;
+  workspaceRoot: string;
+  dockerTmpfsSource: "default" | "configured";
+  docker: SandboxDockerConfig;
+  ssh: SandboxSshConfig;
+  browser: SandboxBrowserConfig;
+  tools: SandboxToolPolicy;
+  prune: SandboxPruneConfig;
+  osSandbox: SandboxOsSandboxConfig;
+  dangerous_network_mode?: boolean;
+};
+
+export type SandboxBrowserContext = {
+  bridgeUrl: string;
+  noVncUrl?: string;
+  containerName: string;
+};
+
+export type SandboxContext = {
+  /** Creators release retained authority after last use; supplied contexts remain caller-owned. */
+  [Symbol.dispose]?: () => void;
+  enabled: boolean;
+  required?: true;
+  workspaceSource?: "managed-worktree";
+  workspaceCwd?: string;
+  backendId: SandboxBackendId;
+  sessionKey: string;
+  workspaceDir: string;
+  agentWorkspaceDir: string;
+  skillsWorkspaceDir?: string;
+  skillsEligibility?: SkillEligibilityContext;
+  skillUsagePaths?: SkillUsagePath[];
+  readOnlyResourceMounts?: Array<{ hostPath: string; containerPath: string }>;
+  workspaceAccess: SandboxWorkspaceAccess;
+  runtimeId: string;
+  runtimeLabel: string;
+  containerName: string;
+  containerWorkdir: string;
+  docker: SandboxDockerConfig;
+  tools: SandboxToolPolicy;
+  browserAllowHostControl: boolean;
+  browser?: SandboxBrowserContext;
+  fsBridge?: SandboxFsBridge;
+  backend?: SandboxBackendHandle;
+  /** Agent admitted by sandbox policy resolution, which may differ from the requester. */
+  agentId?: string;
+
+  /** Run-owned filesystem projection prepared before synchronous tool assembly. */
+  fsPreparation?: SandboxFsPreparation;
+};
+
+export type SandboxWorkspaceInfo = {
+  workspaceDir: string;
+  containerWorkdir?: string;
+  skillsWorkspaceDir?: string;
+  skillsEligibility?: SkillEligibilityContext;
+  skillUsagePaths?: SkillUsagePath[];
+  readOnlyResourceMounts?: Array<{ hostPath: string; containerPath: string }>;
+  workspaceAccess?: SandboxWorkspaceAccess;
+};
+
+// --- Ported from upstream (sandbox experiment) ---
 export type LocalWorkspacePausePhase =
   | "pause"
   | "operation"
@@ -36,134 +181,3 @@ export type LocalWorkspacePausePhase =
   | "resumeInspect"
   | "resumeAuthority"
   | "unpause";
-
-type RequiredDockerConfigKeys =
-  | "image"
-  | "containerPrefix"
-  | "workdir"
-  | "readOnlyRoot"
-  | "tmpfs"
-  | "network"
-  | "capDrop";
-
-export type SandboxDockerConfig = Omit<SandboxDockerSettings, RequiredDockerConfigKeys> &
-  Required<Pick<SandboxDockerSettings, RequiredDockerConfigKeys>> & {
-    agentBindSource?: {
-      agentId: string;
-      startIndex?: number;
-      externalSourcesDisabled: boolean;
-      reservedTargetsDisabled: boolean;
-    };
-  };
-
-export const SANDBOX_DEFAULT_TOOL_ALLOW = Symbol.for("openclaw.sandbox.defaultToolAllow");
-
-export type SandboxToolPolicy = {
-  [SANDBOX_DEFAULT_TOOL_ALLOW]?: readonly string[];
-  allow?: string[];
-  deny?: string[];
-};
-
-export type SandboxToolPolicySource = {
-  source: "agent" | "global" | "default";
-  key: string;
-};
-
-export type SandboxToolPolicyResolved = SandboxToolPolicy & {
-  allow: string[];
-  deny: string[];
-  sources: {
-    allow: SandboxToolPolicySource;
-    deny: SandboxToolPolicySource;
-  };
-};
-
-export type SandboxWorkspaceAccess = NonNullable<AgentSandboxConfig["workspaceAccess"]>;
-
-export type SandboxIsolationSubject =
-  | { kind: "profile"; profileId: string }
-  | { kind: "session"; sessionKey: string };
-
-type SandboxBrowserSettings = SchemaContract<NonNullable<AgentSandboxConfig["browser"]>>;
-export type SandboxBrowserConfig = Required<
-  Omit<SandboxBrowserSettings, "cdpSourceRange" | "binds">
-> &
-  Pick<SandboxBrowserSettings, "cdpSourceRange" | "binds">;
-
-export type SandboxPruneConfig = Required<SchemaContract<NonNullable<AgentSandboxConfig["prune"]>>>;
-
-export type SandboxSshConfig = {
-  target?: string;
-  command: string;
-  workspaceRoot: string;
-  strictHostKeyChecking: boolean;
-  updateHostKeys: boolean;
-  identityFile?: string;
-  certificateFile?: string;
-  knownHostsFile?: string;
-  identityData?: string;
-  certificateData?: string;
-  knownHostsData?: string;
-};
-
-export type SandboxScope = NonNullable<AgentSandboxConfig["scope"]>;
-
-export type SandboxConfig = {
-  mode: "off" | "non-main" | "all";
-  backend: SandboxBackendId;
-  dangerous_network_mode?: boolean;
-  scope: SandboxScope;
-  workspaceAccess: SandboxWorkspaceAccess;
-  workspaceRoot: string;
-  dockerTmpfsSource: "default" | "configured";
-  docker: SandboxDockerConfig;
-  ssh: SandboxSshConfig;
-  browser: SandboxBrowserConfig;
-  tools: SandboxToolPolicy;
-  prune: SandboxPruneConfig;
-};
-
-export type SandboxBrowserContext = {
-  bridgeUrl: string;
-  noVncUrl?: string;
-  containerName: string;
-};
-
-export type SandboxContext = {
-  fsPreparation?: SandboxFsPreparation;
-  [Symbol.dispose]?: () => void;
-  enabled: boolean;
-  required?: true;
-  workspaceSource?: "managed-worktree";
-  workspaceCwd?: string;
-  backendId: SandboxBackendId;
-  sessionKey: string;
-  agentId?: string;
-  workspaceDir: string;
-  agentWorkspaceDir: string;
-  skillsWorkspaceDir?: string;
-  skillsEligibility?: SkillEligibilityContext;
-  skillUsagePaths?: SkillUsagePath[];
-  readOnlyResourceMounts?: Array<{ hostPath: string; containerPath: string }>;
-  workspaceAccess: SandboxWorkspaceAccess;
-  runtimeId: string;
-  runtimeLabel: string;
-  containerName: string;
-  containerWorkdir: string;
-  docker: SandboxDockerConfig;
-  tools: SandboxToolPolicy;
-  browserAllowHostControl: boolean;
-  browser?: SandboxBrowserContext;
-  fsBridge?: SandboxFsBridge;
-  backend?: SandboxBackendHandle;
-};
-
-export type SandboxWorkspaceInfo = {
-  workspaceDir: string;
-  containerWorkdir?: string;
-  skillsWorkspaceDir?: string;
-  skillsEligibility?: SkillEligibilityContext;
-  skillUsagePaths?: SkillUsagePath[];
-  readOnlyResourceMounts?: Array<{ hostPath: string; containerPath: string }>;
-  workspaceAccess?: SandboxWorkspaceAccess;
-};

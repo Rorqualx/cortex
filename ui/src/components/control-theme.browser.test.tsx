@@ -47,6 +47,7 @@ function color(token: string) {
 }
 
 function settledStyle(element: Element) {
+  // Start color transitions before finishing them to check the selected palette.
   void getComputedStyle(element).color;
   finishElementAnimations(element);
   return getComputedStyle(element);

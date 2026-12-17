@@ -63,7 +63,7 @@ it.each(["light", "dark"] as const)("keeps Allow once readable in %s mode", asyn
           systemAgentEvidenceUnavailable: false,
         }),
         setHeading: () => {},
-        canDecide: () => true,
+        hasApprovalGrantAccess: () => true,
         hasGatewayConnection: () => true,
         resolvingDecision: () => null,
         resolveApproval,

@@ -65,3 +65,4 @@ export async function readRestoredSessionTranscript<T>(
   options?.assertCurrent?.();
   return read();
 }
+export { readHotSessionTranscriptSnapshot } from "./session-cold-storage-state.js";

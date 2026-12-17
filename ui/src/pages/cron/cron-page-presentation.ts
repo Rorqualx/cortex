@@ -34,6 +34,7 @@ export function resolveCronModelAgentId(
 ) {
   const defaults = asNullableRecord(asNullableRecord(config?.agents)?.defaults);
   const configuredOwner = normalizeOptionalString(asNullableRecord(defaults?.systemAgent)?.agentId);
+  // The Gateway can expose a UI fallback ID even when cron has no implicit owner.
   const rosterOwner =
     roster &&
     (roster.selectionRequired === false ||
@@ -46,6 +47,7 @@ export function resolveCronModelAgentId(
   );
 }
 
+/** Presents admitted cron work; the plain owners retain every request decision. */
 export function createCronPresentation(deps: CronPresentationDeps) {
   type ModelReceipt = { state: CronState; agentId: string; result: Promise<void> };
   const [modelReceipt, setModelReceipt] = createSignal<ModelReceipt | null>(null);
@@ -70,6 +72,8 @@ export function createCronPresentation(deps: CronPresentationDeps) {
     deps.readState();
     return deps.connection.epoch;
   });
+  // A reconnect retires presentation too: guesses and pending reads from the
+  // previous connection must not attach to a same-ID job on its successor.
   const presentation = createMemo(() => ({ state: ownerScope(), epoch: connectionEpoch() }));
   const isCurrentPresentation = (view: ReturnType<typeof presentation>) =>
     view.state === deps.currentState() && view.epoch === deps.connection.epoch;
@@ -109,6 +113,7 @@ export function createCronPresentation(deps: CronPresentationDeps) {
 
   async function loadModels(cronState: CronState, agentId: string) {
     const client = cronState.client;
+    // Last-good suggestions belong to one agent, including when its successor has no catalog.
     if (modelRequest?.agentId !== agentId) {
       modelRequest = null;
       setModelReceipt(null);
@@ -136,6 +141,8 @@ export function createCronPresentation(deps: CronPresentationDeps) {
     );
     const request = { state: cronState, agentId };
     modelRequest = request;
+    // Only the latest catalog request may publish rows or errors. A provider
+    // failure with retained rows is not a page error; the Models page names it.
     const isCurrent = () =>
       deps.active() &&
       deps.currentState() === cronState &&
@@ -155,6 +162,8 @@ export function createCronPresentation(deps: CronPresentationDeps) {
         }
       });
     setModelReceipt({ ...request, result });
+    // The boundary observes failures; fire-and-forget callers still consume
+    // completion if their view retires before reading it.
     await result.catch(() => {});
   }
 

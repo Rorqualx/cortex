@@ -23,6 +23,7 @@ const VIEWPORT_RESIZE_DELAY_MS = 300;
 const MIN_VIEWPORT_DIMENSION = 100;
 const MAX_VIEWPORT_DIMENSION = 8192;
 
+/** Synchronous resize admission and acknowledgment; rendering does not own in-flight requests. */
 export class BrowserPanelViewportOwner {
   observedViewportSize: { width: number; height: number } | null = null;
   private lastResize: {
@@ -56,6 +57,7 @@ export class BrowserPanelViewportOwner {
     ) {
       request.acknowledged = true;
     }
+    // Repainting frames join the pending reconciliation without postponing it.
     this.schedule();
   }
 
@@ -112,6 +114,7 @@ export class BrowserPanelViewportOwner {
         return;
       }
       const previous = this.lastResize;
+      // Suppress an unchanged refusal, not a later resize by another browser user.
       if (
         previous?.targetId === targetId &&
         !previous.acknowledged &&
@@ -131,8 +134,10 @@ export class BrowserPanelViewportOwner {
         acknowledged: false,
       };
       this.lastResize = request;
+      // Invalidation retires observations, but an issued resize still has to settle.
       this.resizing = true;
       void this.controller
+        // Viewport sync is not the person's action, so it leaves their error visible.
         .runAction((client) => resizeBrowserViewport(client, request), true, { passive: true })
         .then((current) => {
           if (current) {

@@ -45,6 +45,7 @@ import { renderAgentContextSection } from "./panels-overview.tsx";
 registerEnglishCatalog(registerSettingsEnglish);
 registerEnglishCatalog(registerCronEnglish);
 
+/** Only transient notices and controls live here; cached rows keep their DOM lifetime. */
 function CronReadBoundary(props: {
   read: AgentCronRead | null;
   reportError?: boolean;
@@ -80,6 +81,7 @@ function CronReadBoundary(props: {
   );
 }
 
+/** Initial reads explain missing values without replacing accepted sibling data. */
 function CronValue(props: { read: AgentCronRead | null; ready: boolean; value: JSX.Element }) {
   return (
     <CronReadBoundary read={props.read}>

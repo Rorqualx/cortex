@@ -1,6 +1,7 @@
 import type { Locator, Page } from "playwright";
 import { expect } from "vitest";
 
+// Keep accessible-name matching exact across native forms and their nested panels.
 export function nativeForm(root: Page | Locator) {
   const field = (name: string) => root.getByLabel(name, { exact: true });
   return {

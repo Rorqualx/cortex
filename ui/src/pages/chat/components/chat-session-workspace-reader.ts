@@ -14,6 +14,7 @@ import {
 import type { SessionWorkspaceHost } from "./chat-session-workspace-types.ts";
 import type { FileReaderDraftState } from "./chat-sidebar-content-types.ts";
 
+/** Reader interaction fixes the existing tab without replacing its content or DOM key. */
 export function pinSessionWorkspacePreview(state: SessionWorkspaceHost, id: string): boolean {
   const workspace = state.sessionWorkspaceState;
   const preview = workspace?.previews.find((entry) => entry.id === id);
@@ -45,6 +46,7 @@ function closeSessionWorkspacePreview(state: SessionWorkspaceHost, id: string) {
   sessionWorkspaceForHost(state).publish();
 }
 
+/** Reader facts are references to the native editor's operations, never another draft store. */
 export function setSessionWorkspacePreviewDraft(
   state: SessionWorkspaceHost,
   id: string,
@@ -64,6 +66,7 @@ export function setSessionWorkspacePreviewDraft(
   }
 }
 
+/** UI close path; session teardown keeps the raw close/clear operations and retained draft guard. */
 export async function requestCloseSessionWorkspacePreview(
   state: SessionWorkspaceHost,
   id: string,
@@ -101,6 +104,8 @@ export async function requestCloseSessionWorkspacePreview(
       return false;
     }
     if (!file.edit || !draft || draft.file !== file || !draft.editing) {
+      // Read-only readers do not restore retained edits. Their no-op Discard
+      // cannot settle them; the draft owner exposes the recoverable bytes.
       await reviewRetainedFileDrafts({ file, isCurrent: current });
       if (!current() || readFileDraft(file)) {
         return false;
@@ -141,6 +146,7 @@ export async function requestCloseSessionWorkspacePreview(
   return !workspace.previews.includes(preview);
 }
 
+/** Breadcrumb navigation changes the same tab's view; the keyed reader stays retained. */
 export function browseSessionWorkspacePreviewPath(
   state: SessionWorkspaceHost,
   id: string,

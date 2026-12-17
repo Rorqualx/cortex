@@ -188,6 +188,7 @@ export async function loadResolvedCatalogShareRoute(
       agentId: continued?.agentId ?? agentId,
       draft: undefined,
       face: "chat",
+      // Names can change on later uploads; the id resolves the same transcript.
       ...(pathname !== sourceLocation.pathname
         ? {
             canonicalLocation: { ...sourceLocation, pathname },
@@ -212,6 +213,8 @@ async function resolveBoundCatalogConversation(
   if (!method) {
     return undefined;
   }
+  // A catalog pointer is discovery. Reconcile origin and destination ACLs before
+  // a deleted destination could be mistaken for a new ordinary conversation.
   connection.assertCurrent();
   const result = await client.request<SessionsCatalogResolveResult>(
     method,
@@ -236,6 +239,8 @@ async function resolveCatalogContinuation(
 ) {
   const client = await waitForGatewayClient(context.gateway, signal);
   const connection = captureCatalogConnection(context, client, signal);
+  // Resolve owns source visibility and destination authorization; a preliminary
+  // listing adds a round-trip and can lose a retained binding outside its page.
   const route = await readCatalogRoute(client, connection, { catalogId: key.catalogId }, signal);
   connection.assertCurrent();
   return resolveBoundCatalogConversation(
@@ -248,6 +253,7 @@ async function resolveCatalogContinuation(
   );
 }
 
+/** Catalog-specific routing stays behind the existing catalog runtime import. */
 export async function loadCatalogSessionRoute(
   params: {
     context: ApplicationContext;

@@ -9,6 +9,7 @@ type Props = {
   presented?: boolean;
 };
 
+/** Unset/None startup needs no image renderer, styles, transport, or geometry work. */
 export function SessionBackgroundView(props: Props) {
   const layout = useContext(SessionBackgroundLayoutContext);
   const active = createBackgroundActivation(props);

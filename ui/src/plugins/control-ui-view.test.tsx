@@ -104,6 +104,7 @@ function mountSurface(
   };
 }
 
+// Unported contribution callers still mount the registered custom element through DOM context.
 function mountView(initial: ControlUiReplacement<"workspace" | "composer">) {
   const runtime = createRuntime(initial);
   const provider = createApplicationContextProvider(runtime.context);
@@ -222,6 +223,7 @@ describe("native UI built-in delegation", () => {
       container.textContent = "Healthy composer";
     });
     const { host, state, select, reportError, invalidate, update, unmount } = mountSurface(healthy);
+    // Runtime diagnostics publish synchronously from the failing plugin root.
     reportError.mockImplementation(invalidate);
     try {
       await vi.waitFor(() => expect(host.textContent).toContain("Healthy composer"));
@@ -359,6 +361,7 @@ describe("native UI built-in delegation", () => {
       select();
       select(record.view);
     }
+    // Revocation precedes the queued render; DOM disposal belongs to that render.
     expect(dispose).not.toHaveBeenCalled();
     expect(() => current.props.setDraft("Stale draft")).toThrow("view has ended");
     expect(current.signal.aborted).toBe(true);
@@ -394,6 +397,7 @@ describe("native UI built-in delegation", () => {
       };
 
       setPresented(false);
+      // Presentation retires operations synchronously without retiring the mounted host.
       expect(() => current.props.setDraft("Stale draft")).toThrow("view has ended");
       expect(() => current.props.abort?.()).toThrow("view has ended");
       const hiddenSend = expect(current.props.send()).rejects.toThrow("view has ended");

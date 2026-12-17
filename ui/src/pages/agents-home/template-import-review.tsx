@@ -13,6 +13,7 @@ import type { TemplateAddReviewPlan } from "./templates-catalog-client.ts";
 registerEnglishCatalog(registerTemplatesEnglish);
 registerEnglishCatalog(registerTemplateCreatorEnglish);
 
+/** The install owner supplies reviewed facts; the shared card owns only navigation. */
 export function TemplateImportReview(props: {
   plan: TemplateAddReviewPlan;
   footer?: JSX.Element;

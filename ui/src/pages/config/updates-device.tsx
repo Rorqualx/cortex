@@ -1,3 +1,4 @@
+// The native app's own updates, shown above the Gateway's on the Updates page.
 import {
   action,
   createMemo,
@@ -49,6 +50,7 @@ export function DeviceUpdates(props: {
       setAutomatic(value);
       setSaving(true);
     }
+    // The async receipt owns errors; this action owns only the saving affordance.
     yield completion.catch(() => {});
     if (view.isCurrent()) {
       yield refresh(automatic);

@@ -101,6 +101,7 @@ async function seedTask(state: OpenClawTestState, profileId: string) {
     "-m",
     "test: unpublished parent work",
   );
+  // Only a local tracking ref: model an already pushed branch, never push to GitHub.
   await git("update-ref", "refs/remotes/origin/" + branch, "HEAD");
   replaceSessionEntrySync(
     { agentId: "main", sessionKey: parentKey },
@@ -313,6 +314,7 @@ suite.define(() => {
         }
         const browserGatewayUrl = new URL(proxyUrl);
         browserGatewayUrl.protocol = "ws:";
+        // Browser WebSocket traffic is never replaced: only external GitHub HTTP is fixture-backed.
         for (const stage of ["initial", "restarted"] as const) {
           const stageStartedAt = performance.now();
           diagnostics.beginStage();
@@ -421,6 +423,7 @@ suite.define(() => {
                 }
                 await row.locator(".sidebar-recent-session__link").focus();
                 await card.waitFor({ timeout: foregroundReadinessTimeoutMs });
+                // The earlier passive receipt snapshot is already ready.
                 await expect
                   .poll(() => latestSubscription)
                   .toMatchObject({
@@ -431,6 +434,7 @@ suite.define(() => {
                 activated = true;
               };
               try {
+                // The selected session has no worktree: a parent hover must not be needed to hydrate its badge.
                 await expect
                   .poll(() => row.locator(".session-row-badge--pull-request").isVisible())
                   .toBe(true);
@@ -478,6 +482,7 @@ suite.define(() => {
                 }
                 if (!live && stage === "initial") {
                   merged = true;
+                  // Forced GitHub metadata refreshes still honor the ten-second quota window.
                   const realNow = Date.now.bind(Date);
                   const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 10_001);
                   test.onTestFinished(() => clock.mockRestore());
@@ -571,6 +576,7 @@ suite.define(() => {
                   .catch(() => undefined);
                 throw error;
               } finally {
+                // On red, show the same parent hovercard rather than a transient loading shell.
                 await activate();
                 if (process.env.OPENCLAW_CAPTURE_UI_PROOF === "1") {
                   const frame = await takeControlUiScreenshotFrame(
@@ -589,6 +595,7 @@ suite.define(() => {
             },
           );
           if (stage === "initial") {
+            // A reopened sidebar (new socket, passive row) keeps the state the Gateway already verified.
             const requestsBeforeReopen = githubRequests.length;
             await suite.withPage(
               { viewport: { width: 1280, height: 900 }, serviceWorkers: "block" },
@@ -616,6 +623,7 @@ suite.define(() => {
               },
             );
             await gateway.close({ reason: "task PR persistence proof restart" });
+            // Reopen persisted rows, not this process's retained projection/database handles.
             await cleanupSessionStateForTest({ stateDir: state.stateDir, rootPath: state.root });
             gateway = await start();
           }
@@ -756,6 +764,7 @@ suite.define(() => {
         receipt(child, 1111, 6000);
         receipt(root, 1112, 5000, a.id);
         receipt(root, 1113, 4000, b.id);
+        // The shared read stalls before A's personal endpoint; B cannot authorize that endpoint.
         receipt(firstChild, 1121, 6000);
         receipt(pendingRoot, 1122, 5000, a.id);
         receipt(lastChild, 1123, 4000);
@@ -917,6 +926,7 @@ suite.define(() => {
         expect(JSON.stringify(readerA.events)).not.toContain("/pull/1113");
         expect(JSON.stringify(readerB.events)).not.toContain("/pull/1112");
 
+        // This is a real committed sharing RPC, not an invalidation mocked into a helper.
         await admin.client.request("session.visibility.set", {
           sessionKey: child,
           visibility: "draft",
@@ -944,6 +954,7 @@ suite.define(() => {
         const closedCode = await racePromiseWithAbortSignal(readerA.closed, signal);
         phase = "revoked";
         releaseProvider.resolve();
+        // B remains authorized and drains the held shared read through a real socket delivery.
         await expect.poll(() => enriched(readerB.latest(pendingRoot))).toBe(true);
         expect(numbersIn(readerB.latest(pendingRoot))).toEqual([1121, 1123]);
         expect(snapshots(readerA.events.slice(aBeforePending), pendingRoot)).toEqual([]);

@@ -283,11 +283,17 @@ export async function persistCliTurnTranscript(
   params: TextTurnTranscriptContext & {
     userMessage?: PersistedUserTurnMessage;
     result: EmbeddedAgentRunResult;
+    embeddedAssistantGapFill?: boolean;
     skipUserTurn?: boolean;
     skipAssistantTurn?: boolean;
   },
 ): Promise<PersistTextTurnTranscriptResult> {
-  const { result, skipUserTurn: requestedSkipUserTurn, ...transcript } = params;
+  const {
+    result,
+    embeddedAssistantGapFill,
+    skipUserTurn: requestedSkipUserTurn,
+    ...transcript
+  } = params;
   const replyText = resolveCliTranscriptReplyText(result);
   const skipUserTurn = requestedSkipUserTurn === true;
   const agentMeta = result.meta.agentMeta;

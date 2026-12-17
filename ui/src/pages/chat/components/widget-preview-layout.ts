@@ -33,6 +33,7 @@ export function widgetPreviewLayoutKey(preview: CanvasToolPreview): string {
       : `frame:${preview.url?.trim() || preview.viewId?.trim()}`;
 }
 
+/** The lazy placeholder and admitted widget must reserve the same saved geometry. */
 export function widgetPreviewHeight(preview: CanvasToolPreview, layout?: ChatWidgetLayout): number {
   return (
     layout?.read(widgetPreviewLayoutKey(preview)) ??

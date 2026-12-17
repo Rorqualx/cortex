@@ -226,6 +226,8 @@ suite.define(() => {
                   width: rect.width,
                 };
               });
+          // The actual reading column excludes Details, scrollbars, and transcript gutters.
+          // Comparing against .chat or even .chat-main__conversation misses all three.
           await expect
             .poll(async () => {
               const transcript = await bounds(".chat-thread-inner");
@@ -240,6 +242,8 @@ suite.define(() => {
               composer.right,
             );
           } else if (panel === "floating") {
+            // Opening the floating inspector after resizing keeps the real outside-click
+            // dismissal behavior, while proving its existing footer reservation still fits.
             const details = await openChatDetails(page);
             expect(await details.getAttribute("class")).not.toContain("chat-details--docked");
             await expect
@@ -325,6 +329,7 @@ suite.define(() => {
         });
       }
       expect(saved.column).toBeGreaterThan(unsaved.column + 200);
+      // Agent content still fills the widened column; the user bubble keeps its default share.
       expect(saved.assistant).toBeGreaterThan(980);
       expect(saved.assistant).toBeCloseTo(saved.column, 0);
       expect(saved.share).toBeCloseTo(1, 2);
@@ -375,6 +380,7 @@ suite.define(() => {
         await expect.poll(() => page.evaluate(() => window.composerWidthFrames.length)).toBe(30);
         const frames = await page.evaluate(() => window.composerWidthFrames);
         expect(new Set(frames), frames.join(", ")).toEqual(new Set([expectedWidth]));
+        // The wider viewport leaves room for the full preference even beside docked Details.
         await page.setViewportSize({ width: 1900, height: 900 });
         await expect.poll(composerWidth).toBe(savedWidth);
       });

@@ -12,6 +12,7 @@ export type EmojiMenuState = {
   dismissed: { value: string; caret: number } | null;
 };
 
+/** The store exists at boot; the plain editing engine is constructed on first use. */
 export function createComposerEmojiMenu() {
   const [state, setState] = createStore<EmojiMenuState>({
     target: null,
@@ -26,6 +27,7 @@ export function createComposerEmojiMenu() {
   let popup: Overlay | undefined;
   let emojiEnabled = true;
   const catalog = createIdleImport(
+    // Fetch together: construction must not introduce a serial catalog round trip.
     () =>
       Promise.all([
         import("./chat-composer-emoji-engine.ts"),
@@ -86,6 +88,7 @@ export function createComposerEmojiMenu() {
           target.value.slice(Math.max(0, target.selectionStart - 64), target.selectionStart),
         )
       ) {
+        // Optional suggestions never hold or replay a native edit while loading.
         void catalog.load().catch(() => undefined);
       }
     });

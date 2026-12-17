@@ -32,6 +32,7 @@ describe("new session menu dismissal", () => {
     menu.open();
     expect(menu.overlay.open).toBe(true);
 
+    // Native surfaces may be reparented; the trigger still identifies their owner.
     document.body.append(menu.overlay.surface);
     try {
       if (action === "agent reset") {

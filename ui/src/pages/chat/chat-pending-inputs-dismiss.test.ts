@@ -29,18 +29,23 @@ type PageItem = ChatPendingInputsPage["items"][number];
 
 const sessionKey = "agent:main:retired-inputs";
 const sessionId = "retired-input-session";
-const cancelledInput = (id: string, content: string, acceptedAt: number): PageItem => ({
+const retained = (
+  id: string,
+  state: PageItem["state"],
+  content: unknown,
+  acceptedAt: number,
+): PageItem => ({
   id,
   runId: `${id}-run`,
   acceptedAt,
-  state: "cancelled",
+  state,
   message: { role: "user", content, timestamp: acceptedAt },
 });
 const page: ChatPendingInputsPage = {
   total: 2,
   items: [
-    cancelledInput("first-input", "Draft the release notes", 100),
-    cancelledInput("cancelled-input", "Rename the staging bucket", 101),
+    retained("first-input", "cancelled", "Draft the release notes", 100),
+    retained("cancelled-input", "cancelled", "Rename the staging bucket", 101),
   ],
 };
 const tombstone = (input: PageItem): PageItem => ({
@@ -94,6 +99,7 @@ async function setup(
     currentSessionId: sessionId,
     requestHandlers: {
       "chat.pendingInputs.dismiss": dismiss,
+      // An overlapping refresh may still return the pre-dismissal page.
       "chat.history": () => ({ sessionId, pendingInputs: initial }),
     },
   });
@@ -168,7 +174,7 @@ describe("cancelled pending input dismissal", () => {
         items: [
           ...page.items,
           {
-            ...cancelledInput("user-stopped", "Keep my stopped request", 104),
+            ...retained("user-stopped", "cancelled", "Keep my stopped request", 104),
             endCause: "user-stop",
           },
         ],
@@ -198,6 +204,7 @@ describe("cancelled pending input dismissal", () => {
     view.rerender();
     expect(view.hasRow("first-input")).toBe(false);
     expect(view.hasRow("cancelled-input")).toBe(true);
+    // Wait for RPC admission after the cold action import, independently of its load time.
     await requested.promise;
     view.expectDismiss(["first-input"]);
     reply.resolve(dismissed(["first-input"]));

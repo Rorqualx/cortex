@@ -10,6 +10,8 @@ import type { GatewayBrowserClient } from "./gateway.ts";
 
 export type SessionFileDownload = Pick<SessionsFilesDownloadResult, "url" | "filename">;
 
+/** Files chooses and authorizes the bytes; the browser never converts a preview into a download. */
+// Download UI callers own registration of the lazy file-preview catalog.
 export async function downloadSessionFile(
   state: {
     client: GatewayBrowserClient | null;

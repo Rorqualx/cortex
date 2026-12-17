@@ -75,6 +75,7 @@ export function createDetailsOutputsBinding(
   };
   const stop = () => {
     releaseArtifacts();
+    // Retired presentation reads cannot hold a Solid loading boundary open.
     settleDashboard();
   };
   return {
@@ -110,6 +111,7 @@ export function createDetailsOutputsBinding(
       if (!current()) {
         return;
       }
+      // Consume the native reader operation without changing its draft/resource identity.
       prepareSessionWorkspace(state, {
         presentation: context.presentation(),
         draftScope: state.sessionWorkspaceDraftScope,

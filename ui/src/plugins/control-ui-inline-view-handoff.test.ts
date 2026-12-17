@@ -37,6 +37,7 @@ function transcriptFixture(showToolCalls: boolean) {
     chatRunId: runId,
     chatMessages: [prompt],
   });
+  // A terminal receipt is not a saved tool result. Deliver history independently.
   const pending = Promise.withResolvers<object>();
   request.mockImplementation((method: string) =>
     method === "chat.history" ? pending.promise : Promise.resolve({}),
@@ -140,6 +141,7 @@ it.each([false, true])(
     f.draw();
     expect(input.isConnected, "streamed text").toBe(true);
     if (showToolCalls) {
+      // The roster can settle the run before its assistant session.message.
       expect(
         reconcileChatRunFromSessionRow(f.state, {
           key: sessionKey,
@@ -188,6 +190,7 @@ it.each([false, true])(
   "places each emitting tool above its own view in a card-only turn, live and from history (nested=%s)",
   async (nested) => {
     const f = transcriptFixture(true);
+    // Consecutive calls can share a timestamp; their invocation, not the clock, owns the view.
     const parallel = ["show_connection", "show_details"];
     const rows = [
       f.tool("read", 0),

@@ -1,15 +1,12 @@
 import type { SessionWorkspaceGetResult } from "../../../api/types.ts";
 
 export function workspaceBrowserFilePath(root: string | undefined, filePath: string): string {
-  const posix = root?.startsWith("/");
-  if (!root || (posix ? filePath.startsWith("/") : /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(filePath))) {
+  if (!root || /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(filePath)) {
     return filePath;
   }
   const separator = root.includes("\\") && !root.includes("/") ? "\\" : "/";
-  const base = root.replace(posix ? /\/+$/ : /[\\/]+$/, "");
-  const relative = posix
-    ? filePath.replace(/^\/+/, "")
-    : filePath.replace(/^[\\/]+/, "").replaceAll(/[\\/]/g, separator);
+  const base = root.replace(/[\\/]+$/, "");
+  const relative = filePath.replace(/^[\\/]+/, "").replaceAll(/[\\/]/g, separator);
   return base ? `${base}${separator}${relative}` : `${separator}${relative}`;
 }
 

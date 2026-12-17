@@ -1,6 +1,7 @@
 import type { ChatSessionSnapshot } from "./session-message-cache.ts";
 import type { SessionSnapshotStore } from "./session-snapshot-store.ts";
 
+// Measure caller admission separately from spies on the store's deferred projection.
 const stringifyFixture = JSON.stringify;
 
 export function writeSnapshotFixture(
@@ -11,6 +12,8 @@ export function writeSnapshotFixture(
   let weight = 0;
   try {
     weight = stringifyFixture(snapshot).length;
-  } catch {}
+  } catch {
+    // Malformed fixtures intentionally reach the store's projection-rejection path.
+  }
   store.write(key, snapshot, weight);
 }

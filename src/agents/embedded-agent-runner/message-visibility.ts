@@ -11,8 +11,9 @@ import {
 } from "../../auto-reply/reply-payload.js";
 import { resolveAssistantMessagePhase } from "../../shared/chat-message-content.js";
 import { hasAnyNonEmptyString as hasNonEmptyStringArray } from "../delivery-evidence-values.js";
+import { isSilentReplyPayloadText, SILENT_REPLY_TOKEN, isSilentReplyText } from "../../auto-reply/tokens.js";
 
-function collectMediaUrlsFromRecord(
+export function collectMediaUrlsFromRecord(
   record: Record<string, unknown>,
   output: Set<string>,
   seen = new WeakSet<object>(),
@@ -106,4 +107,68 @@ export function isIntermediateAssistantTranscriptMessage(message: unknown): bool
   }
   const fallback = asOptionalRecord(record.openclawStreamFallback);
   return fallback?.source === "segment" && hasNonEmptyString(fallback.itemId);
+}
+
+export function isSilentAgentReplyText(
+  value: unknown,
+  mode: "exact" | "payload" = "exact",
+): boolean {
+  if (typeof value !== "string") {
+    return false;
+  }
+  return mode === "payload"
+    ? isSilentReplyPayloadText(value, SILENT_REPLY_TOKEN)
+    : isSilentReplyText(value, SILENT_REPLY_TOKEN);
+}
+
+export function isMeaningfulTranscriptMessage(message: unknown): boolean {
+  const role = getTranscriptMessageRole(message);
+  return Boolean(role && role !== "system");
+}
+
+export function isTerminalSilentAssistantMessage(message: unknown): boolean {
+  const messageRecord = asOptionalObjectRecord(message);
+  if (
+    messageRecord?.role !== "assistant" ||
+    typeof messageRecord.stopReason !== "string" ||
+    messageRecord.stopReason.trim() !== "stop"
+  ) {
+    return false;
+  }
+  const content = messageRecord.content;
+  if (!Array.isArray(content) || content.length === 0) {
+    return false;
+  }
+  const textParts: string[] = [];
+  for (const block of content) {
+    if (!block || typeof block !== "object") {
+      return false;
+    }
+    const record = block as { type?: unknown; text?: unknown };
+    const type = typeof record.type === "string" ? record.type.trim() : undefined;
+    if (type === "thinking") {
+      continue;
+    }
+    if (type !== "text") {
+      return false;
+    }
+    if (typeof record.text === "string" && record.text.trim()) {
+      textParts.push(record.text.trim());
+    }
+  }
+  return isSilentAgentReplyText(textParts.join("\n"), "payload");
+}
+
+export function hasIntentionalSilentAgentPayload(result: { payloads?: unknown }): boolean {
+  const payloads = Array.isArray(result.payloads) ? result.payloads : [];
+  return payloads.some((payload) => {
+    const record = asOptionalRecord(payload);
+    if (!record) {
+      return false;
+    }
+    return (
+      isSilentAgentReplyText(record.text, "payload") &&
+      !hasVisibleAgentPayload({ payloads: [{ ...record, text: undefined }] })
+    );
+  });
 }

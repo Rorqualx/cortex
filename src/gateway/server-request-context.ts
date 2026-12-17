@@ -153,6 +153,10 @@ type GatewayRequestContextRuntime = Pick<
       GatewayCoreRuntime["sessionEventSubscribers"],
       "subscribe" | "unsubscribe" | "getAll"
     >;
+    activitySubscribers: Pick<
+      GatewayCoreRuntime["activitySubscribers"],
+      "subscribe" | "unsubscribe"
+    >;
     sessionMessageSubscribers: Pick<
       GatewayCoreRuntime["sessionMessageSubscribers"],
       "get" | "unsubscribeAll"
@@ -246,6 +250,7 @@ export function createGatewayRequestContext(
     sharedGatewaySessionGenerationState,
     resolveSharedGatewaySessionGenerationForRuntimeSnapshot,
     sessionEventSubscribers,
+    activitySubscribers,
     sessionMessageSubscribers,
     sessionObserver,
     sessionActivitySummaries,
@@ -592,6 +597,8 @@ export function createGatewayRequestContext(
     removeChatRun: runtime.removeChatRun,
     subscribeSessionEvents: sessionEventSubscribers.subscribe,
     unsubscribeSessionEvents: sessionEventSubscribers.unsubscribe,
+    subscribeActivityEvents: activitySubscribers.subscribe,
+    unsubscribeActivityEvents: activitySubscribers.unsubscribe,
     forgetConnectionAncestors: runtime.forgetConnectionAncestors,
     subscribeSessionMessageEvents: runtime.subscribeSessionMessageEvents,
     unsubscribeSessionMessageEvents: runtime.unsubscribeSessionMessageEvents,

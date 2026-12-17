@@ -11,7 +11,7 @@ import {
 
 type ChildSessionQuestions = { prompts: QuestionPrompt[]; sources: ReadonlyMap<string, string> };
 
-type QuestionProjection = ChildSessionQuestions & { revisions: number[] };
+export type QuestionProjection = ChildSessionQuestions & { revisions: number[] };
 
 export const EMPTY_QUESTION_PROJECTION: QuestionProjection = {
   prompts: [],
@@ -19,6 +19,11 @@ export const EMPTY_QUESTION_PROJECTION: QuestionProjection = {
   sources: new Map(),
 };
 
+/**
+ * The conversation's own questions followed by its children's, keeping the
+ * previous projection while nothing it shows changed. Question records mutate
+ * in place; their revisions own transcript-cache invalidation.
+ */
 export function reuseQuestionProjection(
   previous: QuestionProjection,
   own: QuestionPrompt[],
@@ -44,6 +49,10 @@ export function reuseQuestionProjection(
       };
 }
 
+/**
+ * Dock pending worker questions without moving their history or waiter out of
+ * the session that asked them.
+ */
 export function projectChildSessionQuestions(
   host: UiSessionDefaultsHost,
   parentKey: string | undefined,
@@ -66,6 +75,8 @@ export function projectChildSessionQuestions(
     const worker = roster?.find((row) =>
       uiConversationMatches(host, row.key, prompt.sessionKey, prompt.agentId, row.agentId),
     );
+    // A peer need not be on the child roster. For an unassigned run, only real
+    // child lineage counts; Home's implicit links to other chats do not.
     const requestedHere =
       prompt.requesterSessionKey !== undefined
         ? areUiSessionKeysEquivalent(prompt.requesterSessionKey, parentKey)

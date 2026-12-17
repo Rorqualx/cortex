@@ -272,3 +272,53 @@ export function resolveToolDetailForArgs(params: {
   }
   return detail;
 }
+
+export function resolveToolVerbAndDetailForArgs(
+  params: Parameters<typeof resolveToolDetailForArgs>[0],
+): { verb?: string; detail?: string } {
+  // Card arguments belong to the card renderer; generic summaries must not expose them.
+  if (isAgentPlanProgressToolName(params.toolKey)) {
+    return {};
+  }
+  const { toolKey, spec } = params;
+  const action = normalizeOptionalString(asRecord(params.args)?.action);
+  const actionSpec = spec && action ? (spec.actions?.[action] ?? undefined) : undefined;
+  const fallbackVerb =
+    toolKey === "web_search"
+      ? "search"
+      : toolKey === "web_fetch"
+        ? "fetch"
+        : toolKey.replace(/[_.]/g, " ");
+  const verb = normalizeOptionalString(actionSpec?.label ?? action ?? fallbackVerb)?.replace(
+    /_/g,
+    " ",
+  );
+  return { verb, detail: resolveToolDetailForArgs(params) };
+}
+
+export function formatToolDetailText(
+  detail: string | undefined,
+  opts: { prefixWithWith?: boolean } = {},
+): string | undefined {
+  if (!detail) {
+    return undefined;
+  }
+  const normalized = detail.includes(" · ")
+    ? (() => {
+        const parts: string[] = [];
+        for (const part of detail.split(" · ")) {
+          const trimmed = part.trim();
+          if (trimmed) {
+            parts.push(trimmed);
+          }
+        }
+        return parts.join(", ");
+      })()
+    : detail;
+  if (!normalized) {
+    return undefined;
+  }
+  return opts.prefixWithWith ? `with ${normalized}` : normalized;
+}
+
+/* oxlint-disable max-lines -- TODO: split this grandfathered oversized file. */

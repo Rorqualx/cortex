@@ -23,6 +23,7 @@ export function withTeamScaleConfig<T extends ControlUiMockGatewayScenario>(
   };
 }
 
+/** Synthetic provider inventory keeps config.get at the observed 152–169 KB scale. */
 function createTeamScaleConfig() {
   const display = {
     ui: { prefs: {} },

@@ -1,3 +1,4 @@
+// Only inference is synthetic: attachment storage, reconnect, chat.send, and history are real.
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { createServer } from "node:http";

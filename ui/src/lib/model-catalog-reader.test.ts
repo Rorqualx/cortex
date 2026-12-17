@@ -42,6 +42,7 @@ async function fixture(options?: ConstructorParameters<typeof ModelCatalogReader
   });
   gateway.start();
   current().testOptions.onHello?.(gatewayHelloForMethods([]));
+  // Attaching the authenticated identity retires the anonymous catalog cache.
   await gateway.loadSelfProfile();
   const client = gateway.snapshot.client;
   if (!client) {
@@ -64,6 +65,7 @@ async function fixture(options?: ConstructorParameters<typeof ModelCatalogReader
     return take();
   };
   const notice = (pendingOnly: boolean) => {
+    // The application invalidates the store before notifying mounted views.
     invalidateChatMetadataStore(
       client,
       pendingOnly ? undefined : main,
@@ -143,6 +145,7 @@ it("isolates failed refreshes and preserves refresh, eviction, and clear notific
   expect(peekModelCatalog(client, main)).toBeUndefined();
   clearModelCatalogCache(client);
   publish(main);
+  // Drain only at the end: the 64 publications together must trigger one eviction notification.
   for (let index = 0; index < 63; index++) {
     const target = { agentId: "other-" + index };
     publishModelCatalogResult(beginModelCatalogRead(client, target), target, first);

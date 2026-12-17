@@ -9,8 +9,8 @@ import {
   settleRoster,
 } from "./roster.test-support.ts";
 
-describe("AppSidebar agent roster", () => {
-  it("shows configured agents, session rows, and recent assistant text", async () => {
+describe("AppSidebar agent-only roster", () => {
+  it("shows configured agents, recent assistant text, and one run ring without session trees", async () => {
     const { sidebar, context, result } = await mountRoster(roster, [
       session("main", 10, { lastAssistantMessage: { text: "Ready to review.", timestamp: 10 } }),
       session("working", 11, {
@@ -21,8 +21,9 @@ describe("AppSidebar agent roster", () => {
       }),
     ]);
     sidebar.sidebarAgentsMode = "roster";
-    await vi.waitFor(() => expect(agentIds(sidebar)).toEqual(["working", "main", "recent"]));
-    expect(sessionKeys(sidebar)).toEqual(["agent:working:project"]);
+    await vi.waitFor(() => expect(agentIds(sidebar)).toEqual(["main", "recent", "working"]));
+    expect(sessionKeys(sidebar)).toEqual([]);
+    expect(sidebar.querySelector("[data-agent-collapse]")).toBeNull();
     expect(
       sidebar.querySelector('[data-agent-group="main"] .sidebar-agent-roster__preview')
         ?.textContent,
@@ -46,7 +47,7 @@ describe("AppSidebar agent roster", () => {
     expect(
       working().querySelector(".sidebar-agent-roster__avatar .session-glyph__ring"),
     ).toBeNull();
-    expect(sessionKeys(sidebar)).toEqual(["agent:working:project"]);
+    expect(sessionKeys(sidebar)).toEqual([]);
   });
 
   it("offers a counted sessions route without a nested-session or create action", async () => {

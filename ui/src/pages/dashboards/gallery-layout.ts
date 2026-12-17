@@ -1,6 +1,7 @@
 import type { dashboardGroups } from "./dashboard-entry.tsx";
 import type { DashboardGalleryFilters } from "./gallery-filters.ts";
 
+/** Each virtual track identifies its heading or row span in the current ordered gallery. */
 export function dashboardTrackLayout(
   source: ReturnType<typeof dashboardGroups>,
   view: DashboardGalleryFilters["view"],

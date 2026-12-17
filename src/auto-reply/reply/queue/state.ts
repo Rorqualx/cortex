@@ -27,6 +27,8 @@ import {
 import { normalizeThinkLevel } from "../../thinking.js";
 import { completeFollowupRunLifecycle } from "./lifecycle.js";
 import type { FollowupRun, InternalFollowupRun, QueueDropPolicy, QueueSettings } from "./types.js";
+import { resolveGlobalMap } from "../../../shared/global-singleton.js";
+import type { QueueMode } from "../../../../packages/gateway-protocol/src/schema/logs-chat.js";
 
 export const DEFAULT_QUEUE_DEBOUNCE_MS = 500;
 export const DEFAULT_QUEUE_CAP = 20;
@@ -286,3 +288,40 @@ export function refreshQueuedFollowupSession(params: {
     rewriteRun(item.run);
   }
 }
+
+type FollowupQueueState = {
+  abortController: AbortController;
+  items: FollowupRun[];
+  draining: boolean;
+  rescheduleRequested?: boolean;
+  /** Identities retained in `items` while delivery awaits; pending cap and depth must exclude them. */
+  inFlight: Set<FollowupRun>;
+  lastEnqueuedAt: number;
+  mode: QueueMode;
+  debounceMs: number;
+  cap: number;
+  dropPolicy: QueueDropPolicy;
+  droppedCount: number;
+  summaryLines: string[];
+  summarySources: FollowupRun[];
+  steerAcceptanceTail: Promise<boolean>;
+  /** Sources currently used by an async summary delivery cannot be evicted mid-run. */
+  activeSummarySources: WeakSet<FollowupRun>;
+  summaryElisions: Array<{
+    /** Storage grouping only; delivery rechecks mutable tool policy for every source. */
+    contextKey: string;
+    /** Compact sources stay strong so cancellation follows summarized content until delivery. */
+    sources: FollowupRun[];
+    /** Summary lines stay index-aligned with sources across context isolation and eviction. */
+    summaryLines: string[];
+    /** Weak source mapping keeps concurrent summary consumption identity-safe. */
+    sourceRefs: WeakMap<FollowupRun, FollowupRun>;
+  }>;
+  evictedSummaryCount: number;
+  // Collected transcript recorders retain this source after admission removes queue items.
+  lastRun?: FollowupRun["run"];
+};
+
+const FOLLOWUP_QUEUES_KEY = Symbol.for("openclaw.followupQueues");
+
+export const FOLLOWUP_QUEUES = resolveGlobalMap<string, FollowupQueueState>(FOLLOWUP_QUEUES_KEY);

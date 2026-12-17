@@ -16,6 +16,7 @@ function scheduler(value: unknown) {
   return typeof name === "string" && isAutomationsToolName(name);
 }
 
+/** Live transcript admission only; the projector still validates the paired terminal result. */
 export function hasNestedAutomationCreationCall(message: Record<string, unknown>): boolean {
   return (
     message.customType === "openclaw.nested-tool.v1" &&
@@ -33,6 +34,7 @@ export function hasNestedAutomationCreationCall(message: Record<string, unknown>
   );
 }
 
+/** Dispatch only: the deferred projector independently authenticates the call and its terminal result. */
 export function hasAutomationActivity(message: unknown): boolean {
   const m = asOptionalRecord(message);
   if (!m) {

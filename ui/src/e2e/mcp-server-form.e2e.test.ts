@@ -146,6 +146,7 @@ suite.define(() => {
               });
             }),
           ).toBe(true);
+          // Retry from the same dialog, without saving a server or dropping the draft.
           await name.fill("_notes");
           await add.tap();
           await expect

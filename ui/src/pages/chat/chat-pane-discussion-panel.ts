@@ -6,6 +6,7 @@ import { resolveChatAgentId } from "./chat-state-route.ts";
 import type { SessionDiscussionPanelConfig } from "./components/session-discussion-panel.tsx";
 import { closeSlot } from "./sidebar-layout.ts";
 
+/** The cache and late-result checks stay bound to the retained connection owner. */
 export function buildChatDiscussionPanel({
   owner,
   state,
@@ -48,6 +49,8 @@ export function buildChatDiscussionPanel({
     loadInfo: (key) => request("session.discussion.info", key),
     openDiscussion: (key) => request("session.discussion.open", key),
     onStateChange: (key, discussionState, discussionUrl) => {
+      // Panels created under a previous connection may report late; their
+      // state belongs to the old provider and must not touch the new cache.
       if (contentGeneration !== owner.connectionGeneration) {
         return;
       }

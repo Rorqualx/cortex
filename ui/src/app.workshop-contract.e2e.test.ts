@@ -135,6 +135,7 @@ const methodResponses = {
 };
 const featureMethods = [...Object.keys(methodResponses), "skills.workshop.archive"];
 
+// Persisted transcript shape, deliberately not constructed by Workshop code.
 const historyMessages = [
   { role: "user", content: "Deploy the staging service", timestamp: timestamp - 2000 },
   { role: "assistant", content: "Deployment complete.", timestamp: timestamp - 1000 },
@@ -178,6 +179,7 @@ async function openWorkshop(
   });
   await page.goto(`${suite.server.baseUrl}skills/workshop`);
   await waitForControlUiRoute(page, { pathname: "/skills/workshop", routeId: "skill-workshop" });
+  // Drafts of one skill can fill the opening view with several rows of that name.
   await page.locator(".sw-row").filter({ hasText: skillName }).first().waitFor();
   return gateway;
 }
@@ -257,6 +259,7 @@ suite.define(() => {
   it("routes to the library, shows retained versus pruned change actions and metadata diffs, and writes learning mode", async () => {
     await suite.withPage({}, async ({ page }) => {
       const gateway = await openWorkshop(page);
+      // Changes and no drafts: the start page opens on History; the library is Learned skills.
       expect(
         await page
           .getByRole("button", { name: "History", exact: true })
@@ -297,6 +300,7 @@ suite.define(() => {
       expect(await page.locator(".sw-diff__line--add").textContent()).toContain(
         "description: Current deployment procedure",
       );
+      // Learning mode sits behind the start page's gear.
       await page
         .locator(".plugins-settings-breadcrumb")
         .getByRole("link", { name: "Skill workshop", exact: true })
@@ -312,6 +316,7 @@ suite.define(() => {
         note: "Disable Skill Workshop learning",
       });
       await page.keyboard.press("Escape");
+      // Back on the start page, browse both filters in Learned skills.
       await page.getByRole("button", { name: /^Learned skills/ }).click();
       expect(
         await page.locator(".sw-grid .sw-row").filter({ hasText: skillName }).textContent(),
@@ -443,6 +448,7 @@ suite.define(() => {
         "skills.workshop.applyDraft": { changes: [] },
         "skills.workshop.discardDraft": { changes: [] },
       });
+      // Drafts wait, so the start page opens on them.
       expect(await page.getByRole("button", { name: /^Drafts/ }).getAttribute("aria-pressed")).toBe(
         "true",
       );
@@ -458,6 +464,7 @@ suite.define(() => {
         name: skillName,
         draftId: "deploy-staging-1a2b3c4d",
       });
+      // The queue stays open on the next draft.
       const unused = page.locator(".sw-row").filter({ hasText: "Unused idea" });
       await unused.getByRole("button", { name: "Discard", exact: true }).click();
       expect((await gateway.waitForRequest("skills.workshop.discardDraft")).params).toEqual({

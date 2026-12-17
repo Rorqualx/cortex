@@ -15,6 +15,7 @@ export type AgentCronRead = {
   append?: boolean;
 };
 
+/** Presents admitted work; the page and cron owners retain scope and write authority. */
 export function createAgentCronPresenter(deps: {
   currentState: () => CronState;
   readState: () => CronState;
@@ -54,6 +55,7 @@ export function createAgentCronPresenter(deps: {
       }),
       retirement.promise,
     ]);
+    // The view may be unmounted before it observes this receipt.
     void completion.catch(() => {});
     return { scope, completion, append };
   }
@@ -76,6 +78,7 @@ export function createAgentCronPresenter(deps: {
     status = read(loadCronStatus);
     summary = read((current) => loadCronScopeStats(current, { refresh: force }));
     if (scope.cronJobsLoadingMore) {
+      // The admitted append also awaits the queued page-zero recovery.
       void runTask(scope, (current) => loadCronJobsPage(current, { tableFilters: true }));
     } else {
       jobs = read((current) => loadJobs(current, false, force));
@@ -152,6 +155,7 @@ export function createAgentCronPresenter(deps: {
         deps.publish();
       }
     };
+    // Only the terminal result is read by the boundary; the action owns pending presentation.
     void receipt.completion.then(settle, settle);
     deps.publish();
     return receipt;

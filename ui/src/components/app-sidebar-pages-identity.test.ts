@@ -63,6 +63,7 @@ async function fixture() {
   const abort = new AbortController();
   onTestFinished(() => abort.abort());
   const openPage = vi.fn();
+  // This external registry fixture exposes only navigation, the host service used by these links.
   const host = {
     navigation: { pageHref: () => "/plugin/fleet/overview", openPage },
   } as unknown as ControlUiHost;

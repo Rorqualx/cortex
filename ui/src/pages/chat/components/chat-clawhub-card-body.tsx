@@ -1,13 +1,7 @@
+// This client-only card uses the signals export to keep its deferred runtime lazy.
 import { createDeferred } from "@solidjs/signals";
-import {
-  createMemo,
-  createSignal,
-  isPending,
-  Loading,
-  onSettled,
-  Show,
-  useContext,
-} from "solid-js";
+import { createMemo, createSignal, isPending, Loading, onSettled, Show } from "solid-js";
+import type { ClawHubRecommendation } from "../../../../../src/shared/clawhub-recommendations.js";
 import { pathForPluginSettings } from "../../../app-route-paths.ts";
 import { hasOperatorAdminAccess, hasOperatorReadAccess } from "../../../app/operator-access.ts";
 import { Icon } from "../../../components/solid/icon.tsx";
@@ -32,37 +26,52 @@ import { installRequestForDiscoveryDetail } from "../../plugins/plugins-page-mod
 import { resolvePluginCatalogIconUrl } from "../../plugins/presentation.tsx";
 import { installPluginFromChatCard } from "./chat-clawhub-card-install.ts";
 import { ChatClawHubCardRow } from "./chat-clawhub-card-row.tsx";
-import type { CardPresentation, CardStatus } from "./chat-clawhub-card-status.ts";
-import { subscribeClawHubCardUpdates, TranscriptPluginCards } from "./chat-clawhub-card-updates.ts";
+import { subscribeClawHubCardUpdates } from "./chat-clawhub-card-updates.ts";
 import type { ChatClawHubCardProps } from "./chat-clawhub-card.tsx";
 
 registerEnglishCatalog(registerPluginManagementEnglish);
 
-const selectedCards = new WeakMap<object, Set<string>>();
-
+type CardPresentation = Pick<
+  ClawHubRecommendation,
+  "id" | "kind" | "name" | "description" | "iconUrl"
+> & {
+  registry?: string;
+  pluginId?: string;
+  author?: string;
+  official: boolean;
+  inspection?: PluginsInspectResult;
+};
+type CardStatus = CardPresentation & {
+  installed: boolean;
+  canInstall: boolean;
+  /** Official plugins install from this card; the plugin page installs every other one. */
+  install?: PluginInstallRequest;
+  restricted: boolean;
+  disabled: boolean;
+  connection?: "connected" | "sign-in";
+};
 type StatusRead =
   | { status: "empty" }
   | { status: "ready"; result: CardStatus }
   | { status: "failed"; error: unknown };
 
+/** Catalog owners authorize status; icon controllers own their object URLs through disposal. */
 export function ChatClawHubCardBody(
   props: ChatClawHubCardProps & { onOpenListing: (install?: boolean) => void },
 ) {
   const context = useApplication();
-  const cards = useContext(TranscriptPluginCards);
   let active = true;
   const [revision, setRevision] = createSignal(0, { ownedWrite: true });
   const notify = () => active && setRevision((value) => value + 1);
-  const [statusRequest, setStatusRequest] = createSignal<StatusRead | Promise<StatusRead>>();
+  const [statusRequest, setStatusRequest] = createSignal<Promise<StatusRead>>();
+  // Admission stays synchronous; the deferred read lets existing artwork remain visible.
   const status = createDeferred<StatusRead>(() => statusRequest() ?? { status: "empty" });
-  const [retained, setRetained] = createSignal<CardStatus>();
-  const pending = () => status().status === "empty" || isPending(() => status());
-  const statusPending = () => pending() && !retained();
+  const statusPending = () => status().status === "empty" || isPending(() => status());
   const readyStatus = () => {
     const current = status();
-    return pending() ? retained() : current.status === "ready" ? current.result : undefined;
+    return !statusPending() && current.status === "ready" ? current.result : undefined;
   };
-  const readFailed = () => !pending() && status().status === "failed";
+  const readFailed = () => !statusPending() && status().status === "failed";
   const state: {
     iconUrls: Record<string, string>;
     pluginIconUrls: Record<string, string>;
@@ -80,13 +89,9 @@ export function ChatClawHubCardBody(
     revision();
     return state;
   };
-  let admittedStatus: CardStatus | undefined;
   let generation = 0;
   let controller: AbortController | undefined;
   let previousArgs: unknown[] = [];
-  let selection:
-    | { id: string; sessionKey?: string; agentId?: string; intent?: "install" | "manage" }
-    | undefined;
   const connection = createGatewayConnectionLifecycle({ client: null, phase: "stopped" });
   const installations = pluginInstallOperations(context.gateway);
   const mcpLogin = createPluginMcpLogin(
@@ -115,6 +120,7 @@ export function ChatClawHubCardBody(
       refresh: async () => {
         load(true);
       },
+      // Sign-out remains on the Manage page; this card only starts authorization.
       setMessage: () => {},
     },
   );
@@ -157,86 +163,31 @@ export function ChatClawHubCardBody(
   function load(force = false) {
     const snapshot = context.gateway.snapshot;
     if (connection.transition(snapshot)) {
-      if (selection) {
-        selection.intent = undefined;
-      }
       mcpLogin.reset();
       resetIcons();
     }
     const card = props.recommendation;
     const agentId = props.agentId;
-    const sessionKey = props.sessionKey;
     const scope = connection.capture();
-    if (
-      selection &&
-      (selection.id !== card?.id ||
-        selection.sessionKey !== sessionKey ||
-        selection.agentId !== agentId)
-    ) {
-      selection = undefined;
-    }
-    const lazy = card?.kind === "plugin" && card.loadOn === "interaction";
-    if (
-      lazy &&
-      !selection &&
-      cards &&
-      selectedCards.get(cards)?.has(JSON.stringify([sessionKey, agentId, card.id]))
-    ) {
-      selection = { id: card.id, sessionKey, agentId };
-    }
-    const preview = lazy && !selection;
     const args = [
       scope?.client,
       agentId,
-      sessionKey,
-      snapshot.hello,
-      preview ? card : undefined,
       connection.epoch,
-      card?.kind === "plugin" && !preview ? snapshot.pluginCapabilities?.generation : undefined,
+      card?.kind === "plugin" ? snapshot.pluginCapabilities?.generation : undefined,
       card?.id,
       card?.kind,
       card?.kind === "skill" ? card.registry : undefined,
     ];
-    if ((!force || preview) && args.every((arg, index) => arg === previousArgs[index])) {
+    if (!force && args.every((arg, index) => arg === previousArgs[index])) {
       return;
     }
     previousArgs = args;
-    admittedStatus = undefined;
-    setRetained(undefined);
     controller?.abort();
     const requestGeneration = ++generation;
     if (!scope || !card) {
       setStatusRequest(undefined);
       notify();
       return;
-    }
-    if (preview) {
-      if (state.presentation) {
-        mcpLogin.reset();
-        resetIcons();
-      }
-      const admin = hasOperatorAdminAccess(snapshot.hello?.auth ?? null);
-      const result: CardStatus = {
-        ...card,
-        preview: true,
-        canInstall: !card.installed && admin,
-        restricted: !admin,
-        disabled: false,
-      };
-      admittedStatus = result;
-      setStatusRequest({ status: "ready", result });
-      notify();
-      return;
-    }
-    const canRead = hasOperatorReadAccess(snapshot.hello?.auth ?? null);
-    const entry =
-      card.kind === "plugin" && sessionKey && agentId && canRead
-        ? cards?.admit(card.id, sessionKey, agentId, force || requestGeneration !== 1)
-        : undefined;
-    if (entry?.status) {
-      admittedStatus = entry.status;
-      presentCard(entry.status);
-      setRetained(entry.status);
     }
     const client = scope.client;
     controller = new AbortController();
@@ -257,7 +208,7 @@ export function ChatClawHubCardBody(
         try {
           const result = await (async (): Promise<CardStatus> => {
             if (card.kind === "plugin") {
-              if (!canRead) {
+              if (!hasOperatorReadAccess(snapshot.hello?.auth ?? null)) {
                 return {
                   ...card,
                   installed: false,
@@ -271,6 +222,7 @@ export function ChatClawHubCardBody(
               signal.throwIfAborted();
               const pluginId = plugin.local.installed ? plugin.local.pluginId : undefined;
               const admin = hasOperatorAdminAccess(snapshot.hello?.auth ?? null);
+              // The plugin page owns sign-in; only offer it where that page can start it.
               const inspection =
                 pluginId && canCallGatewayMethod(snapshot, "mcp.authLogin", "operator.admin")
                   ? await client.request<PluginsInspectResult>(
@@ -296,6 +248,9 @@ export function ChatClawHubCardBody(
                   undefined,
                 restricted: !admin,
                 disabled: plugin.local.installed && plugin.local.state === "disabled",
+                // These are configured MCP server connections, not universal plugin accounts.
+                // A saved pending authorization may never finish, so it still needs sign-in.
+                // Only the wizard this card started shows that it is waiting.
                 connection: inspection?.mcpAuth?.length
                   ? inspection.mcpAuth.some((server) => server.state !== "authorized")
                     ? "sign-in"
@@ -344,32 +299,9 @@ export function ChatClawHubCardBody(
           if (result.iconUrl && !state.iconUrls[result.iconUrl]) {
             catalogIcons.invalidate(result.iconUrl);
           }
-          if (entry) {
-            entry.status =
-              result.installed && !result.connection
-                ? { ...result, install: undefined, inspection: undefined }
-                : undefined;
-          }
-          admittedStatus = result;
           presentCard(result);
-          const intent = selection?.intent;
-          if (selection && intent) {
-            selection.intent = undefined;
-            if (
-              (intent === "install" && result.canInstall) ||
-              (intent === "manage" && result.installed)
-            ) {
-              runPrimary(result);
-            }
-          }
           return { status: "ready", result };
         } catch (error) {
-          if (entry && current()) {
-            entry.status = undefined;
-          }
-          if (current() && selection) {
-            selection.intent = undefined;
-          }
           return current() ? { status: "failed", error } : { status: "empty" };
         }
       })(),
@@ -388,9 +320,7 @@ export function ChatClawHubCardBody(
     }
   }
   onSettled(() => {
-    if (props.recommendation?.kind === "plugin") {
-      cards?.watch(installations);
-    }
+    // Connection edges retire request generations and icon URLs before later replies arrive.
     const stop = subscribeClawHubCardUpdates(context.gateway, document, load);
     const stopInstallations = installations.subscribe(onInstallProgress);
     return () => {
@@ -433,7 +363,8 @@ export function ChatClawHubCardBody(
   const installing = () =>
     Boolean(installProgress() && installProgress()?.finishedAt === undefined);
   const authState = () => mcpLogin.dialog.state();
-  const signedInPluginId = (result = readyStatus()) => {
+  const signedInPluginId = () => {
+    const result = readyStatus();
     return result?.connection === "connected" && !result.disabled ? result.pluginId : undefined;
   };
   const authorizing = () => authState().phase === "starting" || authState().phase === "step";
@@ -455,6 +386,7 @@ export function ChatClawHubCardBody(
     if (step.type === "note") {
       return !step.externalUrl;
     }
+    // A callback-only handoff needs no dialog over the card's link. Keep codes and refusals visible.
     return !(
       step.type === "progress" &&
       step.executor === "gateway" &&
@@ -476,6 +408,8 @@ export function ChatClawHubCardBody(
     if (!scope || !id || installAdmission) {
       return;
     }
+    // The config queue admits the request later; a second click must not queue another.
+    // A click is the request: scrolling the card away does not withdraw it.
     installAdmission = true;
     const review = await installPluginFromChatCard(
       context,
@@ -521,6 +455,7 @@ export function ChatClawHubCardBody(
         ? t("chat.clawhub.readyToInstall")
         : t(result.restricted ? "chat.clawhub.permissionRequired" : "chat.clawhub.unavailable");
     }
+    // The Sign in button already says what is missing; the status only reports installation.
     return t(
       result.disabled
         ? "chat.clawhub.disabled"
@@ -547,9 +482,6 @@ export function ChatClawHubCardBody(
       return t("common.retry");
     }
     const result = readyStatus();
-    if (result?.preview && result.installed) {
-      return t("common.continue");
-    }
     if (signedInPluginId()) {
       return t("pluginsPage.detailSettings");
     }
@@ -563,8 +495,8 @@ export function ChatClawHubCardBody(
         ? t("pluginsPage.install")
         : undefined;
   };
-  const runPrimary = (result = readyStatus()) => {
-    if (!active || installing() || (result && result !== admittedStatus)) {
+  const runPrimary = () => {
+    if (installing()) {
       return;
     }
     if (authorizing()) {
@@ -576,23 +508,8 @@ export function ChatClawHubCardBody(
       return;
     }
     const progress = installProgress();
-    if (result?.preview && online() && (!progress?.failure || progress.retry?.kind === "install")) {
-      if (!selection) {
-        selection = {
-          id: result.id,
-          sessionKey: props.sessionKey,
-          agentId: props.agentId,
-          intent: result.installed ? "manage" : "install",
-        };
-        if (cards) {
-          const selected = selectedCards.get(cards) ?? new Set();
-          selectedCards.set(cards, selected);
-          selected.add(JSON.stringify([props.sessionKey, props.agentId, result.id]));
-        }
-        load(true);
-      }
-      return;
-    }
+    const result = readyStatus();
+    // Only install from the current official listing. Activation and manual recovery stay on the page.
     const retryInstall = progress?.retry?.kind === "install";
     if (result?.install && online() && (!progress || retryInstall)) {
       void install(result.install);
@@ -609,7 +526,7 @@ export function ChatClawHubCardBody(
       load(true);
       return;
     }
-    const pluginId = signedInPluginId(result);
+    const pluginId = signedInPluginId();
     if (pluginId) {
       context.navigate("plugin-settings", {
         pathname: pathForPluginSettings(pluginId, context.basePath),
@@ -637,7 +554,7 @@ export function ChatClawHubCardBody(
   );
   return (
     <>
-      <Show when={[props.recommendation, props.agentId, props.sessionKey]} keyed>
+      <Show when={[props.recommendation, props.agentId]} keyed>
         {(_input) => {
           onSettled(() => {
             load();
@@ -794,7 +711,7 @@ export function ChatClawHubCardBody(
                         },
                       ]}
                       disabled={installing() || (authorizing() && mcpLogin.dialog.cancelling)}
-                      onClick={() => runPrimary()}
+                      onClick={runPrimary}
                     >
                       {label()}
                     </button>

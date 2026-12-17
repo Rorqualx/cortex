@@ -5,8 +5,6 @@ import { en } from "./en.ts";
 const enTemplateCreator = {
   templatesDraft: {
     reviewTitle: "Review your template",
-    binaryFilesSkipped:
-      "This copy skips non-text files, such as compiled programs. Portraits are handled separately.",
     name: "Name",
     description: "Description",
     input: "Input",
@@ -20,10 +18,8 @@ const enTemplateCreator = {
     workspaceFilesHint: "Instructions and reference material.",
     skillsHint: "Skills required by this template.",
     pluginsHint: "Plugins this template needs to work.",
-    mcpServersHint: "These servers let the agent use tools from other services.",
+    mcpServersHint: "External tool servers used by this template.",
     automationsHint: "Scheduled tasks included with this template.",
-    scripts: "Optional scripts",
-    scriptsHint: "People who add this agent can review each script before turning it on.",
     content: "Content",
     skillDocument: "SKILL.md · {ref} · {version}",
     packageDetails: "Package requirement",

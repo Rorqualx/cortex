@@ -75,7 +75,7 @@ type MediaAuthorization = {
   topicConfig?: TelegramTopicConfig;
 };
 
-type TelegramMediaGroupInput = MediaAuthorization & {
+export type TelegramMediaGroupInput = MediaAuthorization & {
   ctx: TelegramContext;
   msg: Message;
   storeAllowFrom: string[];

@@ -109,6 +109,7 @@ async function clickEnabled(page: ModelProvidersPageTestElement, selector: strin
   await page.updateComplete;
 }
 
+/** The page lists every provider; this waits until its catalog rows can start a connection. */
 export async function openPicker(page: ModelProvidersPageTestElement) {
   await waitForProviders(page);
 }

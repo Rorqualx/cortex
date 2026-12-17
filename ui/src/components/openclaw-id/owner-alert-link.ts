@@ -1,3 +1,6 @@
+// Owner alerts (Web Push, chat apps) open Control UI with `?openclawId=<action>`. Once the matching
+// owner Inbox row is listed for this connection, its action opens here, as it would from the Inbox;
+// a connection that is not an owner never lists the row, so nothing opens.
 import type { ApplicationContext } from "../../app/context-types.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import { openOwnerInboxAction } from "../../lib/openclaw-id/open-browser-approval.ts";
@@ -10,6 +13,7 @@ type LinkedRow = SidebarAttentionItem & {
   action: { kind: "openClawIdBrowserApproval" | "openClawIdRecovery" };
 };
 
+/** Reads and drops the alert link from the address, then opens its row's action once listed. */
 export function bindOwnerAlertLink(context: ApplicationContext): () => void {
   const url = new URL(window.location.href);
   const link = url.searchParams.get(OWNER_ALERT_LINK_PARAM);

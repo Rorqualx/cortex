@@ -118,6 +118,7 @@ export async function loadCronStatus(
     }
     if (request.queued) {
       const trailing = reload ? loadCronStatus(state, { ...opts, coalesce: true }) : undefined;
+      // Queued events keep their data freshness without reclaiming retired feedback.
       if (reload && !request.reportErrors) {
         retireCronStatusFeedback(state);
       }

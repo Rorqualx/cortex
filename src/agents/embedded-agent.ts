@@ -12,3 +12,4 @@ export {
   resolveActiveEmbeddedRunSessionIdBySessionFile,
   runEmbeddedAgent,
 } from "./embedded-agent-runner.js";
+export { isEmbeddedAgentRunActive } from "./embedded-agent-runner/active-run-projections.js";

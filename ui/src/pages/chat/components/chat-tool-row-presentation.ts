@@ -84,6 +84,7 @@ export function formatSessionLaunchLimit(
   return undefined;
 }
 
+/** Recorded child actions replace containers; a standalone code operation keeps its purpose. */
 export function toolOperationLabel(
   catalogOperation: (
     card: ToolCard,
@@ -165,6 +166,7 @@ export function toolOperationLabel(
       result.sentBeforeError === true &&
       (result.status === "timeout" || result.status === "error")
     ) {
+      // A generic error can also mean that Gateway admission is still pending.
       action = result.status === "timeout" ? "replyTimedOut" : "unconfirmed";
     } else if (outcome === "succeeded") {
       action = "unconfirmed";

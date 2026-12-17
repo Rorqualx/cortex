@@ -12,6 +12,7 @@ const projectContext = createSharedSourceProjection({
 });
 const missingContext = { read: () => undefined, revision: () => 0 };
 
+/** Agent rows share one observed revision for their application's three owners. */
 export function projectAgentRowContext(context: ApplicationContext | undefined) {
   return context ? projectContext(context) : missingContext;
 }

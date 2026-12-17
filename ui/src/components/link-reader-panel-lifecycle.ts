@@ -21,6 +21,7 @@ export type LinkReaderPanelElements = {
   content: HTMLElement | undefined;
 };
 
+/** Publishes the panel's current inputs after their DOM transition commits. */
 export function createLinkReaderPanelLifecycle(
   props: LinkReaderPanelProps,
   scheduleAfterRender: (callback: () => void) => void,

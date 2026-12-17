@@ -21,9 +21,12 @@ function update(event: MouseEvent | KeyboardEvent): void {
   }
 }
 
+// Document-lifetime input state is shared by lazy activation and mounted providers.
+// Pointer input also reconciles keys pressed outside this browser window.
 listen(document, "keydown", update, true);
 listen(document, "keyup", update, true);
 listen(document, "pointerover", update, true);
+// Only fresh intent ends suppression; a lazy import finishing after keyup must not reopen it.
 listen(
   document,
   "focusin",

@@ -30,6 +30,7 @@ import {
   recordSystemEventStoreReplaced,
 } from "./system-event-ownership.js";
 
+
 export type SystemEvent = {
   id?: string;
   text: string;
@@ -882,4 +883,15 @@ export function peekDeliverableSystemEventEntries(sessionKey: string): SystemEve
   return peekSystemEventEntries(sessionKey).filter(
     (event) => !event.deliveryHeld && !isSystemEventTurnOwned(sessionKey, event),
   );
+}
+
+export function holdSystemEventDelivery(
+  sessionKey: string,
+  attempted: readonly SystemEvent[],
+): void {
+  for (const event of getSessionQueue(sessionKey)?.queue ?? []) {
+    if (attempted.some((candidate) => matchesConsumedSystemEvent(event, candidate))) {
+      event.deliveryHeld = true;
+    }
+  }
 }

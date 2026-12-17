@@ -12,7 +12,7 @@ import type { PluginMetadataSnapshot } from "../plugins/plugin-metadata-snapshot
 import { isProviderCatalogSourceAllowed } from "../plugins/provider-config-owner.js";
 import { prepareProviderModelPolicySurfaces } from "../plugins/provider-model-routes.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
-import { createLazyPromise } from "../shared/lazy-promise.js";
+import { createLazyImportLoader, createLazyPromise } from "../shared/lazy-promise.js";
 import { modelCatalogRowToEntry } from "./model-catalog-entry.js";
 import { resolveEligibleManifestCatalogPlugins } from "./model-catalog-manifest.js";
 import { overlayCatalogMetadata } from "./model-catalog-metadata.js";
@@ -46,6 +46,10 @@ type ManifestModelCatalogCacheEntry = {
   rowsBySource: WeakMap<object, ModelCatalogEntry[]>;
 };
 let manifestModelCatalogCache = new WeakMap<OpenClawConfig, ManifestModelCatalogCacheEntry>();
+// Fork: live-discovery overlay (auto-populate discovered models, hide deprecated).
+const discoveredCatalogLoader = createLazyImportLoader(
+  () => import("../model-catalog/discovered-catalog.runtime.js"),
+);
 const loadModelSuppression = createLazyPromise(() => import("./model-suppression.js"));
 const loadProviderApiKeyResolver = createLazyPromise(
   () => import("./models-config.providers.secrets.js"),

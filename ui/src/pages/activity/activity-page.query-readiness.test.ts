@@ -48,9 +48,7 @@ it("keeps the current query loading when superseded requests settle", async () =
     let requestIndex = 0;
     current().request.mockImplementation(async (method, params) =>
       method === "sessions.list" && asOptionalRecord(params)?.source === "activity"
-        ? asOptionalRecord(params)?.activeOnly
-          ? activityRoster([])
-          : reads[requestIndex++]!.promise
+        ? reads[requestIndex++]!.promise
         : activityResponse(method, params),
     );
     for (const query of ["alpha", "beta", "alpha"]) {

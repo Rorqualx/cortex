@@ -1,4 +1,3 @@
-import type { SystemsHistoryResult } from "@openclaw/gateway-protocol";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { createChangeListeners } from "../../../../src/shared/listeners.js";
 import type { NodeListNode } from "../../../../src/shared/node-list-types.js";
@@ -10,10 +9,10 @@ import { enableHostDesktop as enableHostDesktopConfig } from "../../components/d
 import { resolveEditableSnapshotConfig } from "../../lib/config/config-state-model.ts";
 import { formatUiError } from "../../lib/format-error.ts";
 import { createGatewayConnectionLifecycle } from "../../lib/gateway-connection-lifecycle.ts";
-import { canCallGatewayMethod } from "../../lib/gateway-methods.ts";
 import { createPageRequest } from "../../lib/page-request.ts";
-import { t } from "../../lib/reactive/i18n.ts";
+import { listen } from "../../lib/reactive/listener.ts";
 import { readSystemInfo } from "../../lib/system-info.ts";
+import { getSafeLocalStorage } from "../../local-storage.ts";
 import {
   loadSystemsInventory,
   projectSystemsInventory,
@@ -22,31 +21,30 @@ import {
   type SystemsInventoryRow,
 } from "./systems-data.ts";
 import {
-  mergeTelemetry,
-  sampleFromHistory,
-  SYSTEMS_RANGES,
+  SYSTEMS_GATEWAY_STALE_MS,
+  SYSTEMS_NODE_STALE_MS,
   systemMeasurements,
-  type SystemsRangeId,
   type SystemsTelemetrySample,
 } from "./systems-telemetry.ts";
 
-export const SYSTEMS_OVERVIEW_ID = "overview";
-
-type NodeHostStats = NonNullable<NodeListNode["hostStats"]>;
-
-// `node.hostStats` payloads were validated by the Gateway; this only narrows the event shape.
-function isHostStatsEvent(value: unknown): value is NodeHostStats {
-  return (
-    isRecord(value) &&
-    typeof value.updatedAtMs === "number" &&
-    typeof value.cpuCount === "number" &&
-    typeof value.memoryTotalBytes === "number" &&
-    typeof value.memoryFreeBytes === "number"
-  );
-}
+const TELEMETRY_SAMPLE_LIMIT = 120;
 
 const UNPLACED = JSON.stringify([null, null]);
 
+const PHONE_WIDTH_QUERY = "(max-width: 640px)";
+
+// A browser view preference: the health strip stays as one line once collapsed.
+const HEALTH_COLLAPSED_STORAGE_KEY = "openclaw:systems:health-collapsed";
+
+function readHealthCollapsed(): boolean {
+  try {
+    return getSafeLocalStorage()?.getItem(HEALTH_COLLAPSED_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+// Worker lifecycle is only reported by environments.list; a placement change signals it moved.
 function placementFact(payload: unknown): [sessionKey: string, fact: string] | undefined {
   if (!isRecord(payload) || typeof payload.sessionKey !== "string" || !("placement" in payload)) {
     return undefined;
@@ -68,38 +66,39 @@ type SystemsState = {
   query: string;
   sortMode: SystemsSortMode;
   statusFilter: SystemsStatusFilter;
-  range: SystemsRangeId;
-  screenOpen: boolean;
+  /** The operator's toggle choice; null until they make one. */
+  showStats: boolean | null;
+  showDetails: boolean;
+  healthCollapsed: boolean;
   desktopSetupError: string | null;
-  historyError: string | null;
 };
 
 export type Systems = ReturnType<typeof createSystems>;
 
+/** The route cache owns selection/preferences; mounted views own observation and active reads. */
 export function createSystems(context: ApplicationContext) {
   const state: SystemsState = {
     inventory: null,
     rows: [],
-    selectedId: SYSTEMS_OVERVIEW_ID,
+    selectedId: null,
     query: "",
     sortMode: "online-first",
     statusFilter: "all",
-    range: "1h",
-    screenOpen: false,
+    showStats: null,
+    showDetails: false,
+    healthCollapsed: readHealthCollapsed(),
     desktopSetupError: null,
-    historyError: null,
   };
-  let presentationScope = gatewayPresentationScope(context.gateway);
+  const phoneWidth = globalThis.matchMedia?.(PHONE_WIDTH_QUERY);
+  // A phone opens on the remote desktop; an explicit toggle wins at every width.
+  const statsVisible = () => state.showStats ?? !phoneWidth?.matches;
+  const presentationScope = gatewayPresentationScope(context.gateway);
   const lifecycle = createGatewayConnectionLifecycle(context.gateway.snapshot);
   const telemetry = new Map<string, readonly SystemsTelemetrySample[]>();
   const listeners = createChangeListeners();
   const notify = listeners.publish;
 
   let desktopSetupRequest: ReturnType<typeof Promise.withResolvers<void>> | undefined;
-  let historyRequest: { controller: AbortController; windowMs: number } | undefined;
-  let historyWindowMs = 0;
-  // Gateway clock reading of the last history response; polls ask only for samples after it.
-  let historySyncedAtMs: number | undefined;
   let subscriptions: Array<() => void> = [];
 
   type TelemetrySource = "systemInfo" | "nodes";
@@ -110,18 +109,10 @@ export function createSystems(context: ApplicationContext) {
   let active = false;
   let refreshQueued: "automatic" | "manual" | undefined;
   const current = () => presentationScope === gatewayPresentationScope(context.gateway);
-  // The route outlives sign-in and Gateway switches: adopt the new scope instead of going dark.
-  const adoptPresentationScope = (): boolean => {
-    const next = gatewayPresentationScope(context.gateway);
-    if (next === presentationScope) {
-      return false;
-    }
-    presentationScope = next;
-    return true;
-  };
 
   const connected = () => current() && context.gateway.snapshot.phase === "connected";
 
+  // Provider teardown and boot finish without a session event; the page tick follows them.
   const needsInventoryRefresh = () =>
     state.inventory === null ||
     refreshQueued !== undefined ||
@@ -136,15 +127,9 @@ export function createSystems(context: ApplicationContext) {
   const loading = () => inventoryRequest.pending;
 
   const desktopAvailable = () => current() && isDesktopPanelAvailable(context.gateway.snapshot);
-  // The one viewing decision shared by the header action and the machine page's viewer.
-  const canViewScreen = (row: SystemsInventoryRow | undefined) =>
-    Boolean(row?.environment.desktop && row.environment.status === "available") &&
-    connected() &&
-    desktopAvailable();
 
   const selected = () =>
     current() ? state.rows.find((row) => row.environment.id === state.selectedId) : undefined;
-  const overviewSelected = () => state.selectedId === SYSTEMS_OVERVIEW_ID;
 
   function hostDesktopEnabled(): boolean {
     const config = resolveEditableSnapshotConfig(context.runtimeConfig.state.configSnapshot);
@@ -224,10 +209,6 @@ export function createSystems(context: ApplicationContext) {
         : [];
   }
 
-  function appendTelemetry(id: string, samples: readonly SystemsTelemetrySample[]): void {
-    telemetry.set(id, mergeTelemetry(telemetry.get(id) ?? [], samples, Date.now()));
-  }
-
   function recordTelemetry(gatewaySampled: boolean): void {
     const currentIds = new Set(state.rows.map((row) => row.environment.id));
     for (const id of telemetry.keys()) {
@@ -238,117 +219,28 @@ export function createSystems(context: ApplicationContext) {
     for (const row of state.rows) {
       const id = row.environment.id;
       const stats = systemMeasurements(row);
-      if (!stats || (id === "gateway" && !gatewaySampled)) {
+      if (!stats) {
+        telemetry.delete(id);
+        continue;
+      }
+      const gatewayHost = id === "gateway";
+      if (gatewayHost && !gatewaySampled) {
         continue;
       }
       const at = row.node?.hostStats?.updatedAtMs ?? sampledAtMs();
-      if (at !== null) {
-        appendTelemetry(id, [{ at, stats }]);
+      if (at === null) {
+        continue;
       }
-    }
-  }
-
-  function applyHistory(history: SystemsHistoryResult): void {
-    const cpuCount = (id: string) =>
-      state.rows.find((row) => row.environment.id === id)?.node?.hostStats?.cpuCount ??
-      (id === "gateway" ? state.inventory?.gatewaySystemInfo?.cpuCount : undefined) ??
-      1;
-    appendTelemetry(
-      "gateway",
-      history.gateway.map((sample) => sampleFromHistory(sample, cpuCount("gateway"))),
-    );
-    for (const { nodeId, samples } of history.nodes) {
-      const id = `node:${nodeId}`;
-      appendTelemetry(
-        id,
-        samples.map((sample) => sampleFromHistory(sample, cpuCount(id))),
-      );
-    }
-  }
-
-  /** Widens the loaded window when the range needs it; otherwise, if `poll`, reads newer samples. */
-  async function loadHistory(poll = true): Promise<void> {
-    const windowMs = Math.max(
-      SYSTEMS_RANGES.find((range) => range.id === state.range)!.ms,
-      SYSTEMS_RANGES[1].ms,
-    );
-    const widen = windowMs > historyWindowMs;
-    const scope = lifecycle.capture();
-    if (
-      !active ||
-      !current() ||
-      !scope ||
-      (historyRequest && (!widen || historyRequest.windowMs >= windowMs)) ||
-      (!widen && (!poll || historySyncedAtMs === undefined))
-    ) {
-      return;
-    }
-    if (
-      !canCallGatewayMethod(context.gateway.snapshot, "systems.history", "operator.read", {
-        requireAdvertisement: true,
-      })
-    ) {
-      // Live samples still draw the charts; say why earlier readings are missing.
-      if (widen && state.historyError === null) {
-        state.historyError = t("systems.historyUnsupported");
-        notify();
+      const previous = telemetry.get(id) ?? [];
+      const last = previous.at(-1);
+      // node.list can return the same report across several UI polls.
+      if (last && at <= last.at) {
+        continue;
       }
-      return;
+      const staleAfter = gatewayHost ? SYSTEMS_GATEWAY_STALE_MS : SYSTEMS_NODE_STALE_MS;
+      const history = last && at - last.at <= staleAfter ? previous : [];
+      telemetry.set(id, [...history.slice(-(TELEMETRY_SAMPLE_LIMIT - 1)), { at, stats }]);
     }
-    historyRequest?.controller.abort();
-    const request = { controller: new AbortController(), windowMs: widen ? windowMs : 0 };
-    historyRequest = request;
-    try {
-      const history = await scope.client.request<SystemsHistoryResult>(
-        "systems.history",
-        widen ? { windowMs } : { windowMs: historyWindowMs, sinceMs: historySyncedAtMs },
-        { signal: request.controller.signal },
-      );
-      if (historyRequest === request && lifecycle.isCurrent(scope) && current()) {
-        historyWindowMs = Math.max(historyWindowMs, windowMs);
-        historySyncedAtMs = history.sampledAtMs;
-        state.historyError = null;
-        applyHistory(history);
-        notify();
-      }
-    } catch (error) {
-      if (
-        !(error instanceof DOMException && error.name === "AbortError") &&
-        historyRequest === request &&
-        lifecycle.isCurrent(scope) &&
-        current()
-      ) {
-        state.historyError = formatUiError(error);
-        notify();
-      }
-    } finally {
-      if (historyRequest === request) {
-        historyRequest = undefined;
-      }
-    }
-  }
-
-  function applyNodeHostStats(payload: unknown): void {
-    if (
-      !isRecord(payload) ||
-      typeof payload.nodeId !== "string" ||
-      !isHostStatsEvent(payload.hostStats) ||
-      !state.inventory
-    ) {
-      return;
-    }
-    const nodeId = payload.nodeId;
-    const hostStats = payload.hostStats;
-    const nodes = state.inventory.nodes.map((node) =>
-      node.nodeId === nodeId ? { ...node, hostStats } : node,
-    );
-    if (!nodes.some((node) => node.nodeId === nodeId)) {
-      return;
-    }
-    state.inventory = { ...state.inventory, nodes };
-    state.rows = projectSystemsTelemetry(state.rows, { nodes });
-    appendTelemetry(`node:${nodeId}`, [{ at: hostStats.updatedAtMs, stats: hostStats }]);
-    notify();
   }
 
   function cancelRefresh(): void {
@@ -357,24 +249,15 @@ export function createSystems(context: ApplicationContext) {
       request.controller.abort();
     }
     telemetryRequests.clear();
-    historyRequest?.controller.abort();
-    historyRequest = undefined;
     refreshQueued = undefined;
-  }
-
-  function resetTelemetry(): void {
-    telemetry.clear();
-    historyWindowMs = 0;
-    historySyncedAtMs = undefined;
-    state.historyError = null;
   }
 
   function clear(): void {
     cancelRefresh();
     state.inventory = null;
     state.rows = [];
-    state.selectedId = SYSTEMS_OVERVIEW_ID;
-    resetTelemetry();
+    state.selectedId = null;
+    telemetry.clear();
     resetDesktopSetup();
     state.query = "";
   }
@@ -394,11 +277,23 @@ export function createSystems(context: ApplicationContext) {
         refreshQueued = refreshQueued === "manual" ? "manual" : intent;
         return;
       }
+      const initial = state.inventory === null;
       state.inventory = state.inventory
         ? { ...state.inventory, environments: inventory.environments }
         : inventory;
       projectRows();
       recordTelemetry(true);
+      // Only initial entry picks a default. Later updates preserve explicit or missing selection.
+      if (initial && state.selectedId === null) {
+        const currentSession = context.gateway.snapshot.sessionKey;
+        state.selectedId =
+          state.rows.find((row) =>
+            row.sessions.some((relation) => relation.session.key === currentSession),
+          )?.environment.id ??
+          state.rows.find((row) => row.environment.id === "gateway")?.environment.id ??
+          state.rows[0]?.environment.id ??
+          null;
+      }
     },
     onError: () => {},
   });
@@ -406,13 +301,14 @@ export function createSystems(context: ApplicationContext) {
   async function refresh(intent: "automatic" | "manual" = "automatic"): Promise<void> {
     const snapshot = context.gateway.snapshot;
     if (lifecycle.transition(snapshot)) {
-      resetTelemetry();
+      telemetry.clear();
     }
     const scope = lifecycle.capture();
     if (!active || !current() || !scope || !hasOperatorReadAccess(snapshot.hello?.auth ?? null)) {
       return;
     }
     const refreshIntent = refreshQueued === "manual" ? "manual" : intent;
+    // Hidden pages and event bursts retain one refresh without cancelling useful work.
     if (loading() || document.visibilityState === "hidden") {
       refreshQueued = refreshIntent;
       return;
@@ -427,6 +323,7 @@ export function createSystems(context: ApplicationContext) {
     }
   }
 
+  /** Inventory refreshes sample both sources; periodic reads sample only the selected host. */
   async function refreshTelemetry(
     options: { inventory?: boolean; fresh?: boolean } = {},
   ): Promise<void> {
@@ -437,21 +334,20 @@ export function createSystems(context: ApplicationContext) {
       !active ||
       !current() ||
       !scope ||
-      (!options.inventory && ((!selectedRow && !overviewSelected()) || !inventory || loading()))
+      (!options.inventory && (!selectedRow || !inventory || loading()))
     ) {
       return;
     }
-    const gatewayHost = overviewSelected() || selectedRow?.environment.id === "gateway";
+    const gatewayHost = selectedRow?.environment.id === "gateway";
     if (!options.inventory && !gatewayHost && selectedRow?.environment.type !== "node") {
       return;
     }
     const sources: readonly TelemetrySource[] = options.inventory
       ? ["systemInfo", "nodes"]
-      : overviewSelected()
-        ? ["systemInfo", "nodes"]
-        : gatewayHost
-          ? ["systemInfo"]
-          : ["nodes"];
+      : gatewayHost
+        ? ["systemInfo"]
+        : ["nodes"];
+    // Samples enrich accepted membership, never an inventory request that failed or was retired.
     const inventoryReady = options.inventory ? inventoryRequest.read : null;
     const sample = async (source: TelemetrySource) => {
       if (telemetryRequests.has(source)) {
@@ -519,8 +415,6 @@ export function createSystems(context: ApplicationContext) {
       }
     };
     await Promise.all(sources.map(sample));
-    // Gateway-held history carries what live polls do not (Gateway network counters, gaps).
-    await loadHistory();
   }
   return {
     context,
@@ -538,7 +432,6 @@ export function createSystems(context: ApplicationContext) {
       return inventoryRequest.read;
     },
     desktopAvailable,
-    canViewScreen,
     desktopAccessDenied: () =>
       !hasOperatorAdminAccess(context.gateway.snapshot.hello?.auth ?? null),
     selected,
@@ -546,11 +439,12 @@ export function createSystems(context: ApplicationContext) {
     desktopSetupBusy,
     canEnableHostDesktop,
     telemetryHistory,
-    overviewSelected,
+    statsVisible,
     select(id: string): void {
       if (!current() || !id.trim()) {
         return;
       }
+      // Inventory samples still enrich the new selection; selected-host polls can retire.
       for (const [source, request] of telemetryRequests) {
         if (request.selection !== undefined) {
           request.controller.abort();
@@ -559,27 +453,28 @@ export function createSystems(context: ApplicationContext) {
       }
       if (id !== state.selectedId) {
         resetDesktopSetup();
-        state.screenOpen = false;
       }
       state.selectedId = id;
       notify();
     },
     updatePresentation(
-      patch: Partial<Pick<SystemsState, "query" | "sortMode" | "statusFilter" | "screenOpen">>,
+      patch: Partial<
+        Pick<SystemsState, "query" | "sortMode" | "statusFilter" | "showStats" | "showDetails">
+      >,
     ): void {
       Object.assign(state, patch);
       notify();
     },
-    setRange(range: SystemsRangeId): void {
-      state.range = range;
+    setHealthCollapsed(collapsed: boolean): void {
+      state.healthCollapsed = collapsed;
+      try {
+        getSafeLocalStorage()?.setItem(HEALTH_COLLAPSED_STORAGE_KEY, String(collapsed));
+      } catch {
+        // Keep the choice for this window when browser storage is unavailable.
+      }
       notify();
-      void loadHistory(false);
     },
-    retryHistory(): void {
-      state.historyError = null;
-      notify();
-      void loadHistory();
-    },
+    /** A sidebar subscription only redraws; it never starts a second inventory reader. */
     setPresented(presented: boolean): void {
       if (active === presented) {
         return;
@@ -592,26 +487,35 @@ export function createSystems(context: ApplicationContext) {
         return;
       }
       let location = context.router.getState().location;
+      // Keyed by session from events, so sessions outside the loaded list still refresh workers.
       const placements = new Map<string, string>();
       subscriptions = [
+        ...(phoneWidth
+          ? [
+              listen(phoneWidth, "change", () => {
+                notify();
+                if (state.showStats === null && !phoneWidth.matches) {
+                  void refreshTelemetry();
+                }
+              }),
+            ]
+          : []),
         context.router.subscribe((next) => {
           if (next.location !== location) {
             location = next.location;
+            // Navigation must release the action before Solid can commit page parking.
             desktopSetupRequest?.resolve();
           }
         }),
+        // Gateway receipts cancel stale inventory and desktop work before connection or access changes settle.
         context.gateway.subscribe((snapshot) => {
-          const scopeChanged = adoptPresentationScope();
           const changed = lifecycle.transition(snapshot);
-          if (scopeChanged) {
+          if (!current()) {
             clear();
-            if (snapshot.phase === "connected") {
-              void refresh();
-            }
           } else if (changed) {
             cancelRefresh();
             resetDesktopSetup();
-            resetTelemetry();
+            telemetry.clear();
             if (snapshot.phase === "connected") {
               void refresh();
             }
@@ -634,22 +538,29 @@ export function createSystems(context: ApplicationContext) {
             event.event === "config.changed"
           ) {
             void refresh();
-          } else if (event.event === "node.hostStats") {
-            applyNodeHostStats(event.payload);
+          } else if (
+            event.event === "node.hostStats" &&
+            isRecord(event.payload) &&
+            typeof event.payload.nodeId === "string" &&
+            state.selectedId === `node:${event.payload.nodeId}`
+          ) {
+            void refreshTelemetry();
           }
         }),
+        // Rebuild session-to-machine bindings synchronously for selection, telemetry, and shared inventory readers.
         context.sessions.subscribe(() => {
           projectRows();
           notify();
         }),
       ];
-      if (adoptPresentationScope()) {
-        clear();
-      }
       if (lifecycle.transition(context.gateway.snapshot)) {
-        resetTelemetry();
+        telemetry.clear();
       }
-      void refresh();
+      if (!current()) {
+        clear();
+      } else {
+        void refresh();
+      }
     },
     refresh,
     refreshTelemetry,

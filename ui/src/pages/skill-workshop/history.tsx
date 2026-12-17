@@ -35,6 +35,7 @@ export function VersionLink(props: {
   );
 }
 
+/** A history row opens the same comparison Compare loads, in place under the row. */
 function VersionToggle(props: {
   name: string;
   versionId: string;
@@ -101,6 +102,7 @@ export function History(props: { view: WorkshopView; reads: WorkshopReads }) {
     return versions().filter((version) => !listed.has(version.id));
   });
   const live = () => snapshot().list.skills.some((skill) => skill.name === name());
+  // One row at a time shows its comparison: the row the viewer holds a version for.
   const [openRow, setOpenRow] = createSignal<string | null>(null);
   const isOpen = (key: string, versionId: string) =>
     openRow() === `${name()}:${key}` && props.view().viewer?.target.versionId === versionId;

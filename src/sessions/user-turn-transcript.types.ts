@@ -236,3 +236,18 @@ export type UserTurnTranscriptRecorder = {
     params?: UserTurnPersistenceOptions,
   ) => Promise<UserTurnTranscriptPersistResult | undefined>;
 };
+
+export type UserTurnTranscriptPersistenceTarget = {
+  sessionId: string;
+  expectedSessionId?: string;
+  initialSessionEntry?: SessionEntry;
+  sessionKey: string;
+  sessionEntry: SessionEntry | undefined;
+  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
+  agentId: string;
+  threadId?: string | number;
+  cwd?: string;
+  config?: OpenClawConfig;
+  beforeMessageWrite?: UserTurnBeforeMessageWrite;
+};

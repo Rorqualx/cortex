@@ -1,4 +1,5 @@
-type ComposerEditorBridge = {
+/** Compatibility boundary for composer owners. Values and offsets remain raw text. */
+export type ComposerEditorBridge = {
   element: HTMLElement;
   focusElement: HTMLElement;
   scrollElement: HTMLElement;
@@ -11,10 +12,13 @@ type ComposerEditorBridge = {
   focus: () => void;
   select: (start: number, end: number, direction?: "forward" | "backward" | "none") => void;
   replace: (text: string, start: number, end: number) => void;
+  /** Replace the whole draft as one isolated history step. */
   replaceAll: (text: string) => void;
+  /** Step the editor's own history back, restoring mention identities with the text. */
   undo: () => void;
 };
 const activations = new WeakMap<HTMLTextAreaElement, () => void>();
+/** Native fields still need to admit rich layout after an owner restores a draft. */
 export function registerComposerActivation(input: HTMLTextAreaElement, activate: () => void) {
   activations.set(input, activate);
   return () => activations.delete(input);
@@ -33,6 +37,7 @@ export function composerInputElement(input: HTMLElement): HTMLElement {
 export function composerInputFocusElement(input: HTMLTextAreaElement): HTMLElement {
   return editors.get(input)?.focusElement ?? input;
 }
+/** For controlled-value writers; the editor reconciles after the current commit. */
 export function syncComposerInput(input: HTMLTextAreaElement) {
   const editor = editors.get(input);
   if (editor) {
@@ -60,6 +65,8 @@ export function composerInputHasFocus(input: HTMLTextAreaElement | null | undefi
   return Boolean(input && composerInputElement(input).contains(input.ownerDocument.activeElement));
 }
 export function preserveComposerActionTarget(event: MouseEvent) {
+  // The focused input row and its footer are siblings, as in the inset rule.
+  // Cancelling touch pointerdown can suppress the click in WebKit.
   if (
     event.button === 0 &&
     event.target instanceof Element &&

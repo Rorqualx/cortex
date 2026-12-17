@@ -10,6 +10,7 @@ import { listen } from "../../lib/reactive/listener.ts";
 import { searchClawHub } from "../../lib/skills/clawhub-search.ts";
 import type { SkillsState } from "../../lib/skills/index.ts";
 
+/** Retire debounce, transport, and cursor together when the discovery selection changes. */
 export function createSkillsDiscoveryRequest(data: SkillsState) {
   const [nextPage, setNextPage] = createSignal<{ cursor: string; initial: boolean } | null>(null);
   const [searchCompletion, setSearchCompletion] = createSignal<Promise<PageReadResult> | null>(
@@ -50,6 +51,7 @@ export function createSkillsDiscoveryRequest(data: SkillsState) {
   });
   const readClawHubSearch = createMemo(() => {
     const completion = searchCompletion();
+    // First readiness belongs to Loading too, before request admission publishes its receipt.
     return (completion ?? Promise.resolve(null)).then((result) => {
       if (result) {
         throw result.error;

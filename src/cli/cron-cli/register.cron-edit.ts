@@ -255,6 +255,9 @@ export function registerCronEditCommand(cron: Command) {
               patch[key] = Boolean(on);
             }
           }
+          if (opts.skipMissedRuns) {
+            patch.skipMissedRuns = true;
+          }
           assignIf(patch, "sessionTarget", sessionTarget);
           if (typeof opts.wake === "string") {
             const wakeMode = opts.wake.trim();

@@ -1,3 +1,5 @@
+// PDF Blob documents inherit their creator's CSP. Keep this HTTP worker's
+// response policy separate from the app's anti-framing policy.
 let currentUrl;
 self.addEventListener("message", ({ data }) => {
   if (data?.type === "dispose") {

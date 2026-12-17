@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../lib/types.ts";
 import { en } from "./en.ts";
 
+// Terminal controls register with the lazy terminal; shared launch labels stay eager.
 const enTerminal = {
   terminal: {
     title: en.terminal.title,

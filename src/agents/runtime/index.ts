@@ -26,3 +26,4 @@ export type {
   StreamFn,
   ThinkingLevel,
 } from "../../plugin-sdk/agent-core.js";
+export { uuidv7 } from "../../../packages/agent-core/src/harness/session/uuid.js";

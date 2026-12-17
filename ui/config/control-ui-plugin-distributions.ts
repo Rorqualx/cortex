@@ -4,10 +4,8 @@ import { normalizePath, type Plugin } from "vite";
 import { validatePluginUiCapabilities } from "../../packages/gateway-protocol/src/plugin-ui-capabilities.js";
 import { isRecord } from "../../packages/normalization-core/src/record-coerce.js";
 import { normalizeOptionalString } from "../../packages/normalization-core/src/string-coerce.js";
-import {
-  controlUiPluginBuildInputs,
-  prepareControlUiSettings,
-} from "../../scripts/lib/prepare-control-ui-settings.mts";
+import { collectSourceCheckoutPluginBuildEntries } from "../../scripts/lib/bundled-plugin-build-entries.mjs";
+import { prepareControlUiSettings } from "../../scripts/lib/prepare-control-ui-settings.mts";
 import {
   pluginControlUiGenerationHash,
   pluginControlUiRevision,
@@ -20,6 +18,7 @@ import {
 } from "../../src/plugins/manifest-control-ui.js";
 import type { ControlUiPluginDistribution } from "../src/plugins/control-ui-distribution.ts";
 
+/** Consume only the completed canonical distribution, never source manifests or live plugins. */
 export function controlUiPluginDistributionsPlugin(repoRoot: string, inputs: Set<string>): Plugin {
   const pluginsDir = normalizePath(path.join(repoRoot, "ui/src/plugins"));
   let source = "";
@@ -47,6 +46,7 @@ export function controlUiPluginDistributionsPlugin(repoRoot: string, inputs: Set
       });
     },
     async buildStart() {
+      // The build wrapper prepares before hashing cache inputs; other entry points own preparation.
       if (
         serving ||
         this.meta.watchMode ||
@@ -56,9 +56,8 @@ export function controlUiPluginDistributionsPlugin(repoRoot: string, inputs: Set
       }
       const directory = path.join(repoRoot, "dist/extensions");
       const required = process.env.OPENCLAW_CONTROL_UI_REQUIRE_PLUGIN_DISTRIBUTIONS === "1";
-      const { sources = [], directories } = controlUiPluginBuildInputs(repoRoot, process.env);
       const promised = required
-        ? sources
+        ? collectSourceCheckoutPluginBuildEntries({ cwd: repoRoot })
             .filter((entry) => {
               if (!isRecord(entry.packageJson) || !controlUiSource(entry.packageJson)) {
                 return false;
@@ -86,6 +85,12 @@ export function controlUiPluginDistributionsPlugin(repoRoot: string, inputs: Set
             })
             .map((entry) => entry.id)
         : [];
+      const entries = fs.existsSync(directory)
+        ? fs
+            .readdirSync(directory, { withFileTypes: true })
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => entry.name)
+        : [];
       const captured = new Set<string>();
       const modules: string[] = [];
       const settingsModules: string[] = [];
@@ -93,7 +98,7 @@ export function controlUiPluginDistributionsPlugin(repoRoot: string, inputs: Set
         this.addWatchFile(file);
         inputs.add(file);
       };
-      for (const id of directories.toSorted()) {
+      for (const id of entries.toSorted()) {
         const rootDir = path.join(directory, id);
         const manifestPath = path.join(rootDir, "openclaw.plugin.json");
         if (!fs.existsSync(manifestPath)) {
@@ -170,6 +175,7 @@ export function controlUiPluginDistributionsPlugin(repoRoot: string, inputs: Set
           bundledDistribution: { packageName: pkg.name, packageVersion: pkg.version },
         };
         const assets = `entry:${urls.get(build.entryName)},styles:[${build.styles.map((name) => urls.get(name)).join(",")}]`;
+        // The Gateway never advertises Settings-only owners for activation.
         if (controlUi.activation !== "settings-only") {
           modules.push(`{...${JSON.stringify(metadata)},${assets},imports:[]}`);
         }

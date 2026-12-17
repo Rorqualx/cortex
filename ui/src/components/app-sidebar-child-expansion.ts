@@ -4,6 +4,7 @@ type SidebarExpansionMode = "collapsed-by-user" | "expanded-by-user" | "expanded
 
 type SidebarExpansionScope = { agentId: string; connectionIdentity: unknown };
 
+/** Parent disclosure state: explicit choices and the path to the selected session. */
 export class SidebarChildExpansion {
   readonly #modes = new Map<string, SidebarExpansionMode | "revealed">();
   #restoredPending = false;
@@ -13,6 +14,7 @@ export class SidebarChildExpansion {
 
   constructor(private readonly onChange: () => void) {}
 
+  /** Opens a projection pass; a scope change drops state unless a snapshot handoff is pending. */
   beginPass(
     input: SidebarExpansionScope & {
       selectedSessionKey: string | null;
@@ -86,10 +88,13 @@ export class SidebarChildExpansion {
     this.#revealedPaths.clear();
     this.#modes.clear();
     for (const { key, childrenDisplayMode: mode } of rows) {
+      // Older snapshots cannot tell whether a plain expansion was user-initiated.
       if (mode !== undefined && mode !== "expanded") {
         this.#modes.set(key, mode);
       }
     }
+    // The first authoritative projection changes the connection scope; these
+    // admitted modes belong to that handoff, not the preceding empty projection.
     this.#restoredPending = this.#modes.size > 0;
     this.onChange();
   }

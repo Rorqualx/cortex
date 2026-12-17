@@ -4,6 +4,7 @@ import { t } from "../../i18n/index.ts";
 import { readSessionMethodAccess } from "../../lib/session-method-access.ts";
 import { readChatSessionActionAccess } from "./chat-session-action-access.ts";
 
+/** Presentation reasons only; commands still recheck current authority at dispatch. */
 export function readChatPaneHeaderAccess(params: {
   snapshot: ApplicationGatewaySnapshot;
   row: GatewaySessionRow | undefined;

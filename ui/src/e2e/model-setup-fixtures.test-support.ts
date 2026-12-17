@@ -208,6 +208,7 @@ export async function returnToLocalModelSettings(
   const { provider, label, icon, model, hash } = options;
   const modelRef = `${provider}/${model}`;
   const globalModel = "openai/gpt-5";
+  // Publish agent defaults and catalog facts; the global default must remain unchanged.
   const agents = {
     defaults: { model: globalModel },
     entries: { main: { model: { primary: modelRef } } },

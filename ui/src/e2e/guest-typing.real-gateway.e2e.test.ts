@@ -192,6 +192,7 @@ suite.define(() => {
         const composers = pages.map((page) =>
           page.getByRole("textbox", { name: "Chat composer", exact: true }),
         );
+        // Both real subscribers must be watching before the UI enables ephemeral previews.
         await Promise.all(
           pages.map((page, index) =>
             expect

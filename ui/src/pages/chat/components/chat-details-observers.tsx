@@ -27,6 +27,7 @@ export type DesktopDetailsObservers = {
   hasContent: () => boolean;
 };
 
+/** Retain the shared data owners without mounting closed Details renderers. */
 export function ChatDetailsObservers(props: {
   chat?: ChatDetailsProps;
   host: () => HTMLElement;
@@ -38,6 +39,7 @@ export function ChatDetailsObservers(props: {
   const gateway = app ? projectGateway(app.gateway) : undefined;
   const self = () => gateway?.read().snapshot.selfUser;
   const people = createMemo(() => desktopDetailsPeopleState(props.chat, self()));
+  // Discovery can confirm a personal chat even when there is no Details panel to mount.
   const peopleUpdate = createMemo(() => desktopPeopleSnapshotUpdate(props.chat, self(), people()));
   const hasEnvironment = createMemo(() => Boolean(props.chat && hasDesktopEnvironment(props.chat)));
   const hasKnownContent = createMemo(() => {

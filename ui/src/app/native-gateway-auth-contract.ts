@@ -20,6 +20,8 @@ export type NativeGatewayConnectAuth = (challenge: {
   signal: AbortSignal;
 }) => Promise<NativeGatewayAuthorization>;
 
+// A current native grant can become available again after the app reconnects.
+// Retry through that same owner; malformed proofs and route violations stay terminal.
 export class NativeGatewayAuthUnavailableError extends Error {
   retryAfterMs?: number;
 }

@@ -3,6 +3,7 @@ import { coerceErrorMessage, extractErrorCode } from "@openclaw/normalization-co
 import { temporaryAuthorizationFailureKind } from "./errors.js";
 import type { AgentEvent, AgentMessage } from "./types.js";
 
+
 export function createFailureMessage(
   model: Model,
   error: unknown,
@@ -60,4 +61,20 @@ export async function appendInterruptedTurnMessage(
   messages.push(interruption);
   await emit({ type: "message_start", message: interruption });
   await emit({ type: "message_end", message: interruption });
+}
+
+export function normalizeCoreContextMessages(messages: AgentMessage[]): AgentMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "custom" || message.customType !== "openclaw:turn-aborted") {
+      return message;
+    }
+    return {
+      role: "user",
+      content:
+        typeof message.content === "string"
+          ? [{ type: "text", text: message.content }]
+          : message.content,
+      timestamp: message.timestamp,
+    };
+  });
 }

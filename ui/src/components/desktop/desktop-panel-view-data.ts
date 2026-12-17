@@ -52,6 +52,7 @@ type DesktopViewActions = {
   };
   onDisconnect: () => void;
 };
+/** Pure presentation projection; every operation closes over the original live owner. */
 export function projectDesktopPanelView(facts: DesktopViewFacts, actions: DesktopViewActions) {
   const {
     host,
@@ -80,6 +81,7 @@ export function projectDesktopPanelView(facts: DesktopViewFacts, actions: Deskto
   } = facts;
   const environment = environments.find((entry) => entry.id === currentId);
   const automaticPicker = automaticSource && host.embedded && host.sessionKey !== null;
+  // Before a session's desktop is found, Retry checks the source; it is not a reconnect.
   const unresolvedSource = automaticPicker && !currentId && !hostSetup;
   const checkingSource = unresolvedSource && (phase === "picker" || phase === "inventory-error");
   return {
@@ -109,6 +111,8 @@ export function projectDesktopPanelView(facts: DesktopViewFacts, actions: Deskto
       availability: sessionSource.desktopAvailability,
       picker: {
         automatic: automaticPicker,
+        // A presenter that names the desktop connects to it while it loads, until the
+        // source is reported unavailable; Retry then checks the source again.
         knownTarget: host.requestedSource !== null && noticeText === null && errorText === null,
         notice: checkingSource ? (errorText ?? noticeText) : null,
         onDisconnect: actions.onDisconnect,

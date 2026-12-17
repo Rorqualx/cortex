@@ -37,6 +37,7 @@ export * from "./transports/openai-responses-tool-call-id-shape.js";
 export * from "./transports/openai-responses-transport.js";
 export * from "./transports/openai-transport-params.js";
 export * from "./transports/openai-transport-shared.js";
+export * from "./transports/provider-compaction-replay.js";
 export * from "./transports/provider-payload-hook.js";
 export * from "./transports/provider-transport-stream.js";
 export * from "./transports/provider-wait.js";

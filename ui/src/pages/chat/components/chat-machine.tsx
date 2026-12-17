@@ -12,6 +12,7 @@ import "./chat-machine.css";
 
 registerEnglishCatalog(registerSessionMachineDetailsEnglish);
 
+/** Mobile body only. Its native host owns Back, expansion, navigation and effects. */
 export function ChatMachine(props: ChatPanePlacementProps) {
   const state = createChatMachinePresentation(props);
   const actions = (recovery: boolean) => (

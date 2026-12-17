@@ -1,3 +1,5 @@
+/** Public cron store load/save API backed entirely by shared SQLite state. */
+import path from "node:path";
 import { pruneMapToMaxSize } from "../infra/map-size.js";
 import type { EngineConnection } from "../infra/sql-connection.js";
 import { deferSqlitePostCommitPublication } from "../infra/sqlite-post-commit.js";
@@ -45,6 +47,9 @@ import type {
 } from "./store/transaction-hooks.types.js";
 import type { LoadedCronStore } from "./store/types.js";
 import type { CronStoreFile } from "./types.js";
+import { openOpenClawStateDatabase } from "../state/openclaw-state-db.js";
+import { cronStoreKey } from "./store/key.js";
+import { loadCronStoreFromDatabase } from "./store/load.kernel.js";
 export {
   resolveCronJobsStorePath,
   resolveCronJobsStorePathAsync,
@@ -456,4 +461,18 @@ export async function saveCronStore(
   opts?: SaveCronStoreOptions,
 ) {
   await saveCronJobsStore(storePath, store, opts);
+}
+
+function loadMutableCronStore(storePath: string): LoadedCronStore {
+  const database = openOpenClawStateDatabase();
+  const storeKey = cronStoreKey(path.resolve(storePath));
+  return loadCronStoreFromDatabase(database.db, storeKey, {
+    write: (operation, operationLabel) =>
+      runOpenClawStateWriteTransaction(({ db }) => operation(db), { database }, { operationLabel }),
+    committed: () => noteCronJobsStoreCommit(storeKey),
+  });
+}
+
+export function loadCronJobsStoreSync(storePath: string): CronStoreFile {
+  return loadMutableCronStore(storePath).store;
 }

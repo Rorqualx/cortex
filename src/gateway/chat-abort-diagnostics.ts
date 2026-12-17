@@ -9,3 +9,4 @@ export function resolveChatAbortDiagnosticReason(
 ): ChatAbortDiagnosticReason {
   return entry?.abortDiagnosticReason ?? readAgentRunAbortCause(signal.reason);
 }
+export type { ChatAbortDiagnosticReason } from "../agents/run-termination.js";

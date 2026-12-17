@@ -16,6 +16,7 @@ import "../../styles/community-invite-card.css";
 declare module "@solidjs/web" {
   namespace JSX {
     interface ImgHTMLAttributes<T> extends HTMLAttributes<T> {
+      // Pinterest documents this nonstandard per-image saving opt-out.
       nopin?: "nopin";
     }
   }

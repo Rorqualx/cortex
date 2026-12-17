@@ -16,6 +16,7 @@ export type InstanceNativeCheckpoint = {
   events: Record<string, InstanceEventCount>;
 };
 
+/** Explicit benchmark document only. Never called or constructed by CPU runs. */
 export function createInstanceResourceProbe() {
   const undo: Array<() => void> = [];
   const save = (target: object, key: PropertyKey) => {

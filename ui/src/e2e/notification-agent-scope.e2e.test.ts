@@ -17,6 +17,7 @@ suite.define(() => {
         serviceWorkers: "block",
       },
       async ({ page }) => {
+        // A registered browser endpoint, not a call to the OS or a vendor push service.
         await page.addInitScript(() => {
           const endpoint = "https://push.example.test/browser";
           const subscription = {
@@ -129,6 +130,7 @@ suite.define(() => {
         await rows.first().click();
         expect(await research.isChecked()).toBe(true);
         expect(await assistant.isChecked()).toBe(false);
+        // Hold the readback too: even a successful write is not the confirmed selection yet.
         const beforeRead = await gateway.deferNext(get);
         await gateway.setMethodResponse(set, {});
         await save.click();

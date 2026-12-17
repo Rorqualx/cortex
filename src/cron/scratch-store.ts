@@ -14,6 +14,7 @@ import {
 import { readScratchStateFromDatabase } from "./scratch-read.kernel.js";
 import { runCronRuntimeMutation } from "./service/runtime-mutation.js";
 import { resolveCronStoreKeyInDatabase } from "./store/paths.js";
+import { cronStoreKey } from "./store/key.js";
 
 export function readCronJobScratchState(
   storePath: string,
@@ -83,4 +84,55 @@ export async function writeCronJobScratchByKey(
 
 export function hashCronScratchSource(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
+}
+
+export async function writeCronJobScratch(
+  params: {
+    storePath: string;
+    jobId: string;
+    content: string | null;
+    expectedRevision?: number;
+    sourceSha256?: string;
+    nowMs?: number;
+    options?: Pick<OpenClawStateDatabaseOptions, "path" | "env">;
+  },
+  admission?: {
+    context?: OpenClawStateWorkerContext;
+    assertCurrent?: () => void;
+    expectedConfigRevision?: string;
+    createdAtMsFallback?: number;
+  },
+): Promise<CronJobScratchWriteResult> {
+  if (params.content !== null) {
+    assertCronJobScratchContent(params.content);
+  }
+  const context = admission?.context ?? captureOpenClawStateWorkerContext(params.options);
+  const markCommitted = captureCronMutationCommit("cron.scratch.set");
+  let result: CronJobScratchWriteResult | undefined;
+  await runCronRuntimeMutation({
+    context,
+    type: "cron.writeScratch",
+    input: {
+      storeKey: cronStoreKey(params.storePath),
+      jobId: params.jobId,
+      content: params.content,
+      expectedRevision: params.expectedRevision,
+      sourceSha256: params.sourceSha256,
+      nowMs: params.nowMs ?? Date.now(),
+      createdAtMsFallback: admission?.createdAtMsFallback,
+    },
+    assertCurrent: () => admission?.assertCurrent?.(),
+    // Caller authority may retire after dispatch; the worker checks the captured job revision.
+    snapshot: { expectedConfigRevision: admission?.expectedConfigRevision },
+    publish(outcome) {
+      result = outcome.result;
+      if (outcome.written) {
+        markCommitted?.();
+      }
+    },
+  });
+  if (!result) {
+    throw new Error("Cron scratch write has no committed result");
+  }
+  return result;
 }

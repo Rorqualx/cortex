@@ -137,3 +137,40 @@ export function isHeartbeatAcknowledgementText(
 ): boolean {
   return stripHeartbeatToken(text, { mode: "heartbeat", maxAckChars, allowTruncated }).shouldSkip;
 }
+
+export const DEFAULT_HEARTBEAT_EVERY = "30m";
+
+export function resolveHeartbeatPromptCore(raw?: string): string {
+  return normalizeOptionalString(raw) || HEARTBEAT_PROMPT;
+}
+
+export function isHeartbeatContentEffectivelyEmpty(content: string | undefined | null): boolean {
+  if (typeof content !== "string") {
+    return false;
+  }
+
+  let inHtmlComment = false;
+  for (let line of content.split("\n")) {
+    while (inHtmlComment || line.trimStart().startsWith("<!--")) {
+      const searchText: string = inHtmlComment ? line : line.trimStart();
+      const commentEnd = searchText.indexOf("-->");
+      inHtmlComment = commentEnd === -1;
+      if (inHtmlComment) {
+        line = "";
+        break;
+      }
+      line = searchText.slice(commentEnd + 3);
+    }
+    const trimmed = line.trim();
+    if (
+      !trimmed ||
+      /^#+(\s|$)/.test(trimmed) ||
+      /^[-*+]\s*(\[[\sXx]?\]\s*)?$/.test(trimmed) ||
+      /^```[A-Za-z0-9_-]*$/.test(trimmed)
+    ) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}

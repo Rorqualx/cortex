@@ -1,3 +1,8 @@
+/**
+ * Reads and writes the schedule sentence ("Daily · on Weekdays · at 9:00 AM")
+ * on top of the existing form schedule. Only cron expressions the sentence can
+ * say exactly are translated; everything else stays a Custom expression.
+ */
 import type { CronFormState } from "../../lib/cron/types.ts";
 
 export type SentenceFrequency =
@@ -57,6 +62,7 @@ function parseDays(field: string | undefined): number[] | null {
   return [...days].toSorted((a, b) => a - b);
 }
 
+/** Days as cron writes them: `*`, runs of three or more as ranges, the rest listed. */
 function formatDays(days: readonly number[]): string {
   const sorted = [...new Set(days)].toSorted((a, b) => a - b);
   if (sorted.length === 0 || sorted.length === ALL_DAYS.length) {
@@ -81,6 +87,7 @@ function formatDays(days: readonly number[]): string {
   return parts.join(",");
 }
 
+/** The sentence for a five-field cron expression, or null when only Custom can say it. */
 export function parseCronSentence(expression: string): CronSentence | null {
   const fields = expression.trim().split(/\s+/u);
   if (fields.length !== 5) {
@@ -127,6 +134,7 @@ export function parseCronSentence(expression: string): CronSentence | null {
   return { frequency: "daily", days, hour, minute };
 }
 
+/** The cron expression a sentence stands for. */
 export function formatCronSentence(sentence: CronSentence): string {
   switch (sentence.frequency) {
     case "hourly": {
@@ -142,6 +150,7 @@ export function formatCronSentence(sentence: CronSentence): string {
   }
 }
 
+/** The frequency a form reads as, or null for kinds that keep their own controls. */
 export function formSentenceFrequency(
   form: Pick<CronFormState, "scheduleKind" | "cronExpr">,
 ): SentenceFrequency | null {
@@ -169,6 +178,7 @@ function sentenceDays(current: CronSentence | null): number[] {
   return "days" in current ? current.days : [...ALL_DAYS];
 }
 
+/** The cron sentence a frequency starts from, keeping what the current one already says. */
 export function sentenceForFrequency(
   frequency: CronSentence["frequency"],
   current: CronSentence | null,
@@ -201,6 +211,7 @@ export function sentenceForFrequency(
   }
 }
 
+/** The form patch for choosing a schedule kind, with the delete-after-run default each kind carries. */
 export function scheduleKindPatch(
   form: Pick<CronFormState, "scheduleKind">,
   value: CronFormState["scheduleKind"],

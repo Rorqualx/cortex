@@ -178,6 +178,7 @@ describe("mobile publication review", () => {
         "click",
         (event) => {
           handled = event.defaultPrevented;
+          // Observe the component's decision, then prevent JSDOM from following the URL.
           event.preventDefault();
         },
         { once: true },

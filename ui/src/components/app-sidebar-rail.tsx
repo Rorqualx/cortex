@@ -45,6 +45,7 @@ import {
   renderSessionUnreadBadge,
 } from "./solid/session-presentation.tsx";
 
+// Portal pin links load with the first portal pin, off the boot path.
 const PortalPinLink = lazy(() => import("./app-sidebar-portal-entry.tsx"), {
   export: "PortalPinLink",
 });
@@ -60,7 +61,13 @@ type RailPinTouchPress = {
 
 const PEEK_DELAY_MS = 300;
 
+/**
+ * With the sidebar closed, resting the pointer on a rail item that has a section shows that
+ * section's sidebar floating beside the rail without changing the page. Leaving the sidebar
+ * or choosing a link in it puts the previous view back; opening the sidebar keeps the section.
+ */
 function attachRailPeek(host: AppSidebarRenderHost, rail: HTMLElement): () => void {
+  // The rail is not attached yet when its ref runs; bind the sidebar on first hover.
   let sidebar: Element | null = null;
   const removeListeners: Array<() => void> = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -88,6 +95,7 @@ function attachRailPeek(host: AppSidebarRenderHost, rail: HTMLElement): () => vo
     }
     const entry = parseSidebarEntry(item?.getAttribute("data-sidebar-entry"));
     const section = entry?.type === "route" ? sidebarSectionForRoute(entry.route) : undefined;
+    // With the sidebar collapsed, Portals keeps its chooser on the page.
     return section === "portals" ? undefined : section;
   };
   const over = (event: PointerEvent) => {
@@ -117,6 +125,7 @@ function attachRailPeek(host: AppSidebarRenderHost, rail: HTMLElement): () => vo
       sidebar?.setAttribute("data-peek", "");
       host.invalidate();
     };
+    // Moving between section items while peeking switches at once.
     if (previous === undefined) {
       timer = setTimeout(show, PEEK_DELAY_MS);
     } else {
@@ -147,6 +156,8 @@ function attachRailPeek(host: AppSidebarRenderHost, rail: HTMLElement): () => vo
 }
 
 export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
+  // An explicit section choice reopens a collapsed sidebar. Choosing Automations again
+  // clears its remembered page before navigation.
   function revealDestination(entry: SidebarZoneEntry | null) {
     if (host.onExitSettings) {
       return;
@@ -167,14 +178,19 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
   const pins = createMemo(() =>
     zone().sidebarEntries.filter((entry) => !entry.startsWith("session:")),
   );
+  // Saved order is kept; the rail shows native sections first, then everything else.
   const sectionPins = createMemo(() => pins().filter(isRailSectionPin));
   const otherPins = createMemo(() => pins().filter((entry) => !isRailSectionPin(entry)));
+  // The agent avatar above only switches agents; Sessions below it opens the session list, and
+  // "more" below the sections opens a page menu. A page that brings its own sidebar list, like
+  // Systems, is not the Sessions list.
   const viewPressed = (view: "sessions" | "online") =>
     host.navigationVisible &&
     !host.onExitSettings &&
     !host.navigationCollapsed &&
     host.navigationView === view &&
     (view !== "sessions" || !host.contextualSidebar);
+  // Focus returns to the open view's button, and shell chrome anchors to it.
   const registerView = (view: "sessions" | "online") =>
     elementRef((element: HTMLButtonElement) => {
       host.navigationViewElements.set(view, element);
@@ -235,6 +251,7 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
   let pagesMenu: PopoverHandle | undefined;
   let moreButton: HTMLButtonElement | undefined;
   const [pagesMenuOpen, setPagesMenuOpen] = createSignal(false);
+  // Boards share one route but not one address, so the rail follows the router and the plugins.
   const app = useApplication();
   const [opened, setOpened] = createSignal(0);
   onSettled(() => {
@@ -249,6 +266,7 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
   const current = (key: string, section: boolean) => {
     if (key.startsWith("portal:")) {
       opened();
+      // A pinned portal is current while the Portals page shows it, expanded or in the list.
       return (
         host.activeRouteId === "portals" &&
         new URLSearchParams(window.location.search).get("portal") === key.slice(7)
@@ -260,6 +278,8 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
       ? navigationItemCurrent(items, item, window.location, section)
       : host.activeRouteId === "plugin" && host.activePluginTabId === key;
   };
+  // "More" marks where you are when the open page lives in its menu and no rail item marks it,
+  // read by the rule each item marks itself with.
   const moreHoldsPage = createMemo(() => {
     opened();
     const route = host.activeRouteId;
@@ -285,6 +305,8 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
       return current(entry.key, true);
     });
   });
+  // A section's pin stands for its open children unless the open child is pinned itself:
+  // the most specific pin marks where you are.
   const openChildren = createMemo(() => {
     const items = destinations();
     return items.filter(
@@ -316,6 +338,7 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
           { "sidebar-rail__pins--drag-active": host.sessionOrganizer.sidebarZoneDragActive },
         ]}
         aria-label={t("nav.customize")}
+        // Capture runs before the pin's own link navigates.
         ref={sidebarNavigationClick(
           "a[href], button:not([disabled], [data-navigation-view])",
           revealDestination,
@@ -331,6 +354,7 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
             type="button"
             class={[
               "sidebar-rail__button sidebar-rail__more",
+              // Pressed while its menu is open, or while the page shown lives in it.
               { "nav-item--active": pagesMenuOpen() || moreHoldsPage() },
             ]}
             data-rail-more=""
@@ -350,6 +374,7 @@ export function renderSidebarRail(host: AppSidebarRenderHost): JSX.Element {
       </div>
       <div class="sidebar-rail__bottom">{renderAppSidebarFooterBar(host)}</div>
     </nav>,
+    // Keep the rows unmounted until opening, but render the available links on the first open.
     <Popover
       id="sidebar-pages-menu"
       label={t("nav.pages")}
@@ -527,6 +552,7 @@ function renderRailPin(
       host.sidebarMenus.railPins.delete(serialized);
     }
   });
+  // A pinned portal stays on the rail while it is closed, so it can still be unpinned there.
   const available = () =>
     entry.type === "person" ||
     entry.type === "portal" ||
@@ -549,6 +575,7 @@ function renderRailPin(
         ]}
         data-sidebar-entry={serialized}
         tabindex={-1}
+        // A portal link carries its own title once its portal is known.
         title={host.sidebarMenus.railPinMenuPosition || entry.type === "portal" ? "" : label()}
         draggable={!host.sidebarSnapshot ? "true" : "false"}
         onContextMenu={openMenu}

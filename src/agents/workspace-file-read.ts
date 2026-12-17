@@ -38,6 +38,7 @@ import type {
   WorkspaceGuardedReadResult,
 } from "./workspace-filesystem.types.js";
 
+
 const workspaceLogger = createSubsystemLogger("workspace");
 
 const TRANSIENT_WORKSPACE_READ_CODES = new Set(["EAGAIN", "EWOULDBLOCK", "EINTR"]);
@@ -340,4 +341,10 @@ export async function loadWorkspaceBootstrapFiles(
     }
   }
   return result;
+}
+
+export function workspaceFileSourceIdentitiesMatch(left: object, right: object): boolean {
+  const leftIdentity = workspaceFileSourceIdentities.get(left);
+  const rightIdentity = workspaceFileSourceIdentities.get(right);
+  return leftIdentity?.[2] === rightIdentity?.[2];
 }

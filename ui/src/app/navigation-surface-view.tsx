@@ -51,7 +51,8 @@ export function FloatingUpdateCard(props: FloatingUpdateCardProps) {
         </ShellComponentBoundary>
       </Show>
       <Show when={!props.compact && props.refreshRequired}>
-        {}
+        {/* A Gateway replaced by a newer build no longer serves this tab's lazy card
+            chunk or its stylesheet, so the fallback uses only entry modules and styles. */}
         <Errored
           fallback={
             <InlineAlert

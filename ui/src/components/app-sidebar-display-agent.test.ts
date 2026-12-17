@@ -36,6 +36,7 @@ describe("sidebar agent chip while an agent is created", () => {
       activeId: "cooking-companion",
       agent: admitted,
     });
+    // A roster refresh can briefly omit the agent the Gateway has not published yet.
     expect(resolve({}).agent).toEqual({ id: "cooking-companion", name: "Cooking Companion" });
   });
 
@@ -47,6 +48,7 @@ describe("sidebar agent chip while an agent is created", () => {
       agent: { ...pending, identity: { avatarUrl } },
       identity: null,
     });
+    // The agent is admitted before the Template's identity is written.
     const admitted = { agentId: "cooking-companion", name: "Cooking Companion", avatar: "" };
     expect(resolve({ creation, pending, identities: [admitted] }).identity).toEqual({
       ...admitted,
@@ -56,6 +58,7 @@ describe("sidebar agent chip while an agent is created", () => {
     const own = resolve({ creation, pending, identities: [saved] });
     expect(own.agent).toBe(pending);
     expect(own.identity).toBe(saved);
+    // Another agent's chip never borrows it.
     expect(resolve({ creation, sessionKey: "agent:main:main" }).agent).toBe(main);
   });
 
@@ -64,6 +67,7 @@ describe("sidebar agent chip while an agent is created", () => {
     const creation = { ...creating(true), avatarUrl };
     const row = { id: "cooking-companion", name: "Cooking Companion" };
     const input = { creation, activeId: "cooking-companion", roster: [row, main] };
+    // The identity cached at admission still has no avatar, or was just retired.
     const stale = { agentId: "cooking-companion", name: "Cooking Companion", avatar: "" };
     expect(resolve({ ...input, identities: [stale] })).toMatchObject({
       agent: { ...row, identity: { avatarUrl } },
@@ -72,6 +76,7 @@ describe("sidebar agent chip while an agent is created", () => {
     expect(resolve(input).agent).toEqual({ ...row, identity: { avatarUrl } });
     const saved = { ...row, identity: { avatarUrl: "/avatar/cooking-companion" } };
     expect(resolve({ ...input, roster: [saved, main] }).agent).toBe(saved);
+    // The selected agent of an admitted creation is still only that creation's agent.
     expect(resolve({ ...input, activeId: "main" }).agent).toBe(main);
   });
 

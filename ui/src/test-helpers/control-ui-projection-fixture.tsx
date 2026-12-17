@@ -39,6 +39,7 @@ function mockGateway(): ControlUiMockGateway {
   if (!value) {
     throw new Error("The projection benchmark requires the existing synthetic Gateway");
   }
+  // The existing mock-Gateway installer is the sole writer of this test-only handle.
   return value as ControlUiMockGateway;
 }
 
@@ -99,6 +100,7 @@ function createFixture(family: CoreProjectionFamily, instrumented: boolean) {
   }
   return {
     async setup() {
+      // Fresh native runtimes ensure no pre-existing row projection has already connected.
       for (const [label, count] of [
         ["A", 400],
         ["B", 80],
@@ -228,6 +230,7 @@ function createFixture(family: CoreProjectionFamily, instrumented: boolean) {
       return structuredClone(facts);
     },
     async finish() {
+      // Retirement checks are outside CPU sampling; B remains independently live.
       groups[0]!.unmount?.();
       groups[0]!.unmount = undefined;
       await settle();
@@ -262,6 +265,7 @@ function createFixture(family: CoreProjectionFamily, instrumented: boolean) {
   };
 }
 
+/** This handle exists only in the explicit benchmark entry, never in the shipping graph. */
 window.openclawProjectionFixture = {
   async setup(family, instrumented) {
     active?.dispose();

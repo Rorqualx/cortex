@@ -112,6 +112,7 @@ export type ResolvedAgentConfig = {
   embeddedAgent?: AgentEntry["embeddedAgent"];
   sandbox?: AgentEntry["sandbox"];
   tools?: AgentEntry["tools"];
+  runRetries?: AgentEntry["runRetries"];
 };
 
 export function resolveAgentModelConfigForRuntime(

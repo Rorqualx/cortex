@@ -34,6 +34,7 @@ export type ChatPlacementStartupNoticeProps = {
   placementStartup?: ApplicationPlacementStartupStatus | null;
   onRetrySessionPlacementStartup?: () => void;
   onDiscardSessionPlacementStartup?: () => void;
+  /** App-wide guest welcome setup, shown beside the composer of the route's chat. */
   guestWelcome?: GuestWelcomeHandle;
 };
 
@@ -52,6 +53,7 @@ export type ChatComposerNoticesProps = ChatPlacementStartupNoticeProps & {
   messages: readonly unknown[];
   providerPolicyNotice?: ProviderPolicyNotice | null;
   participantApproval?: ParticipantApprovalNotice | null;
+  // Resolve after the first pane frame prepares the Solid owner's permission facts.
   readProviderReview?: () => ChatProviderReviewOwner | undefined;
   runError?: ChatRunError | null;
   onRefresh?: () => void;

@@ -1,28 +1,12 @@
-import { createSignal, Show } from "solid-js";
+import { Show } from "solid-js";
 import { Icon, type IconName } from "../../components/solid/icon.tsx";
 
-type PreviewIconProps = { icon: IconName; iconUrl?: string };
-
-export function PluginPreviewIcon(props: PreviewIconProps) {
-  const [failed, setFailed] = createSignal<string>();
-  return (
-    <Show
-      when={props.iconUrl !== failed() ? props.iconUrl : undefined}
-      fallback={<Icon name={props.icon} />}
-      keyed
-    >
-      {(url) => <img src={url} alt="" onError={() => setFailed(url)} />}
-    </Show>
-  );
-}
-
-export function PluginPreviewIdentity(
-  props: PreviewIconProps & {
-    title: string;
-    publisher?: string;
-    description?: string;
-  },
-) {
+export function PluginPreviewIdentity(props: {
+  icon: IconName;
+  title: string;
+  publisher?: string;
+  description?: string;
+}) {
   return (
     <div class="plugin-catalog-row__main" style={{ gap: "12px" }}>
       <span
@@ -38,7 +22,7 @@ export function PluginPreviewIdentity(
           color: "var(--muted)",
         }}
       >
-        <PluginPreviewIcon icon={props.icon} iconUrl={props.iconUrl} />
+        <Icon name={props.icon} />
       </span>
       <div class="plugin-catalog-row__text" style={{ gap: "3px" }}>
         <div class="plugin-card-title-row" style={{ "flex-wrap": "wrap", gap: "2px 8px" }}>

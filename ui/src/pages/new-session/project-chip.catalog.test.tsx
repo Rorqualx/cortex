@@ -124,6 +124,7 @@ it("keeps project search live through catalog reads and retires invalidated rows
   await waitForSolid(() => expect(rows()).toHaveLength(1));
   const alphaRow = rows()[0];
   expect(alphaRow?.textContent).toContain("Alpha project");
+  // Rows request the project's own icon by id and keep folder-git-2 until it loads.
   const alphaIcon = alphaRow?.querySelector("openclaw-workspace-icon");
   expect(alphaIcon?.routeUrl).toMatch(/\/__openclaw__\/project-icon\/alpha$/);
   expect(alphaIcon?.querySelector(".workspace-icon-fallback svg")).not.toBeNull();
@@ -144,6 +145,7 @@ it("keeps project search live through catalog reads and retires invalidated rows
   type("worksp");
   expect(view.container.querySelector('[data-value="workspace"]')).not.toBeNull();
   type("alpha");
+  // Filtering to zero rows retired the original row; its replacement names the same project.
   expect(rows().map((row) => row.dataset.value)).toEqual(["project:alpha"]);
   const refresh = browser.refreshProjects();
   nativeTerminal = true;
@@ -198,6 +200,7 @@ it("keeps project search live through catalog reads and retires invalidated rows
 });
 
 it("keeps search visible across reopening, routes row typing to it, and matches Unicode", async () => {
+  // The real composer registers its document capture before the lazy picker does.
   const composer = document.body.appendChild(document.createElement("textarea"));
   const redirectToComposer = (event: KeyboardEvent) =>
     focusChatComposerFromKeydown(document.body, event, composer);
@@ -214,6 +217,7 @@ it("keeps search visible across reopening, routes row typing to it, and matches 
   const view = mountCatalog(fixture);
   const rows = () =>
     Array.from(view.container.querySelectorAll<HTMLButtonElement>('[data-value^="project:"]'));
+  // Stored NFD (e + combining acute); user types NFC (precomposed é).
   const nfdName = "Cafe\u0301";
   const nfcQuery = "Caf\u00e9";
   expect(nfdName).not.toBe(nfcQuery);
@@ -260,6 +264,7 @@ it("keeps search visible across reopening, routes row typing to it, and matches 
   });
   projectRow.dispatchEvent(typed);
   flush();
+  // The key moves focus into the field and stays uncancelled, so the browser types it there.
   expect(document.activeElement).toBe(input);
   expect(typed.defaultPrevented).toBe(false);
   input.value = nfcQuery;
@@ -312,6 +317,7 @@ it.each([
   const manage = view.container.querySelector<HTMLAnchorElement>(
     ".new-session-page__manage-projects",
   );
+  // Gateway folder browsing needs operator.write, so restricted roles never see it.
   expect(view.container.querySelector('[data-value="browse"]') === null).toBe(!write);
   if (!admin) {
     expect(manage).toBeNull();

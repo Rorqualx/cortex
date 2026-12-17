@@ -68,3 +68,5 @@ export function resolveNativeOwnedRuntimeModel(params: {
     ...(entry.mediaInput ? { mediaInput: entry.mediaInput } : {}),
   };
 }
+
+export const DEFAULT_MODEL = "gpt-6-astra";

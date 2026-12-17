@@ -32,6 +32,7 @@ export function RoleList(props: {
       return;
     }
     if (!previous) {
+      // Turning roles on goes through choosing administrators first.
       select.value = previous;
       props.onEnableDefault(name);
       return;

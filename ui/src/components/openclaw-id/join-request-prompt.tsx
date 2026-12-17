@@ -1,3 +1,5 @@
+// New join requests prompt the owner once in this browser; the decision stays on Access → People,
+// where this browser's owner device signs it.
 import { gatewayCredentialScope } from "@openclaw/gateway-client/browser";
 import { createSignal, Show } from "solid-js";
 import type { ApplicationContext } from "../../app/context.ts";
@@ -22,6 +24,8 @@ function joinRequests(entries: readonly SidebarInboxEntry[]): JoinRequest[] {
   );
 }
 
+// Requests already shown, per Gateway and profile. A loopback operator may have no profile
+// (selfUser null); wait only while the profile is still loading.
 function promptedKey(gateway: ApplicationContext["gateway"]): string | null {
   const { phase, selfUser } = gateway.snapshot;
   const url = gateway.connection.gatewayUrl;
@@ -46,7 +50,9 @@ function savePrompted(key: string | null, signatures: readonly string[]): void {
     } else if (key) {
       getSafeLocalStorage()?.removeItem(key);
     }
-  } catch {}
+  } catch {
+    // Without storage the prompt returns on the next load; the Inbox row is unaffected.
+  }
 }
 
 function showJoinRequestPrompt(initial: readonly JoinRequest[]): {
@@ -111,9 +117,14 @@ function showJoinRequestPrompt(initial: readonly JoinRequest[]): {
   };
 }
 
+/**
+ * Pops up once for each new owner join request in the Inbox. Later or Review keeps the
+ * shown requests quiet until another arrives; a decided or expired request closes it.
+ */
 export function bindJoinRequestPrompt(
   context: Pick<ApplicationContext, "gateway" | "sidebarAttention" | "navigate">,
 ): () => void {
+  // Covers a profile whose prompts cannot be stored, keyed like the stored prompts.
   const shown = new Set<string>();
   let disposed = false;
   let prompt: {
@@ -130,9 +141,11 @@ export function bindJoinRequestPrompt(
     const current = requests.map((request) => request.signature);
     const stored = loadPrompted(key);
     const kept = stored.filter((signature) => current.includes(signature));
+    // An empty Inbox may still be loading; prune only against a listed set.
     if (current.length > 0 && kept.length !== stored.length) {
       savePrompted(key, kept);
     }
+    // The prompt shows only requests this profile has not been shown; the Inbox lists them all.
     const fresh = requests.filter(
       (request) => !kept.includes(request.signature) && !shown.has(`${key}\n${request.signature}`),
     );
@@ -157,6 +170,7 @@ export function bindJoinRequestPrompt(
         return;
       }
       if (outcome === "closed") {
+        // A changed profile may still have requests it has not been shown.
         sync();
         return;
       }

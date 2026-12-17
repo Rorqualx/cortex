@@ -61,6 +61,8 @@ export function file(path: string, kind: WorkspaceFile["kind"] = "modified"): Wo
 }
 
 export function setupDesktopLayout() {
+  // JSDOM has no layout observation or font loading. These tests exercise the
+  // workspace owner; real-browser proof owns overflow and disclosure motion.
   stubTargetRetainingObserver("ResizeObserver");
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,

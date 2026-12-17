@@ -69,6 +69,7 @@ export function applyWorkspacePreview({
       if (currentRead) {
         clearSessionWorkspaceError(workspace, currentRead);
       }
+      // Even unchanged bytes settle newer intent and retire older alias reads.
       read.published = capturePreview(canonical);
       previewReads.set(canonical, read);
       canonical.readResult = read.settled;
@@ -100,6 +101,7 @@ function updatePreviewContent(
     content.line = preview.navigation.line;
     content.navigation = preview.navigation;
   }
+  // A confirming read must preserve the mounted editor, cursor, and undo history.
   if (
     !(
       previous.kind === "file" &&

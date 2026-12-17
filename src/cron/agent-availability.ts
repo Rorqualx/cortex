@@ -16,3 +16,8 @@ export function describeUnavailableCronAgent(agentId: string, env?: NodeJS.Proce
     ? `${refusal.reason}\n${refusal.repairHint}`
     : `cron job agent is unavailable: ${agentId}`;
 }
+
+export function isCronAgentDeletionBlockedError(error: unknown): boolean {
+  // The SQLite worker transports the error name without its JavaScript prototype.
+  return error instanceof Error && error.name === "CronAgentDeletionBlockedError";
+}

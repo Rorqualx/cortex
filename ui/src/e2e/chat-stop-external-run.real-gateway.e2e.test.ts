@@ -61,6 +61,7 @@ function longExecCall() {
   ];
 }
 
+/** Only the model is scripted: the first turn starts a real long exec, later turns reply. */
 async function startProvider() {
   const bodies: string[] = [];
   const reserved = await reserveTestPortListener({
@@ -99,6 +100,7 @@ async function startProvider() {
   };
 }
 
+/** Observe actual frames; never replace WebSocket or route responses. */
 function observe(page: Page) {
   const frames: GatewayFrame[] = [];
   const requestIds = new Set<string>();
@@ -185,6 +187,8 @@ suite.define(() => {
         run: () =>
           suite.withPage(createControlUiE2eContextOptions(), async ({ page }) => {
             const wire = observe(page);
+            // A changed tool fingerprint makes the running turn reject steering, so the
+            // browser's message becomes a queued follow-up.
             await client.request("sessions.create", {
               key: sessionKey,
               agentId: "main",
@@ -198,6 +202,7 @@ suite.define(() => {
             await composer.waitFor();
             await assertServedUi(page, suite.server.baseUrl);
 
+            // Another Gateway client starts the turn, as a completion announce does.
             await client.request("agent", {
               agentId: "main",
               sessionKey,
@@ -218,6 +223,8 @@ suite.define(() => {
             const queuedRunId = sent.type === "req" ? record(sent.params)?.idempotencyKey : null;
             await expect.poll(() => wire.response(sent.id)).toMatchObject({ ok: true });
             await expect.poll(() => queuedInputCount(queuedRunId)).toBe(1);
+            // A fresh page adopts the session's in-flight run from history, as after the
+            // reconnect in the reported incident.
             await page.reload();
             await waitForControlUiGatewayReady(page);
             await stop.waitFor();
@@ -238,6 +245,7 @@ suite.define(() => {
                 payload: { status: "aborted", abortedRunId: announceRunId },
               });
 
+            // The announce run ends; the preserved follow-up then starts the next turn.
             await expect.poll(() => wire.chatStates(announceRunId)).toContain("aborted");
             await pane.getByRole("paragraph").filter({ hasText: queuedReply }).first().waitFor();
             expect(provider.bodies).toHaveLength(2);

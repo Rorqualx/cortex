@@ -11,6 +11,8 @@ import { normalizeTrimmedStringList } from "@openclaw/normalization-core/string-
 import { hasAnyNonEmptyString as hasNonEmptyStringArray } from "../delivery-evidence-values.js";
 import type { ReplyDeliveryState } from "../reply-completion.js";
 import { hasVisibleAgentPayload } from "./message-visibility.js";
+import { collectMediaUrlsFromRecord } from "./message-visibility.js";
+import { normalizeSingleOrTrimmedStringList } from "@openclaw/normalization-core/string-normalization";
 export { hasVisibleAgentPayload } from "./message-visibility.js";
 
 export type AgentDeliveryEvidence = {
@@ -325,4 +327,37 @@ export function getAgentCommandDeliveryFailure(result: AgentDeliveryEvidence): s
     return message;
   }
   return status === "partial_failed" ? "agent delivery partially failed" : "agent delivery failed";
+}
+
+function collectPayloadMediaUrls(
+  payloads: unknown,
+  include?: (payload: unknown) => boolean,
+): string[] {
+  const urls = new Set<string>();
+  for (const payload of Array.isArray(payloads) ? payloads : []) {
+    const record = asOptionalRecord(payload);
+    if (record && (!include || include(payload))) {
+      collectMediaUrlsFromRecord(record, urls);
+    }
+  }
+  return Array.from(urls);
+}
+
+export function collectDeliveredMediaUrls(result: AgentDeliveryEvidence): string[] {
+  return Array.from(
+    new Set([
+      ...collectPayloadMediaUrls(result.payloads),
+      ...collectMessagingToolDeliveredMediaUrls(result),
+    ]),
+  );
+}
+
+export function collectMessagingToolDeliveredMediaUrls(
+  result: Pick<AgentDeliveryEvidence, "messagingToolSentMediaUrls" | "messagingToolSentTargets">,
+): string[] {
+  const urls = new Set(normalizeSingleOrTrimmedStringList(result.messagingToolSentMediaUrls));
+  for (const url of collectPayloadMediaUrls(result.messagingToolSentTargets)) {
+    urls.add(url);
+  }
+  return Array.from(urls);
 }

@@ -100,6 +100,7 @@ type LiveDeliveryOrigin = {
   deliveredAtMs: number;
 };
 
+/** Serialized with the main probe; all runtime dependencies belong to this function. */
 export function createColdLoadFrameProbe(
   readWindow: () => { startedAt: number; finishedAt: number },
 ) {

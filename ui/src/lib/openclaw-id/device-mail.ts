@@ -1,3 +1,4 @@
+// The browser owns D and all request signatures; the Gateway only relays exact wire bytes.
 import {
   bytesToBase64url,
   DEVICE_MAIL_REQUEST_TIMEOUT_MS,
@@ -15,11 +16,13 @@ import { openClawIdAccount } from "./account.ts";
 import { loadMailboxPeerSigner, loadOwnerDeviceSigner } from "./device-key.ts";
 import type { OpenClawIdPeopleLink } from "./types.ts";
 
-type OwnerApprovalContext = {
+/** Public owner context used to sign the next membership change and sealed handoff. */
+export type OwnerApprovalContext = {
   link: OpenClawIdPeopleLink;
   binding: SignedStatement<"ServerBinding">;
 };
 
+/** Reads authoritative owner context through the owner-only boundary. */
 export function readOwnerApprovalContext(client: GatewayBrowserClient) {
   return client.request<OwnerApprovalContext>("openclawId.authority", {
     action: "device_mail",
@@ -27,6 +30,10 @@ export function readOwnerApprovalContext(client: GatewayBrowserClient) {
   });
 }
 
+/**
+ * Binds the original browser D for device mail without enrolling its transport-only W.
+ * Each call goes through the reader's current client, so a reconnect keeps the binding.
+ */
 export async function createDeviceMail(
   currentClient: () => GatewayBrowserClient,
   signal: AbortSignal,
@@ -62,6 +69,7 @@ export async function createDeviceMail(
   return { ...mail, signer, own: own.cert, context, clawId };
 }
 
+// Signs with D, keeping account credentials and exact body bytes out of Gateway persistence.
 function signedDeviceMail(
   currentClient: () => GatewayBrowserClient,
   clawId: string,

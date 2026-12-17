@@ -21,6 +21,7 @@ type AgentArcControls = {
 };
 
 type AgentArcProps = AgentArcControls & {
+  /** Agents in the Agents menu's order. */
   agents: readonly GatewayAgentRow[];
   agentId: string;
   identityById: Record<string, AgentIdentityResult>;
@@ -28,6 +29,11 @@ type AgentArcProps = AgentArcControls & {
   onSelect: (agentId: string) => void;
 };
 
+/**
+ * The new-session avatar with the other agents on an arc behind it: unfolded on hover with a
+ * pointer, the nearest neighbours always beside it on touch. Choosing goes through the same
+ * selection as the Agents menu.
+ */
 function AgentArc(props: AgentArcProps) {
   let root: HTMLDivElement | undefined;
   let tip: HTMLSpanElement | undefined;
@@ -41,6 +47,7 @@ function AgentArc(props: AgentArcProps) {
       return {
         id,
         name: normalizeAgentTargetLabel(agent, identity),
+        // The same resolution the welcome avatar uses, for every face.
         avatar: resolveAssistantDisplayAvatar(
           {
             currentAgentId: agent.id,
@@ -64,6 +71,8 @@ function AgentArc(props: AgentArcProps) {
     ].join("\n"),
   );
   let previousLayout: string | undefined;
+  // Sample the rendered avatar width before retargeting the springs. A roster or input-mode
+  // change replaces the seats; picking another agent turns the existing faces in place.
   createLayoutMeasurement(
     () => ({
       layout: layout(),
@@ -149,6 +158,7 @@ function AgentArc(props: AgentArcProps) {
   );
 }
 
+/** The draft's welcome avatar, with the other agents on an arc when the draft can switch agents. */
 export function DraftAgentArc(props: AgentArcControls & { page: () => NewSessionPageOwner }) {
   const place = () => props.page().place;
   const submission = () => props.page().submission;

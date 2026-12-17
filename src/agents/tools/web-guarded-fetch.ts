@@ -15,6 +15,7 @@ import {
 } from "../../infra/net/ssrf.js";
 import { readPositiveIntegerParam } from "./common.js";
 
+
 type WebToolGuardedFetchOptions = Omit<
   GuardedFetchOptions,
   "mode" | "proxy" | "dangerouslyAllowEnvProxyWithoutPinnedDns"
@@ -114,3 +115,9 @@ export async function withStrictWebToolsEndpoint<T>(
 ): Promise<T> {
   return await withWebToolsNetworkGuard(params, run);
 }
+
+export const WEB_TOOLS_SELF_HOSTED_NETWORK_SSRF_POLICY: SsrFPolicy = {
+  dangerouslyAllowPrivateNetwork: true,
+  allowRfc2544BenchmarkRange: true,
+  allowIpv6UniqueLocalRange: true,
+};

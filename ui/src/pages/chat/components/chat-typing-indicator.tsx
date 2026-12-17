@@ -37,6 +37,7 @@ function typingSentence(names: readonly string[]) {
   );
   const key =
     names.length === 1 ? "chat.sessionSuggestions.typing" : "chat.sessionSuggestions.typingMany";
+  // Translate around a trusted marker; user names stay text and never become markup.
   const marker = "\u0001";
   const template = t(key, { name: marker, names: marker });
   return {
@@ -57,6 +58,7 @@ function typingSentence(names: readonly string[]) {
 type AvatarPlacement = "gutter" | "footer" | "none";
 
 function TypingRow(props: { actor: ChatTypingActorView; avatarPlacement: AvatarPlacement }) {
+  // session.typing actors are authenticated Gateway profiles, like sent user turns.
   const sender = () => ({
     id: props.actor.id,
     name: props.actor.label,

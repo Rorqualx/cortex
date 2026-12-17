@@ -9,6 +9,7 @@ import {
 } from "../app-navigation.ts";
 import { handleNavigationClick } from "../lib/navigation-click.ts";
 
+/** Settings routes highlight Settings; hub tabs highlight their hub entry. */
 export function isSidebarRouteActive(
   activeRouteId: NavigationRouteId | undefined,
   routeId: NavigationRouteId,

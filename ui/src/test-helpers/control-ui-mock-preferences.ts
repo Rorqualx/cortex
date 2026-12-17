@@ -8,6 +8,7 @@ type PreferenceConnection = {
   preferenceScope: ControlUiMockPreferenceScope | null;
 };
 
+// Serialized alongside the Gateway mock; this owner retains server-side preferences.
 export function createControlUiMockPreferences<Socket extends PreferenceConnection>(
   input: {
     seed: ControlUiBootstrapConfig["preferences"];
@@ -19,6 +20,7 @@ export function createControlUiMockPreferences<Socket extends PreferenceConnecti
   isRecord: (value: unknown) => value is Record<string, unknown>,
 ) {
   const hasOwn = (record: Record<string, unknown>, key: string) => Object.hasOwn(record, key);
+  // This is the mock Gateway's durable state, separate from the browser's UI preferences.
   const userPreferencesStorageKey = "openclaw.control-ui-e2e.user-preferences.v1";
   const userPreferences = new Map<string, Record<string, unknown>>();
   try {
@@ -31,7 +33,9 @@ export function createControlUiMockPreferences<Socket extends PreferenceConnecti
         }
       }
     }
-  } catch {}
+  } catch {
+    // Storage-disabled contexts retain the current document's Gateway state.
+  }
   function usesDefaultUserPreferences(method: string): boolean {
     return (
       (method === "users.prefs.get" || method === "users.prefs.set") &&
@@ -182,7 +186,9 @@ export function createControlUiMockPreferences<Socket extends PreferenceConnecti
               userPreferencesStorageKey,
               JSON.stringify(Object.fromEntries(userPreferences)),
             );
-          } catch {}
+          } catch {
+            // The acknowledged write still belongs to the current mock Gateway.
+          }
         }
       }
       return response;

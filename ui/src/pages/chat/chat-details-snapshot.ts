@@ -19,6 +19,7 @@ export function isDetailsSubagentWorking(row: Pick<DetailsSubagent, "status">) {
   return row.status === "running" || row.status === "waiting";
 }
 
+/** Older display receipts also contain subsessions; retain only the subagent collection. */
 export function detailsSubagentCollection(value: DetailsSubagents): DetailsSubagents {
   return {
     total:
@@ -81,6 +82,7 @@ export function resolveDetailsSession(details?: {
     : selected;
 }
 
+/** Display receipts share the transcript's scope and incarnation, never live read authority. */
 export function captureChatDetailsSnapshot(
   host: ChatHistoryCursorHost & {
     chatMessagesBySession: ChatMessageCache;

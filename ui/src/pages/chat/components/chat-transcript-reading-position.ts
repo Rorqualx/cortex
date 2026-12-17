@@ -255,6 +255,7 @@ export class TranscriptReadingPosition {
       .toSorted((left, right) => Number(left.dataset.index) - Number(right.dataset.index));
     for (const line of [top + element.clientHeight / 3, top]) {
       for (const row of rows) {
+        // A fast upward scroll can leave only rows below the reading line painted.
         const rect = row.getBoundingClientRect();
         if (rect.top > line + 0.5 || rect.bottom <= line + 0.5) {
           continue;
@@ -529,9 +530,7 @@ export class TranscriptReadingPosition {
   }
 
   onScroll(): void {
-    const offset = this.host.scrollElement?.scrollTop;
-    const own =
-      offset === this.writtenOffset || offset === this.host.offsetState.maintenanceScrollOffset;
+    const own = this.host.scrollElement?.scrollTop === this.writtenOffset;
     this.writtenOffset = null;
     this.reconcile();
     this.settle();

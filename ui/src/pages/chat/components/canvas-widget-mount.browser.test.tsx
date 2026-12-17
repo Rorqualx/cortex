@@ -146,6 +146,7 @@ it.each(["commit", "retirement"])(
     const { width, height } = frame.getBoundingClientRect();
     expect(width).toBeGreaterThan(0);
     expect(height).toBeGreaterThan(0);
+    // Let the real observer deliver the size before retiring the row.
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     });

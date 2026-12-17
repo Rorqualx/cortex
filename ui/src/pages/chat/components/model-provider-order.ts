@@ -39,6 +39,7 @@ export function loadModelProviderOrder(): string[] {
   }
 }
 
+/** Whether the last tab the user chose in the model picker was Favorites. */
 export function loadModelPickerFavoritesTab(): boolean {
   return getSafeLocalStorage()?.getItem(FAVORITES_TAB_KEY) === "1";
 }
@@ -46,11 +47,15 @@ export function loadModelPickerFavoritesTab(): boolean {
 export function saveModelPickerFavoritesTab(favorites: boolean): void {
   try {
     getSafeLocalStorage()?.setItem(FAVORITES_TAB_KEY, favorites ? "1" : "0");
-  } catch {}
+  } catch {
+    // Storage restrictions only lose the remembered tab.
+  }
 }
 
 export function saveModelProviderOrder(order: string[]): void {
   try {
     getSafeLocalStorage()?.setItem(KEY, JSON.stringify(order));
-  } catch {}
+  } catch {
+    // Storage restrictions must not prevent reordering the current picker.
+  }
 }

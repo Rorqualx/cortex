@@ -6,10 +6,7 @@ import { formatTimeMs } from "../../lib/format.ts";
 import { t } from "../../lib/reactive/i18n.ts";
 import type { ConnectMachineRequest, ConnectMachineSetupState } from "./connect-machine-dialog.ts";
 
-export function ConnectMachineDialogContent(
-  props: ReturnType<ConnectMachineSetupState["view"]> & { onContentMount: () => () => void },
-) {
-  onSettled(() => props.onContentMount());
+export function ConnectMachineDialogContent(props: ReturnType<ConnectMachineSetupState["view"]>) {
   const [saving, setSaving] = createOptimistic(false);
   const presentRequest = action(function* (request: ConnectMachineRequest) {
     if (request.isCurrent()) {
@@ -17,8 +14,10 @@ export function ConnectMachineDialogContent(
     }
     yield Promise.race([request.completion, request.retired]);
   });
+  // The owner replays an in-flight request when the dialog content first loads.
   onSettled(() =>
     props.subscribeRequests((request) => {
+      // The native modal must finish opening before its operation joins an action.
       onSettled(() => {
         void presentRequest(request).catch(request.reportError);
       });
@@ -39,10 +38,8 @@ export function ConnectMachineDialogContent(
         ) : undefined}
         {props.error ? (
           <InlineAlert tone="danger" role="alert">
-            {props.gatewayConnected && props.error.kind === "request" ? (
-              <p>{t("newSession.connectMachineFailed")}</p>
-            ) : undefined}
-            <p>{props.error.message}</p>
+            <p>{t("newSession.connectMachineFailed")}</p>
+            <p>{props.error}</p>
           </InlineAlert>
         ) : undefined}
         <Show when={props.setup}>
@@ -73,7 +70,7 @@ export function ConnectMachineDialogContent(
         </Show>
       </div>
       <openclaw-modal-actions class="oc-dialog__footer connect-machine-dialog__actions">
-        {props.gatewayConnected && (props.setup?.command || props.error) ? (
+        {props.setup?.command || props.error ? (
           <button class="btn" type="button" disabled={busy()} onClick={() => props.onRefresh()}>
             <Icon name="refresh" />
             {busy()

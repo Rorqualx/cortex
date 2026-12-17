@@ -61,9 +61,10 @@ export function admitInitialTurnHandoff(host: ChatHost, sessionKey: string): boo
         if (history && !(await history)) {
           return;
         }
+        // History publication can wake another queue writer before this continuation.
         const retained = readQueuedMessageById(host, item.id);
         if (retained && sameQueuedDeliveryVersion(expected, retained) && canDispatch()) {
-          await retryQueuedChatMessage(host, item.id, { source: "automatic", canDispatch });
+          await retryQueuedChatMessage(host, item.id, canDispatch);
         }
       })
       .catch((error: unknown) => {
@@ -75,6 +76,8 @@ export function admitInitialTurnHandoff(host: ChatHost, sessionKey: string): boo
   return !alreadyQueued;
 }
 
+/** The run sessions.create acknowledged for the retained first prompt. Read it
+ *  before transcript hydration or admission: a cached receipt retires the prompt. */
 export function readAcknowledgedInitialRun(host: Parameters<typeof adoptStartedChatRun>[0]) {
   const initial = host.chatSubmissions?.readInitial(
     host.sessionKey,
@@ -90,18 +93,21 @@ export function readAcknowledgedInitialRun(host: Parameters<typeof adoptStartedC
     : undefined;
 }
 
+/** Restore initial-turn presentation after the caller has applied cached history or agent scope. */
 export function admitInitialChatTurn(
   host: ChatPageHost,
   run: ReturnType<typeof readAcknowledgedInitialRun>,
 ): boolean {
   admitInitialTurnHandoff(host, host.sessionKey);
   const admitted = admitChatSubmission(host, getChatPendingInputs(host)?.page.items);
+  // Cached history can bind a replacement physical session; only adopt this session's ACK.
   if (
     run &&
     !host.chatRunId &&
     (!run.sessionId || !host.currentSessionId || run.sessionId === host.currentSessionId)
   ) {
     adoptStartedChatRun(host, run.id, run.startedAt);
+    // Run ownership can be new after its user receipt has retired display ownership.
     return admitted || host.chatRunId === run.id;
   }
   return admitted;

@@ -1,4 +1,7 @@
 import "../../styles/exec-approval-card.css";
+// "Unlink from OpenClaw ID" from the account menu, on the computer that runs the claw. The
+// warning shows the Gateway's live counts of the people and devices that lose access, that the
+// address stops working at once and that the name is retired for good, before anything happens.
 import { createSignal, onSettled, Show } from "solid-js";
 import type { GatewayBrowserClient } from "../../api/gateway.ts";
 import { registerOpenClawIdDialogsEnglish } from "../../i18n/locales/en-openclaw-id-dialogs.ts";
@@ -15,6 +18,7 @@ import { OpenClawIdErrorMessage } from "./error-message.tsx";
 registerEnglishCatalog(registerOpenClawIdDialogsEnglish);
 registerEnglishCatalog(registerOpenClawIdEnglish);
 
+/** The Gateway's `unlink_preview` answer: who and what loses access. */
 export type UnlinkPreview = {
   claw_id: string;
   hostname: string;
@@ -25,6 +29,7 @@ export type UnlinkPreview = {
   nodes: number;
 };
 
+/** The Gateway's `unlink` answer. */
 type UnlinkResult = {
   hostname: string;
   discovery: "confirmed" | "local_only" | "pending" | "refused" | "unconfigured";
@@ -32,6 +37,7 @@ type UnlinkResult = {
   followUpError?: string;
 };
 
+/** "N people and M devices lose access now…", from the live counts. */
 export function unlinkLosesAccess(preview: Pick<UnlinkPreview, "people" | "devices">): string {
   return t("openclawId.unlinkLosesAccess", {
     people:
@@ -45,6 +51,7 @@ export function unlinkLosesAccess(preview: Pick<UnlinkPreview, "people" | "devic
   });
 }
 
+/** Resolves true once the claw is unlinked, false when closed without unlinking. */
 export function showUnlinkDialog(params: {
   client: GatewayBrowserClient;
   hostname: string;
@@ -58,6 +65,8 @@ export function showUnlinkDialog(params: {
       const [preview, setPreview] = createSignal<UnlinkPreview | null>(null);
       const [busy, setBusy] = createSignal(true);
       const [error, setError] = createSignal<OpenClawIdUiError | null>(null);
+      // Plain, not a signal: dismissal must see an unlink the moment it starts. While it runs
+      // the dialog stays open, so its outcome is always shown.
       let unlinking = false;
       onSettled(() => {
         const stopFeature = listen(

@@ -28,6 +28,7 @@ registerEnglishCatalog(registerSettingsEnglish);
 registerEnglishCatalog(registerCronEnglish);
 
 type CuratedSettingsProps = {
+  /** Config path of the section the fields are relative to. */
   sectionPath: readonly string[];
   document: Record<string, unknown> | null;
   values: Record<string, unknown> | null;
@@ -60,6 +61,7 @@ function displayDefault(
   return typeof value === "string" && value.trim() ? value.trim() : t(spec.fallbackKey);
 }
 
+/** Parses an edited number against its manifest bounds; null means "do not write". */
 function parseCuratedNumber(
   raw: string,
   bounds: { integer: boolean; min: number; max?: number },
@@ -77,6 +79,7 @@ function parseCuratedNumber(
 function CuratedField(props: {
   settings: CuratedSettingsProps;
   spec: CuratedSettingsField;
+  /** A disclosure's switch speaks for the whole row instead of its own field. */
   row?: { titleKey: string; descriptionKey: string; actions: JSX.Element };
 }) {
   const field = () => fieldAtPath(props.settings.values, props.spec.path);
@@ -203,6 +206,7 @@ function CuratedField(props: {
               onChange={(event) => {
                 const input = event.currentTarget;
                 if (input.validity.badInput) {
+                  // Browsers sanitize unfinished numbers to empty, not a deliberate clear.
                   input.value = text();
                   return;
                 }
@@ -215,6 +219,7 @@ function CuratedField(props: {
                 if (limits) {
                   const parsed = parseCuratedNumber(next, limits);
                   if (parsed === null) {
+                    // Invalid edits never reach autosave; restore the admitted value.
                     input.value = text();
                     return;
                   }
@@ -256,7 +261,7 @@ function CuratedDisclosureRow(props: {
           ),
         }}
       />
-      {}
+      {/* Stays mounted while closed so an unsaved draft survives closing the row. */}
       <div class="curated-settings__details" hidden={!open()}>
         <For each={fields()} keyed={(field) => field.path.join(".")}>
           {(field) => <CuratedField settings={props.settings} spec={field()} />}
@@ -274,6 +279,7 @@ function CuratedSections(props: {
   disabled: boolean;
   onPatch: (sectionPath: readonly string[], path: readonly string[], value: unknown) => void;
 }) {
+  // A retained handler belongs to this mounted config target, not a later owner.
   const initialSectionPath = untrack(() => props.path);
   let active = false;
   onSettled(() => {
@@ -324,6 +330,7 @@ function CuratedSections(props: {
   );
 }
 
+/** A plugin-owned host-placement template; config ownership remains with the host. */
 export function CuratedSettingsPanel(props: {
   presentation: CuratedSettingsPresentation;
   config: Record<string, unknown> | null;

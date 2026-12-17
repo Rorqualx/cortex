@@ -124,6 +124,7 @@ suite.define(() => {
       );
       await writeFile(path.join(suite.artifactDir, `${mode}.png`), frame.elements[0]!.png);
     };
+    // A held plugin read must not borrow the selected theme’s red accent.
     await expect.poll(async () => (await colors(plugin.id)).accent).toBe("rgb(138, 138, 148)");
     expect((await colors(plugin.id)).secondary).toBe("rgb(138, 138, 148)");
     paletteReady.resolve();

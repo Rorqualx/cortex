@@ -1,80 +1,105 @@
+// `openclaw models refresh` is a fork command: it probes each refreshable
+// provider's live /models endpoint and reports what appeared or was deprecated.
+// Upstream repointed the same command name at its hosted catalog, so the test
+// that shipped with upstream exercised a body this fork does not have.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ExpectedCliError } from "../../cli/expected-cli-error.js";
-import { createTestRuntime } from "../test-runtime-config-helpers.js";
 
-const mocks = vi.hoisted(() => ({ refresh: vi.fn(), getConfig: vi.fn(() => ({})) }));
-// mock-isolation: Output tests exercise an offline refresh; admission has separate boundary coverage.
-vi.mock("../../cli/local-state-owner.js", () => ({
-  runWithLocalStateOwner: async ({
-    runLocal,
-  }: Parameters<typeof import("../../cli/local-state-owner.js").runWithLocalStateOwner>[0]) =>
-    runLocal({
-      env: process.env,
-      config: mocks.getConfig(),
-      signal: new AbortController().signal,
-      assertCurrent() {},
-    }),
+const mocks = vi.hoisted(() => ({
+  loadModelsConfig: vi.fn(async () => ({}) as never),
+  listRefreshableProviders: vi.fn(() => [] as string[]),
+  runProviderModelDiscovery: vi.fn(),
 }));
-vi.mock("../../model-catalog/remote-refresh.js", () => ({
-  refreshRemoteModelCatalog: mocks.refresh,
+vi.mock("./load-config.js", () => ({ loadModelsConfig: mocks.loadModelsConfig }));
+vi.mock("../../model-catalog/discovery-orchestrator.js", () => ({
+  listRefreshableProviders: mocks.listRefreshableProviders,
+  runProviderModelDiscovery: mocks.runProviderModelDiscovery,
 }));
 
 import { modelsRefreshCommand } from "./refresh.js";
 
-const commandRuntime = { ...createTestRuntime(), writeStdout: vi.fn(), writeJson: vi.fn() };
-const catalog = { providers: 2, models: 3, generatedAt: 1_753_500_000_000 };
+function runtime() {
+  return { log: vi.fn(), error: vi.fn(), exit: vi.fn() };
+}
 
-function expectNoFailureOutput() {
-  expect(commandRuntime.log).not.toHaveBeenCalled();
-  expect(commandRuntime.error).not.toHaveBeenCalled();
-  expect(commandRuntime.exit).not.toHaveBeenCalled();
+function report(over: Record<string, unknown> = {}) {
+  return {
+    ok: true,
+    provider: "zai",
+    activeCount: 2,
+    added: [],
+    deprecated: [],
+    probedAdded: [],
+    ...over,
+  };
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.refresh.mockReset();
+  mocks.loadModelsConfig.mockClear();
+  mocks.listRefreshableProviders.mockReset().mockReturnValue([]);
+  mocks.runProviderModelDiscovery.mockReset();
 });
 
 describe("models refresh", () => {
-  it.each(["updated", "fresh", "disabled"] as const)("prints %s human results", async (status) => {
-    mocks.refresh.mockResolvedValueOnce(
-      status === "disabled" ? { status, providers: 0, models: 0 } : { status, ...catalog },
-    );
-    await modelsRefreshCommand({}, commandRuntime);
-    expect(commandRuntime.log).toHaveBeenLastCalledWith(
-      status === "disabled"
-        ? "Remote catalog refresh is disabled (models.catalogRefresh.enabled=false)"
-        : expect.stringContaining(`Remote catalog refresh: ${status}`),
+  it("explains how to opt in when no provider is refreshable", async () => {
+    const rt = runtime();
+    await modelsRefreshCommand({}, rt as never);
+    expect(mocks.runProviderModelDiscovery).not.toHaveBeenCalled();
+    expect(rt.log).toHaveBeenCalledWith(expect.stringContaining('discovery: "refreshable"'));
+  });
+
+  it("refreshes an explicit --provider even when it is not opted in", async () => {
+    // The opt-in gates the no-argument sweep; naming a provider is an explicit
+    // operator request and must override it.
+    const rt = runtime();
+    mocks.runProviderModelDiscovery.mockResolvedValue(report({ provider: "kimi" }));
+    await modelsRefreshCommand({ provider: "kimi" }, rt as never);
+    expect(mocks.listRefreshableProviders).not.toHaveBeenCalled();
+    expect(mocks.runProviderModelDiscovery).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "kimi", probeServed: true }),
     );
   });
 
-  it("delegates refresh failures to the canonical CLI error owner", async () => {
-    mocks.refresh.mockResolvedValueOnce({
-      status: "error",
-      providers: 0,
-      models: 0,
-      error: "boom",
-    });
-
-    const execution = modelsRefreshCommand({ json: true }, commandRuntime);
-
-    await expect(execution).rejects.toBeInstanceOf(ExpectedCliError);
-    await expect(execution).rejects.toMatchObject({
-      message: "Remote catalog refresh failed: boom",
-      humanOutput: "Remote catalog refresh failed: boom",
-      machineOutput: "Remote catalog refresh failed: boom",
-    });
-    expect(commandRuntime.writeJson).not.toHaveBeenCalled();
-    expectNoFailureOutput();
+  it("reports added, served-only, and deprecated models per provider", async () => {
+    const rt = runtime();
+    mocks.listRefreshableProviders.mockReturnValue(["zai"]);
+    mocks.runProviderModelDiscovery.mockResolvedValue(
+      report({ added: ["glm-5.2"], probedAdded: ["glm-5.2-air"], deprecated: ["glm-4.9"] }),
+    );
+    await modelsRefreshCommand({}, rt as never);
+    const out = rt.log.mock.calls.flat().join("\n");
+    expect(out).toContain("glm-5.2");
+    expect(out).toContain("glm-5.2-air");
+    expect(out).toContain("glm-4.9");
+    // Deprecated models stay recorded, so the operator has to be told what clears them.
+    expect(out).toContain("openclaw doctor --fix");
   });
 
-  it("preserves the JSON domain payload", async () => {
-    const result = { status: "fresh", ...catalog, nextCheckInMs: 1_000 };
-    mocks.refresh.mockResolvedValueOnce(result);
+  it("omits the doctor hint when nothing was deprecated", async () => {
+    const rt = runtime();
+    mocks.listRefreshableProviders.mockReturnValue(["zai"]);
+    mocks.runProviderModelDiscovery.mockResolvedValue(report({ added: ["glm-5.2"] }));
+    await modelsRefreshCommand({}, rt as never);
+    expect(rt.log.mock.calls.flat().join("\n")).not.toContain("openclaw doctor --fix");
+  });
 
-    await modelsRefreshCommand({ json: true }, commandRuntime);
+  it("emits the raw reports and no prose in JSON mode", async () => {
+    const rt = runtime();
+    mocks.listRefreshableProviders.mockReturnValue(["zai"]);
+    mocks.runProviderModelDiscovery.mockResolvedValue(report());
+    await modelsRefreshCommand({ json: true }, rt as never);
+    expect(rt.log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(rt.log.mock.calls[0]![0] as string).reports).toHaveLength(1);
+  });
 
-    expect(commandRuntime.writeJson).toHaveBeenCalledWith(result, 0);
-    expectNoFailureOutput();
+  it("surfaces a skipped provider with its reason instead of failing", async () => {
+    const rt = runtime();
+    mocks.listRefreshableProviders.mockReturnValue(["zai"]);
+    mocks.runProviderModelDiscovery.mockResolvedValue({
+      ok: false,
+      provider: "zai",
+      reason: "no api key",
+    });
+    await modelsRefreshCommand({}, rt as never);
+    expect(rt.log.mock.calls.flat().join("\n")).toContain("skipped (no api key)");
   });
 });

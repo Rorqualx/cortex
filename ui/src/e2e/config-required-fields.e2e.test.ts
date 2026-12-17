@@ -1,3 +1,4 @@
+// Control UI tests cover required field semantics through the built Settings page.
 import { expect, it } from "vitest";
 import { buildConfigSchemaCore } from "../../../src/config/schema.ts";
 import { installMockGateway } from "../test-helpers/control-ui-e2e.ts";

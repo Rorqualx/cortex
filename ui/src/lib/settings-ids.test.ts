@@ -11,6 +11,7 @@ import {
 import { createChromeExtensionSetupResult } from "../test-helpers/chrome-extension-setup.ts";
 import { createNativeDeviceSettingsSnapshot } from "../test-helpers/native-device-settings.ts";
 
+// Device pages appear only inside the native apps.
 const nativeApp: NativeDeviceSettingsCapability = {
   snapshot: createNativeDeviceSettingsSnapshot(),
   initialSnapshot: Promise.resolve(createNativeDeviceSettingsSnapshot()),
@@ -39,6 +40,7 @@ describe("Control UI settings pages", () => {
           invalidPanel: false,
         });
       }
+      // A declared section must be one the page shows; Advanced shows every uncurated one.
       const pageId = CONFIG_PAGE_IDS.find((id) => id === routeId) as ConfigPageId | undefined;
       for (const entry of Object.values<{ section?: string }>(page.settings)) {
         if (entry.section && pageId !== "advanced") {

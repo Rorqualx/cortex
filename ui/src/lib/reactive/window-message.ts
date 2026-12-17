@@ -13,6 +13,7 @@ type MessagePool = {
 
 const pools = new WeakMap<Window, MessagePool>();
 
+/** Route frame messages by source; payload and authority checks stay with each frame owner. */
 export function observeWindowMessage(
   view: Window,
   source: WindowProxy | HTMLIFrameElement,
@@ -32,6 +33,8 @@ export function observeWindowMessage(
         if (!sender) {
           return;
         }
+        // A retained element can acquire a new WindowProxy. Cache the lookup,
+        // not the binding: only its current contentWindow can deliver messages.
         let frame = frameBySource.get(sender);
         if (!frame || !frames.has(frame) || frame.contentWindow !== sender) {
           frame = undefined;
@@ -69,6 +72,7 @@ export function observeWindowMessage(
     };
     pools.set(view, pool);
   }
+  // Reading contentWindow at registration can initialize the child's context.
   if (source instanceof HTMLIFrameElement) {
     pool.frames.add(source);
   }

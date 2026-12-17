@@ -99,6 +99,7 @@ describeControlUiE2e("catalog install retry", () => {
         await search.tap();
         await popup.waitFor({ state: "hidden" });
       } else {
+        // Walk the pointer across the gap, not just straight to the panel.
         const anchor = (await button.boundingBox())!;
         const panel = (await popup.boundingBox())!;
         const gap =
@@ -116,6 +117,7 @@ describeControlUiE2e("catalog install retry", () => {
         await popup.getByText(message, { exact: true }).waitFor();
       }
       expect(await gateway.getRequests("plugins.reload")).toHaveLength(0);
+      // Search and Featured must retain this receipt even when inventory now knows the installed identity.
       const installed = { ...calendarPlugin, catalogId: featured.id };
       await gateway.setMethodResponse(
         "plugins.list",

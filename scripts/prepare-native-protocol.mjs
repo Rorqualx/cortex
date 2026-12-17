@@ -84,7 +84,11 @@ export async function prepareNativeProtocol({ language = "all", out, check = fal
       });
       const declaredInputs = new Set(inputs);
       for (const file of Object.keys(bundle.metafile.inputs)) {
-        if (!file.includes("node_modules/") && !declaredInputs.has(file)) {
+        if (
+          !file.includes("node_modules/") &&
+          !/compiled\/protocol\.generated\//.test(file) &&
+          !declaredInputs.has(file)
+        ) {
           throw new Error(
             `Native protocol input ${file} is missing from scripts/native-protocol-inputs.json`,
           );

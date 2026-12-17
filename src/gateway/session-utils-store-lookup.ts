@@ -54,6 +54,9 @@ import {
   type GatewaySessionStoreLookup,
 } from "./session-utils-store-selection.js";
 import type { GatewaySessionStoreTargetWithStore } from "./session-utils-store.types.js";
+import { listIncognitoSessionChildEntriesReadOnly } from "../config/sessions/session-entry-children-incognito.js";
+import { listSubagentSessionListRunsForControllers } from "../agents/subagents/registry/subagent-registry-read.js";
+import { loadGatewaySessionStoreReads } from "./session-utils-store-read.js";
 export type { GatewaySessionStoreCache } from "./session-utils-store-read.js";
 
 export type GatewaySessionStoreLookupParams = {
@@ -553,4 +556,100 @@ export async function prepareGatewaySessionStoreTargetReadPlan(
     prepareReads,
     onSelected,
   });
+}
+
+export function resolveGatewaySessionStoreTargetWithStore(
+  params: GatewaySessionStoreLookupParams,
+): GatewaySessionStoreTargetWithStore {
+  const normalized = { ...params, key: normalizeOptionalString(params.key) ?? "" };
+  const deletedMain = prepareExplicitDeletedLegacyMainStoreTarget(normalized)?.resolve();
+  const target = deletedMain ?? prepareGatewaySessionStoreTarget(normalized).resolve();
+  return isIncognitoSessionKey(target.canonicalKey)
+    ? includeIncognitoDirectChildEntries(
+        target,
+        params.includeStoreChildEntries,
+        params.cfg,
+        params.env,
+      )
+    : target;
+}
+
+function resolveGatewaySessionStoreTargetsReadOnly(params: {
+  env?: NodeJS.ProcessEnv;
+  cfg: OpenClawConfig;
+  targets: readonly { key: string; agentId?: string }[];
+  projection?: SessionEntryReadScope["projection"];
+}): GatewaySessionStoreTargetWithStore[] {
+  const targetDiscoveryCache: GatewaySessionStoreDiscoveryCache = new Map();
+  const requests = params.targets.map((target) => {
+    const lookup: GatewaySessionStoreLookupParams = {
+      ...target,
+      key: normalizeOptionalString(target.key) ?? "",
+      cfg: params.cfg,
+      env: params.env,
+      clone: false,
+      readOnly: true,
+      exactRead: true,
+      projection: params.projection ?? "list",
+      targetDiscoveryCache,
+    };
+    return { lookup, legacy: prepareExplicitDeletedLegacyMainStoreTarget(lookup) };
+  });
+  loadGatewaySessionStoreReads(requests.flatMap((request) => request.legacy?.reads ?? []));
+  const selected = requests.map(({ lookup, legacy }) => {
+    // Only a legacy miss permits fallback; a logical error must stay with its target.
+    const target = legacy?.resolve();
+    return target ? { reads: [], resolve: () => target } : prepareGatewaySessionStoreTarget(lookup);
+  });
+  loadGatewaySessionStoreReads(selected.flatMap((selection) => selection.reads));
+  return selected.map((selection) => selection.resolve());
+}
+
+function includeIncognitoDirectChildEntries(
+  target: GatewaySessionStoreTargetWithStore,
+  include: boolean | undefined,
+  cfg: OpenClawConfig,
+  env?: NodeJS.ProcessEnv,
+): GatewaySessionStoreTargetWithStore {
+  if (!include) {
+    return target;
+  }
+  try {
+    const parentKeys = new Set([target.canonicalKey, ...target.storeKeys]);
+    const childKeys = new Set<string>();
+    for (const parentKey of parentKeys) {
+      for (const { sessionKey, entry } of listIncognitoSessionChildEntriesReadOnly({
+        agentId: target.agentId,
+        env,
+        clone: false,
+        projection: "list",
+        sessionKey: parentKey,
+        storePath: target.storePath,
+      })) {
+        // Child discovery must not replace a selected full entry with metadata.
+        if (!parentKeys.has(sessionKey)) {
+          target.store[sessionKey] = entry;
+        }
+      }
+    }
+    for (const { childSessionKey } of listSubagentSessionListRunsForControllers([...parentKeys])) {
+      childKeys.add(childSessionKey);
+    }
+    // Retained runs are discovery hints, not existence: deduplicate and batch exact reads.
+    const targets = [...childKeys].filter((key) => !target.store[key]).map((key) => ({ key }));
+    for (const child of resolveGatewaySessionStoreTargetsReadOnly({
+      cfg,
+      env,
+      targets,
+      projection: "list",
+    })) {
+      const entry = child.store[child.canonicalKey];
+      if (entry && !parentKeys.has(child.canonicalKey)) {
+        target.store[child.canonicalKey] = entry;
+      }
+    }
+  } catch {
+    // Match the existing read-only lookup contract: unavailable stores degrade to no rows.
+  }
+  return target;
 }

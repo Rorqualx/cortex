@@ -48,6 +48,12 @@ import type {
   SessionEntryReadSource,
 } from "./session-entry-read-source.types.js";
 import type { InternalSessionEntry as SessionEntry } from "./types.js";
+import type { SessionSqliteTargetResolutionCache } from "./session-accessor.sqlite-scope.js";
+import type { OpenClawAgentDatabaseOptions } from "../../state/openclaw-agent-db.js";
+import { readWithCanonicalSessionAdmission } from "./session-canonical-key.js";
+import { readExactSessionEntryCandidatesInDatabase } from "./session-accessor.sqlite-entry-cache.js";
+import { SessionMetadataUnavailableError } from "../../state/session-metadata-unavailable-error.js";
+import { expectDefined } from "@openclaw/normalization-core/expect";
 
 export function loadSessionEntryReadOnly(scope: SessionEntryReadScope): SessionEntry | undefined {
   return resolveSessionEntryReadOnly(scope, { projection: scope.projection }).existing;
@@ -444,4 +450,131 @@ export function loadExactSessionEntryFromStoreReadOnly(
     readOnly: true,
     sessionKeys: [scope.sessionKey],
   })[0];
+}
+
+export type ExactSessionEntryBatchScope = Omit<
+  SessionEntryReadScope,
+  "sessionKey" | "projection"
+> & {
+  projection?: SessionEntryReadScope["projection"] | "delivery";
+  sessionKeys: readonly string[];
+  onReadSource?: (source: SessionEntryReadSource) => void;
+};
+
+export function loadExactSessionEntryCandidatesReadOnlyBatch(
+  scopes: readonly ExactSessionEntryBatchScope[],
+): Array<Result<ExactSessionEntry[], unknown>> {
+  const results: Array<Result<ExactSessionEntry[], unknown> | undefined> = [];
+  const targetCache: SessionSqliteTargetResolutionCache = new Map();
+  const groups = new Map<
+    string,
+    {
+      options: OpenClawAgentDatabaseOptions;
+      projection: ExactSessionEntryBatchScope["projection"];
+      clone: boolean;
+      requests: Array<{ index: number; sessionKeys: string[] }>;
+    }
+  >();
+  for (const [index, scope] of scopes.entries()) {
+    const sessionKeys = scope.sessionKeys.map((key) => key.trim()).filter(Boolean);
+    const [sessionKey] = sessionKeys;
+    if (!sessionKey) {
+      results[index] = ok([]);
+      continue;
+    }
+    try {
+      const memory = captureMemoryExactSessionReader({ ...scope, sessionKey });
+      if (memory) {
+        results[index] = ok(
+          sessionKeys.flatMap((key) => {
+            const entry = memory.read(
+              key,
+              scope.projection === "delivery" ? "list" : scope.projection,
+            );
+            if (!entry) {
+              return [];
+            }
+            if (scope.projection !== "delivery") {
+              return [{ sessionKey: key, entry }];
+            }
+            const { sessionId, updatedAt, delivery, groupId } = entry;
+            return [{ sessionKey: key, entry: { sessionId, updatedAt, delivery, groupId } }];
+          }),
+        );
+        if (memory.source) {
+          scope.onReadSource?.(memory.source);
+        }
+        continue;
+      }
+      const options = toDatabaseOptions(resolveSqliteScope({ ...scope, sessionKey }, targetCache));
+      const groupKey = [
+        options.agentId,
+        resolveOpenClawAgentSqlitePath(options),
+        scope.projection ?? "full",
+        scope.clone !== false,
+      ].join("\u0000");
+      const group = groups.get(groupKey) ?? {
+        options,
+        projection: scope.projection,
+        clone: scope.clone !== false,
+        requests: [],
+      };
+      group.requests.push({ index, sessionKeys });
+      groups.set(groupKey, group);
+    } catch (error) {
+      results[index] = err(error);
+    }
+  }
+  for (const group of groups.values()) {
+    try {
+      const read = withOpenClawAgentDatabaseReadOnly(
+        (database) =>
+          readWithCanonicalSessionAdmission(database, () => {
+            try {
+              // Admission failures affect this store; an invalid requested row must not
+              // suppress healthy logical targets after a warm handle was validated.
+              assertCanonicalSqliteSessionKeysCurrent(database);
+              const source = { agentId: database.agentId, path: database.path };
+              const grouped = readExactSessionEntryCandidatesInDatabase(
+                database,
+                group.requests.map((request) => request.sessionKeys),
+                group.projection,
+              );
+              for (const [ordinal, request] of group.requests.entries()) {
+                const result = grouped[ordinal]!;
+                results[request.index] = result;
+                if (result.ok) {
+                  scopes[request.index]!.onReadSource?.(source);
+                }
+              }
+            } catch (error) {
+              if (sqlitePrimaryResultCode(error) === 1) {
+                // Preserve failed-snapshot schema facts before the admission owner rolls back.
+                throw new SessionEntryDataReadError(error, database.db);
+              }
+              throw error;
+            }
+          }),
+        group.options,
+      );
+      if (!read.found) {
+        if (read.reason !== "database-missing") {
+          throw new SessionMetadataUnavailableError(read.reason);
+        }
+        for (const { index } of group.requests) {
+          results[index] = ok([]);
+        }
+      }
+    } catch (error) {
+      let readError = error;
+      if (error instanceof SessionEntryDataReadError) {
+        error.assertSettled();
+        readError = error.readError;
+      }
+      for (const { index } of group.requests) {
+        results[index] = err(readError);
+      }
+    }
+  }
+  return scopes.map((_, index) => expectDefined(results[index], "exact session batch read result"));
 }

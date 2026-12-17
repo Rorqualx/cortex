@@ -50,6 +50,7 @@ export function McpAppCatalogView(props: {
   }>();
   const [onboardingBusy, setOnboardingBusy] = createOptimistic(false);
   let active = true;
+  // Admission stays synchronous; the optimistic flag only drives presentation.
   let onboardingPending = false;
   onSettled(() => () => {
     active = false;
@@ -74,12 +75,14 @@ export function McpAppCatalogView(props: {
     };
   }
   const currentOperation = () => {
+    // The catalog's identity tracks connection and selection changes.
     props.catalog.snapshot();
     const admitted = operation();
     return admitted?.current() ? admitted : undefined;
   };
   function recordOutcome(current: () => boolean, result: Promise<unknown>) {
     const completion = result.then(() => null);
+    // The alert may be collapsed or retired before its admitted work settles.
     void completion.catch(() => {});
     setOperation({ current, result: completion });
   }
@@ -143,6 +146,7 @@ export function McpAppCatalogView(props: {
     recordOutcome(current, pending);
     try {
       await performOnboarding(pending);
+      // Read the current target after the action releases its held presentation.
       if (!current()) {
         return;
       }
@@ -154,6 +158,7 @@ export function McpAppCatalogView(props: {
       });
       context.navigate("chat", route.options);
     } catch {
+      // The scoped outcome boundary consumes the admitted rejection.
     } finally {
       onboardingPending = false;
     }

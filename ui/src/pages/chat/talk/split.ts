@@ -22,6 +22,10 @@ export type SplitTalkOptions = {
 const sentenceSegmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
 const fenceOpen = /^ {0,3}(`{3,}|~{3,})[^\n]*$/gm;
 
+/**
+ * Sentence segments of a Markdown reply. A fenced code block stays one segment,
+ * so the speech endpoint still sees the whole block and can apply its code-heavy fallback.
+ */
 function* segmentReply(text: string): Generator<{ index: number; segment: string }> {
   let pos = 0;
   while (pos < text.length) {
@@ -38,12 +42,14 @@ function* segmentReply(text: string): Generator<{ index: number; segment: string
     const close = new RegExp(`^ {0,3}${marker[0]}{${marker.length},}[ \\t]*$`, "m");
     const bodyStart = open.index + open[0].length;
     const found = close.exec(text.slice(bodyStart));
+    // An unclosed fence runs to the end; the caller holds it back until the final reply.
     const stop = found ? bodyStart + found.index + found[0].length : text.length;
     yield { index: open.index, segment: text.slice(open.index, stop) };
     pos = stop;
   }
 }
 
+/** Split Talk uses the same capture, chat, and speech owners as the composer. */
 export class SplitTalkTransport implements RealtimeTalkTransport {
   private capture: ComposerDictationSession | null = null;
   private closed: RealtimeVoiceCloseOptions["disposition"];
@@ -155,8 +161,9 @@ export class SplitTalkTransport implements RealtimeTalkTransport {
       }
       if (!text.startsWith(prefix)) {
         if (!final) {
-          return;
+          return; // Wait for the authoritative reply after a rewrite.
         }
+        // Keep the queued sentences the final reply still starts with; separators may differ.
         let kept = 0;
         let unchanged = 0;
         for (const { index, segment } of segmentReply(text)) {
@@ -169,6 +176,7 @@ export class SplitTalkTransport implements RealtimeTalkTransport {
           kept += 1;
           unchanged = index + segment.length;
         }
+        // Withdraw queued or prefetched speech the final reply no longer contains.
         for (const item of queued.splice(kept)) {
           item.withdraw.abort();
         }
@@ -177,7 +185,7 @@ export class SplitTalkTransport implements RealtimeTalkTransport {
       const remainder = text.slice(prefix.length);
       for (const { index, segment } of segmentReply(remainder)) {
         if (!final && index + segment.length === remainder.length) {
-          break;
+          break; // The next snapshot can still extend the trailing segment.
         }
         prefix += segment;
         if (segment.trim()) {
@@ -217,6 +225,7 @@ export class SplitTalkTransport implements RealtimeTalkTransport {
       signal: controller.signal,
       onDelta,
     };
+    // A terminal event can precede the admission ACK; subscribe before sending.
     const answer = waitForChatResult(waiting);
     void answer.catch(() => undefined);
     try {
@@ -253,6 +262,7 @@ export class SplitTalkTransport implements RealtimeTalkTransport {
     if (this.closed) {
       return;
     }
+    // Status callbacks can synchronously stop Talk; commit detachment first.
     this.stop({ disposition: "detach" });
     this.callbacks.onStatus?.("error", formatUiError(error));
   }

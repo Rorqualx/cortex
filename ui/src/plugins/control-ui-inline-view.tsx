@@ -12,6 +12,7 @@ const NativeTemplateReview = lazy(() => import("../pages/templates/creator-inlin
   export: "TemplateCreatorInlineReview",
 });
 
+// The plugin bridge owns retry; its default content is shown only while the mount has failed.
 function summaryFallback(summary: string) {
   return (target: HTMLElement) => {
     const text = target.appendChild(document.createTextNode(summary));
@@ -19,6 +20,7 @@ function summaryFallback(summary: string) {
   };
 }
 
+/** Rows own only a small placeholder offscreen, never a parked plugin/component cache. */
 export function PluginInlineView(props: {
   block: PluginInlineViewBlock;
   sessionKey: string;
@@ -30,10 +32,12 @@ export function PluginInlineView(props: {
   const [near, setNear] = createSignal(false);
   const [height, setHeight] = createSignal(160);
   const contentPresented = useContext(ContentPresentation);
+  // Retained rows can hide and resume without changing their prepared props.
   const active = () => near() && props.presented !== false && contentPresented();
   let root!: HTMLDivElement;
   createIntersectionObserver(
     () => [root],
+    // Scrolling can queue offscreen and onscreen entries in one native delivery.
     (entries) => setNear(entries.at(-1)?.isIntersecting === true),
     { rootMargin: "400px 0px" },
   );

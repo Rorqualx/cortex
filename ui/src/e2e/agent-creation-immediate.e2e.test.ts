@@ -67,7 +67,7 @@ suite.define(() => {
       const presets = dialog.locator(".avatar-picker__preset");
       await presets.first().click();
       await expect.poll(() => presets.first().getAttribute("aria-pressed")).toBe("true");
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(250); // Let the opening animation finish before measuring selection.
 
       const bounds = () =>
         dialog.evaluate((modal) => {
@@ -174,6 +174,7 @@ suite.define(() => {
       await renderer.request;
       const selector = sidebar.locator(".sidebar-agent-menu");
       const create = selector.locator('[data-value="command:new-agent"]');
+      // A ready Create action must already own the renderer; clicking cannot wait on this chunk.
       expect(await create.count()).toBe(0);
       renderer.release();
       await create.waitFor({ state: "visible" });
@@ -225,6 +226,7 @@ suite.define(() => {
         ),
         submit.click(),
       ]);
+      // This bounds automation-to-painted-pending-state time, before provider/persistence work.
       expect(firstPaint.elapsedMs).toBeGreaterThanOrEqual(0);
       expect(firstPaint.elapsedMs).toBeLessThan(5_000);
       expect(firstPaint.previousPanePresented).toBe(false);

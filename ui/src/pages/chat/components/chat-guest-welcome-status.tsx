@@ -6,6 +6,7 @@ import { registerEnglishCatalog, t } from "../../../lib/reactive/i18n.ts";
 
 registerEnglishCatalog(registerChatSessionEnglish);
 
+/** Non-blocking welcome setup progress, including when Home has no chat pane. */
 export function GuestWelcomeStatus(props: {
   presentation: GuestWelcomePresentation;
   onRetry: () => void;

@@ -41,10 +41,6 @@ function mountMenu() {
       </>
     );
   });
-  return { ...view, setMenu, onChange, ...menuControls(view) };
-}
-
-function menuControls(view: ReturnType<typeof mountSolid>) {
   const triggerSelector = ".agent-chat__input-btn--attach";
   const trigger = view.container.querySelector<HTMLButtonElement>(triggerSelector)!;
   const panel = view.container.querySelector(".agent-chat__capability-menu-panel")!;
@@ -52,7 +48,7 @@ function menuControls(view: ReturnType<typeof mountSolid>) {
   const expectOpen = (open = true) =>
     waitForSolid(() => expect(panel.matches(":popover-open")).toBe(open));
   const expectTrigger = () => expect(view.container.querySelector(triggerSelector)).toBe(trigger);
-  return { trigger, panel, item, expectOpen, expectTrigger };
+  return { ...view, setMenu, trigger, panel, onChange, item, expectOpen, expectTrigger };
 }
 
 it.each(["keyboard", "last", "pointer", "external", "closed", "reopened"] as const)(
@@ -80,6 +76,7 @@ it.each(["keyboard", "last", "pointer", "external", "closed", "reopened"] as con
     } else {
       keydown(view.trigger, mode === "last" ? "ArrowUp" : "ArrowDown");
     }
+    // Cold module work precedes Solid's DOM settlement window.
     await entered.promise;
     await view.expectOpen();
     expect(
@@ -190,6 +187,7 @@ it("keeps root actions current after closing a pending capability view", async (
   const imported = createDeferred();
   const ready = createDeferred();
   onTestFinished(() => ready.resolve());
+  // Hold the real chunk boundary so closing the menu races actual lazy settlement.
   vi.doMock("./chat-composer-plus-menu-subview.tsx", async () => {
     entered.resolve();
     await ready.promise;
@@ -215,9 +213,16 @@ it("keeps root actions current after closing a pending capability view", async (
     setMenu = update;
     return <ChatComposerPlusMenu menu={menu()} />;
   });
-  const { trigger, item, expectOpen } = menuControls(view);
+  const trigger = view.container.querySelector<HTMLButtonElement>(
+    ".agent-chat__input-btn--attach",
+  )!;
+  const panel = view.container.querySelector(".agent-chat__capability-menu-panel")!;
   trigger.click();
-  await waitForSolid(() => expect(item("Original toggle")).toBeTruthy());
+  await waitForSolid(() =>
+    expect(
+      view.getByRole("menuitemcheckbox", { name: "Original toggle", hidden: true }),
+    ).toBeTruthy(),
+  );
   view.getByRole("menuitem", { name: "Skills", hidden: true }).click();
   await entered.promise;
   setMenu((current) => ({
@@ -226,13 +231,17 @@ it("keeps root actions current after closing a pending capability view", async (
     view: "root",
     rootToggles: [toggle("Updated toggle", changed, true)],
   }));
-  await expectOpen(false);
+  await waitForSolid(() => expect(panel.matches(":popover-open")).toBe(false));
   ready.resolve();
   await imported.promise;
   flush();
   trigger.click();
-  await waitForSolid(() => expect(item("Updated toggle")).toBeTruthy());
+  await waitForSolid(() =>
+    expect(
+      view.getByRole("menuitemcheckbox", { name: "Updated toggle", hidden: true }),
+    ).toBeTruthy(),
+  );
   expect(view.queryByRole("menuitem", { name: "Manage skills", hidden: true })).toBeNull();
-  item("Updated toggle").click();
+  view.getByRole("menuitemcheckbox", { name: "Updated toggle", hidden: true }).click();
   expect(changed).toHaveBeenCalledExactlyOnceWith(false);
 });

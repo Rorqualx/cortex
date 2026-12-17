@@ -44,6 +44,7 @@ export function MicrophoneMenu(props: {
           canConfigure: boolean;
         },
       ) =>
+        // A sign-in without voice names its fix: that provider's API key.
         provider && props.picker.onConfigureApiKey && status === "unavailable"
           ? {
               key,
@@ -75,6 +76,7 @@ export function MicrophoneMenu(props: {
           capability.status !== "ready" &&
           (capability.key !== "realtime" || props.picker.showRealtimeCapability !== false),
       );
+      // Talk and dictation missing the same key read as one fix, not two.
       if (
         capabilities.length === 2 &&
         !keyed.speech &&
@@ -179,6 +181,7 @@ export function MicrophoneMenu(props: {
           );
         }
       }
+      // Sections meet at a divider; rows inside a section never draw their own.
       const separator = (id: string) =>
         entries.push({ kind: "content", id, content: <div role="separator" /> });
       if (capabilities.length > 0 || props.picker.onStartTalk) {
@@ -255,6 +258,7 @@ export function MicrophoneMenu(props: {
           const pointer = pointerDeviceSelection;
           pointerDeviceSelection = false;
           props.picker.onSelect(id.slice("device:".length));
+          // Pointer selection should not leave the hover-revealed microphone expanded.
           if (pointer) {
             const trigger = props.readTrigger?.().handle?.overlay.trigger;
             queueMicrotask(() => trigger?.blur());

@@ -17,7 +17,7 @@ import { retainGatewayPluginMetadata } from "../plugins/plugin-metadata-lifecycl
 import { hasRetainedPluginRuntimeCloseError } from "../plugins/runtime-close-error.js";
 import { createPluginRegistryOwner } from "../plugins/runtime.js";
 import { clearSecretsRuntimeSnapshotState } from "../secrets/runtime-state.js";
-import { createLazyRuntimeMethodBinder, createLazyRuntimeModule } from "../shared/lazy-runtime.js";
+import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { getAgentDatabaseStartupAdmission } from "../state/agent-database-startup.js";
 import { startGatewayCoreRuntime } from "./server-core-runtime.js";
 import { installGatewayDatabaseEngine } from "./server-database-engine.js";
@@ -32,7 +32,6 @@ import { prepareGatewayServerBootstrap } from "./server-startup-bootstrap.js";
 const loadGatewayModelCatalogModule = createLazyRuntimeModule(
   () => import("./server-model-catalog.js"),
 );
-const bindGatewayModelCatalog = createLazyRuntimeMethodBinder(loadGatewayModelCatalogModule);
 
 const log = createSubsystemLogger("gateway");
 const logDiscovery = log.child("discovery");
@@ -64,22 +63,56 @@ const getChannelRuntime = createLazyRuntimeModule(() =>
   ),
 );
 
-const loadGatewayModelCatalog = bindGatewayModelCatalog((mod) => mod.loadGatewayModelCatalog);
-const loadGatewayModelCatalogSnapshot = bindGatewayModelCatalog(
-  (mod) => mod.loadGatewayModelCatalogSnapshot,
-);
-const readPreparedGatewayModelCatalog = bindGatewayModelCatalog(
-  (mod) => mod.readPreparedGatewayModelCatalog,
-);
-const readPreparedGatewayModelCatalogBatch = bindGatewayModelCatalog(
-  (mod) => mod.readPreparedGatewayModelCatalogBatch,
-);
-const loadPreparedGatewayModelCatalogSnapshot = bindGatewayModelCatalog(
-  (mod) => mod.loadPreparedGatewayModelCatalogSnapshot,
-);
-const readPreparedGatewayModelCatalogOwnerSnapshot = bindGatewayModelCatalog(
-  (mod) => mod.readPreparedGatewayModelCatalogOwnerSnapshot,
-);
+type LoadGatewayModelCatalog = typeof import("./server-model-catalog.js").loadGatewayModelCatalog;
+type LoadGatewayModelCatalogSnapshot =
+  typeof import("./server-model-catalog.js").loadGatewayModelCatalogSnapshot;
+type ReadPreparedGatewayModelCatalog =
+  typeof import("./server-model-catalog.js").readPreparedGatewayModelCatalog;
+type ReadPreparedGatewayModelCatalogBatch =
+  typeof import("./server-model-catalog.js").readPreparedGatewayModelCatalogBatch;
+type LoadPreparedGatewayModelCatalogSnapshot =
+  typeof import("./server-model-catalog.js").loadPreparedGatewayModelCatalogSnapshot;
+type ReadPreparedGatewayModelCatalogOwnerSnapshot =
+  typeof import("./server-model-catalog.js").readPreparedGatewayModelCatalogOwnerSnapshot;
+
+// Gateway startup publishes configured model-runtime owners under its own
+// allowGatewaySubagentBinding flag, and owner resolution treats that flag as exact.
+// These request-path readers carry the flag so gateway-owned reads reuse the published
+// generation instead of rebuilding an ephemeral catalog per request (seconds on large
+// registries). The flag is stamped here, on the registered instances themselves, and
+// never by wrapping downstream: prepared-owner private access is keyed by loader
+// function identity (registerGatewayModelCatalogPrivateAccess below), and the request
+// context must receive exactly these instances (startGatewayCoreRuntime passes them
+// through unchanged) or every prepared read fails closed.
+const loadGatewayModelCatalog: LoadGatewayModelCatalog = async (params) => {
+  const mod = await loadGatewayModelCatalogModule();
+  return mod.loadGatewayModelCatalog({ ...params, allowGatewaySubagentBinding: true });
+};
+const loadGatewayModelCatalogSnapshot: LoadGatewayModelCatalogSnapshot = async (params) => {
+  const mod = await loadGatewayModelCatalogModule();
+  return mod.loadGatewayModelCatalogSnapshot({ ...params, allowGatewaySubagentBinding: true });
+};
+const readPreparedGatewayModelCatalog: ReadPreparedGatewayModelCatalog = async (params) => {
+  const mod = await loadGatewayModelCatalogModule();
+  return mod.readPreparedGatewayModelCatalog({ ...params, allowGatewaySubagentBinding: true });
+};
+const readPreparedGatewayModelCatalogBatch: ReadPreparedGatewayModelCatalogBatch = async (
+  ...args
+) => {
+  const mod = await loadGatewayModelCatalogModule();
+  return mod.readPreparedGatewayModelCatalogBatch(...args);
+};
+const loadPreparedGatewayModelCatalogSnapshot: LoadPreparedGatewayModelCatalogSnapshot = async (
+  ...args
+) => {
+  const mod = await loadGatewayModelCatalogModule();
+  return mod.loadPreparedGatewayModelCatalogSnapshot(...args);
+};
+const readPreparedGatewayModelCatalogOwnerSnapshot: ReadPreparedGatewayModelCatalogOwnerSnapshot =
+  async (...args) => {
+    const mod = await loadGatewayModelCatalogModule();
+    return mod.readPreparedGatewayModelCatalogOwnerSnapshot(...args);
+  };
 
 registerGatewayModelCatalogPrivateAccess(loadGatewayModelCatalogSnapshot, {
   loadDeferred: (params) => loadPreparedGatewayModelCatalogSnapshot(params),

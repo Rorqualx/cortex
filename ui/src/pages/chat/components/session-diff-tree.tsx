@@ -34,6 +34,7 @@ export function ReviewFilename(props: { name: string }) {
   );
 }
 
+/** Projection of the current Git scope only; never loads or owns the Files catalog. */
 function reviewTree(files: readonly SessionDiffFile[], query: string): ReviewNode[] {
   const root: ReviewDirectory = {
     kind: "directory",
@@ -62,6 +63,8 @@ function reviewTree(files: readonly SessionDiffFile[], query: string): ReviewNod
       }
       parent = node;
     }
+    // Git can replace a file with a directory (or the reverse) in one diff.
+    // Keep the changed file and the directory at that path as distinct siblings.
     parent.children.push({
       kind: "file",
       key: `file:${file.path}`,
@@ -103,6 +106,7 @@ export function SessionDiffTree(props: {
   instant: boolean;
 }) {
   const nodes = createMemo(() => reviewTree(props.files, props.query));
+  // A new search opens matching directories; local toggles survive other refreshes.
   const [closed, setClosed] = createStore<Record<string, true>>(() => {
     void props.query;
     return Object.create(null);

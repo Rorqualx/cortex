@@ -5,6 +5,7 @@ import type {
 } from "./session-accessor.sqlite-entry-cache.types.js";
 import type { SessionSourceAssertion } from "./session-source-authority.js";
 
+
 export type SessionGenerationEntry = Pick<
   SessionSharingEntry,
   "sessionId" | "lifecycleRevision" | "permissionMode" | "toolOverrides"
@@ -48,3 +49,11 @@ export type SessionGenerationLease = {
   ) => SessionSourceAssertion;
   isCreationAdopted: () => boolean;
 };
+
+export type SessionDeliveryGeneration = Readonly<{
+  agentId: string;
+  storePath: string;
+  sessionKey: string;
+  sessionId: string;
+  lifecycleRevision: string | null;
+}>;

@@ -19,6 +19,8 @@ type ContextEngineRuntimeQuarantineForTests = {
 
 type ContextEngineRegistryStateForTests = {
   quarantinedEngines: Map<string, ContextEngineRuntimeQuarantineForTests>;
+  quarantineExpiresAtMs?: Map<string, number>;
+  quarantineFallbackNoticeAtMs?: Map<string, number>;
 };
 
 const CONTEXT_ENGINE_REGISTRY_STATE = Symbol.for("openclaw.contextEngineRegistryState");
@@ -35,6 +37,8 @@ export function captureContextEngineRegistryStateForTests(): () => Promise<void>
   const registry = requireActivePluginRegistry();
   const engines = new Map(registry.contextEngines);
   const quarantinedEngines = new Map(state.quarantinedEngines);
+  const quarantineExpiresAtMs = new Map(state.quarantineExpiresAtMs ?? []);
+  const quarantineFallbackNoticeAtMs = new Map(state.quarantineFallbackNoticeAtMs ?? []);
 
   return async () => {
     registry.contextEngines.clear();
@@ -43,10 +47,18 @@ export function captureContextEngineRegistryStateForTests(): () => Promise<void>
     }
 
     state.quarantinedEngines.clear();
+    state.quarantineExpiresAtMs?.clear();
+    state.quarantineFallbackNoticeAtMs?.clear();
     await clearPersistedContextEngineQuarantineForProcess(undefined, process.pid);
     for (const [engineId, quarantine] of quarantinedEngines) {
       state.quarantinedEngines.set(engineId, quarantine);
       await recordPersistedContextEngineQuarantine(quarantine);
+    }
+    for (const [engineId, expiresAtMs] of quarantineExpiresAtMs) {
+      state.quarantineExpiresAtMs?.set(engineId, expiresAtMs);
+    }
+    for (const [engineId, noticedAtMs] of quarantineFallbackNoticeAtMs) {
+      state.quarantineFallbackNoticeAtMs?.set(engineId, noticedAtMs);
     }
   };
 }
@@ -54,6 +66,8 @@ export function captureContextEngineRegistryStateForTests(): () => Promise<void>
 export async function resetContextEngineRuntimeQuarantineForTests(): Promise<void> {
   const state = getContextEngineRegistryStateForTests();
   state.quarantinedEngines.clear();
+  state.quarantineExpiresAtMs?.clear();
+  state.quarantineFallbackNoticeAtMs?.clear();
   await clearPersistedContextEngineQuarantineForProcess(undefined, process.pid);
 }
 
