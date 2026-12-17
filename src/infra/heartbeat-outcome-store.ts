@@ -170,29 +170,9 @@ async function runHeartbeatOutcomeOperation(
   command: SqliteWorkerCommand<HeartbeatOutcomeWorkerOperations>,
   assertCurrent: () => void = () => undefined,
 ): Promise<HeartbeatOutcomeRow | undefined> {
-  const memory = getSessionActorStorageBinding(params);
-  if (memory) {
-    const authority = {
-      ...memory.authority,
-      assertCurrent() {
-        assertCurrent();
-        memory.authority.assertCurrent();
-      },
-    };
-    const result =
-      command.type === "persist"
-        ? await memory.actor.storage!.mutate(
-            { type: "session.heartbeat.persist", input: command.input },
-            authority,
-          )
-        : await memory.actor.storage!.mutate(
-            { type: "session.heartbeat.claim", input: command.input },
-            authority,
-          );
-    if (result.kind === "rolled-back") {
-      throw new Error(result.error.message);
-    }
-    return result.value;
+  if (getSessionActorStorageBinding(params)) {
+    // Memory-only sessions end with the process; nothing durable can be persisted or claimed.
+    return undefined;
   }
   const resolved = toDatabaseOptions(resolveSqliteScope(params));
   const env = cloneEnvWithPlatformSemantics(resolved.env ?? process.env);

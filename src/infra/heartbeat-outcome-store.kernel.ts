@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { EngineConnection } from "./sql-connection.js";
 import type { Insertable, Selectable } from "kysely";
 import type { DB as OpenClawAgentKyselyDatabase } from "../state/openclaw-agent-db.generated.js";
 import { executeSqliteQuerySync, getNodeSqliteKysely } from "./kysely-sync.js";
@@ -9,7 +9,7 @@ export type HeartbeatOutcomeRow = Selectable<OpenClawAgentKyselyDatabase["heartb
 
 /** The caller admits this single atomic statement before execution. */
 export function persistHeartbeatOutcomeInDatabase(
-  db: DatabaseSync,
+  db: EngineConnection,
   values: HeartbeatOutcomeInput,
 ): undefined {
   const agentDb = getNodeSqliteKysely<HeartbeatDatabase>(db);
@@ -67,7 +67,7 @@ export function persistHeartbeatOutcomeInDatabase(
 }
 
 export function claimHeartbeatOutcomeRowInDatabase(
-  db: DatabaseSync,
+  db: EngineConnection,
   params: { sessionKey: string; runId: string },
 ): HeartbeatOutcomeRow | undefined {
   const agentDb = getNodeSqliteKysely<HeartbeatDatabase>(db);

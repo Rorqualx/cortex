@@ -7,7 +7,7 @@
  * generic loop; provider-specific auth/baseUrl come from config + the shared
  * secret resolver (`resolveUsableCustomProviderApiKey`).
  */
-import type { DatabaseSync } from "node:sqlite";
+import type { EngineConnection } from "../infra/sql-connection.js";
 import { normalizeModelCatalogProviderId } from "@openclaw/model-catalog-core/model-catalog-refs";
 import { resolveApiKeyForProviderCore } from "../agents/model-auth.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -131,7 +131,7 @@ export async function runProviderModelDiscovery(params: {
   provider: string;
   cfg: OpenClawConfig;
   nowMs: number;
-  db?: DatabaseSync;
+  db?: EngineConnection;
   fetchFn?: typeof fetch;
   probeServed?: boolean;
   resolveEndpoint?: (
@@ -235,7 +235,7 @@ export async function runProviderModelDiscovery(params: {
     }
   }
 
-  const apply = (db: DatabaseSync): ReconcileResult => {
+  const apply = (db: EngineConnection): ReconcileResult => {
     const result = reconcileProviderModels(db, { provider, fetchResult, nowMs: params.nowMs });
     // Persist probe observations: unlisted served ids become probe rows, and
     // alias→served upgrade links are stamped onto the served row even when that
@@ -270,7 +270,7 @@ export async function runProviderModelDiscovery(params: {
 export async function runAllRefreshableProviderDiscovery(params: {
   cfg: OpenClawConfig;
   nowMs: number;
-  db?: DatabaseSync;
+  db?: EngineConnection;
   fetchFn?: typeof fetch;
   probeServed?: boolean;
 }): Promise<ProviderDiscoveryReport[]> {

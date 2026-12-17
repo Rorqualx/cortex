@@ -7,7 +7,7 @@
  * flipped to deprecated. Replacement scoring runs on merged catalog metadata
  * (the discovery endpoint itself carries no metadata).
  */
-import type { DatabaseSync } from "node:sqlite";
+import type { EngineConnection } from "../infra/sql-connection.js";
 import {
   type DiscoveredModelRecord,
   listDiscoveredModels,
@@ -37,7 +37,7 @@ export function diffVanishedModels(
  * (without deprecating anything) when the fetch failed or returned no models.
  */
 export function reconcileProviderModels(
-  db: DatabaseSync,
+  db: EngineConnection,
   params: { provider: string; fetchResult: FetchModelsResult; nowMs: number },
 ): ReconcileResult {
   const { provider, fetchResult, nowMs } = params;

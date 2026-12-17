@@ -7,7 +7,7 @@
  * only flipped to "deprecated" after a successful, non-empty fetch — see
  * `reconcile.ts` for the diff that drives upsert vs deprecate.
  */
-import type { DatabaseSync } from "node:sqlite";
+import type { EngineConnection } from "../infra/sql-connection.js";
 import {
   buildModelCatalogMergeKey,
   buildModelCatalogRef,
@@ -54,7 +54,7 @@ export type DiscoveredModelRecord = {
   deprecatedAtMs: number | null;
 };
 
-function getDiscoveredStoreKysely(db: DatabaseSync) {
+function getDiscoveredStoreKysely(db: EngineConnection) {
   return getNodeSqliteKysely<DiscoveredStoreDatabase>(db);
 }
 
@@ -68,7 +68,7 @@ function toSource(raw: string): DiscoveredModelSource {
 
 /** Loads discovered rows, optionally scoped to one provider, in deterministic order. */
 export function listDiscoveredModels(
-  db: DatabaseSync,
+  db: EngineConnection,
   opts?: { provider?: string; status?: DiscoveredModelStatus; source?: DiscoveredModelSource },
 ): DiscoveredModelRecord[] {
   let query = getDiscoveredStoreKysely(db)
@@ -114,7 +114,7 @@ export function listDiscoveredModels(
  * `first_seen_at_ms` is preserved across upserts.
  */
 export function upsertActiveDiscoveredModels(
-  db: DatabaseSync,
+  db: EngineConnection,
   provider: string,
   models: readonly DiscoveredModelInput[],
   nowMs: number,
@@ -177,7 +177,7 @@ export type SilentModelUpgrade = { provider: string; from: string; to: string };
  * source: a served id that /models also lists keeps source="models", but its
  * raw_json still carries the probe-stamped upgrade link (snapshot identity).
  */
-export function listSilentUpgrades(db: DatabaseSync, provider?: string): SilentModelUpgrade[] {
+export function listSilentUpgrades(db: EngineConnection, provider?: string): SilentModelUpgrade[] {
   let query = getDiscoveredStoreKysely(db)
     .selectFrom("model_catalog_discovered")
     .select(["provider", "model_id", "raw_json"]);
@@ -221,7 +221,7 @@ export function listSilentUpgrades(db: DatabaseSync, provider?: string): SilentM
  * source=models row to probe (the authoritative /models listing wins).
  */
 export function upsertProbedServedModels(
-  db: DatabaseSync,
+  db: EngineConnection,
   provider: string,
   models: readonly DiscoveredModelInput[],
   nowMs: number,
@@ -271,7 +271,7 @@ export function upsertProbedServedModels(
 
 /** Flips the given provider models to deprecated (install-scoped). No-op when empty. */
 export function markDiscoveredModelsDeprecated(
-  db: DatabaseSync,
+  db: EngineConnection,
   provider: string,
   modelIds: readonly string[],
   nowMs: number,

@@ -51,57 +51,10 @@ export async function readAdmittedHarnessCompletionInputAsync(
     storePath: params.storePath,
   });
   if (!memory) {
-    return withSessionTranscriptReadSource(
-      {
-        agentId: params.claim.requesterAgentId,
-        sessionKey: params.claim.requesterSessionKey,
-        sessionId: params.entry.sessionId,
-        storePath: params.storePath,
-      },
-      () => readAdmittedHarnessCompletionInputFromSqlite(params),
-      async ({ owner, scope, expectedIdentity, assertCurrent }) => {
-        if (!expectedIdentity) {
-          return false;
-        }
-        const snapshot = await owner.readHarnessCompletionSource({
-          env: scope.env,
-          claim: params.claim,
-          source: {
-            agentId: scope.agentId,
-            path: scope.storePath,
-            databaseIdentity: expectedIdentity.key.slice(5),
-            databaseBirthtime: expectedIdentity.birthtime,
-          },
-          mode: "committed",
-          admission: resolveSessionTranscriptReadFence({
-            agentId: params.claim.requesterAgentId,
-            sessionId: params.claim.sessionId,
-          }),
-        });
-        assertCurrent();
-        if (snapshot.readError) {
-          throw decodeSessionTranscriptWorkerReadError(snapshot.readError);
-        }
-        return snapshot.entry?.sessionId === params.claim.sessionId && snapshot.validInput;
-      },
-    );
+    return readAdmittedHarnessCompletionInputFromSqlite(params);
   }
-  const snapshot = memory.actor.storage!.readCurrent(
-    {
-      type: "session.completion.read",
-      input: {
-        sourceRunId: params.claim.sourceRunId,
-        claim: params.claim,
-        mode: "committed",
-        admission: resolveSessionTranscriptReadFence({
-          agentId: params.claim.requesterAgentId,
-          sessionId: params.claim.sessionId,
-        }),
-      },
-    },
-    memory.authority,
-  );
-  return snapshot.entry?.sessionId === params.claim.sessionId && snapshot.validInput;
+  // Memory-only sessions end with the process, so no completion source can be owed to them.
+  return false;
 }
 
 /** These receipts are stricter than legacy live-return classification: omission is not success. */
@@ -178,8 +131,6 @@ export function captureHarnessCompletionRecovery(params: {
   const assertSourceCurrent = assertHarnessCompletionSourceAdmission({
     requesterSessionKey: params.sessionKey,
     requesterAgentId: params.agentId,
-    requesterSessionId: params.entry.sessionId,
-    requesterLifecycleRevision: params.entry.lifecycleRevision,
     sourceSessionKey: provenance.sourceSessionKey,
     sourceRunId: params.runId,
   });
@@ -255,31 +206,9 @@ export function createHarnessCompletionSourceAssertion(params: {
     sessionKey: params.claim.requesterSessionKey,
     storePath: params.storePath,
   };
-  const memory = getSessionActorStorageBinding(target);
-  if (memory) {
+  if (getSessionActorStorageBinding(target)) {
     const assertCurrent = () => {
-      const snapshot = memory.actor.storage!.readCurrent(
-        {
-          type: "session.completion.read",
-          input: {
-            sourceRunId: params.claim.sourceRunId,
-            claim: params.claim,
-            mode: params.mode,
-            admission: resolveSessionTranscriptReadFence({
-              agentId: target.agentId,
-              sessionId: params.claim.sessionId,
-            }),
-          },
-        },
-        memory.authority,
-      );
-      if (
-        !snapshot.entry ||
-        !snapshot.validInput ||
-        !getOwedHarnessCompletionTask(params.claim, snapshot.entry)
-      ) {
-        throw createSessionWorkStartChangedError(target.sessionKey);
-      }
+      throw createSessionWorkStartChangedError(target.sessionKey);
     };
     const prepare = async (): Promise<PreparedSessionSourceAuthority> => ({
       assertCurrent,
