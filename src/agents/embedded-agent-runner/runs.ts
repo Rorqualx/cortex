@@ -103,7 +103,27 @@ import {
 import { ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_FILE, ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY, EMBEDDED_RUN_WAITERS, resolveActiveEmbeddedRunRecoveryBlocker} from "./run-state.js";
 import { canSteerEmbeddedRunDuringCompaction} from "./runs.probes.js";
 
-export type { EmbeddedAgentQueueHandle, EmbeddedAgentQueueMessageOptions } from "./run-state.js";
+import type { ReplyMessageInjectionOptions } from "../../auto-reply/reply/reply-run-registry.contracts.js";
+import { isReplyRunActiveForSessionId } from "../../auto-reply/reply/reply-run-registry.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { QuestionAnswerUnconfirmedError } from "../harness/gateway-question-dispatch.js";
+import { notifyEmbeddedRunEnded } from "./active-run-projections.js";
+import { clearActiveRunSessionIndex } from "./runs.session-index.js";
+import {
+  ACTIVE_EMBEDDED_RUNS,
+  ACTIVE_EMBEDDED_RUN_REGISTRATIONS,
+  setActiveEmbeddedRunLifecycleGeneration,
+  setActiveEmbeddedRunSessionIndexes,
+  type EmbeddedAgentQueueFailureReason,
+  type EmbeddedAgentQueueMessageOutcome,
+  type PreparedEmbeddedAgentQueueMessage,
+} from "./run-state.js";
+
+export type {
+  EmbeddedAgentQueueHandle,
+  EmbeddedAgentQueueMessageOptions,
+  EmbeddedAgentQueueMessageOutcome,
+} from "./run-state.js";
 export { claimPendingEmbeddedAgentQuestionAnswer } from "./runs.question-answer.js";
 
 type AbandonmentOwner = SessionControllerEntry | string;
@@ -203,7 +223,7 @@ export function resolveEmbeddedRunAbandonment(
   return matches.length === 1 ? matches[0]![1].reason : undefined;
 }
 
-function clearEmbeddedRunAbortability(handle: EmbeddedAgentQueueHandle): void {
+function clearEmbeddedRunAbortability(handle: EmbeddedAgentQueueHandle, _opts?: { retainFinalizing?: boolean }): void {
   getEmbeddedRunAttachment(handle)?.humanInputWaits?.clear();
   if (!handle.runId || ACTIVE_EMBEDDED_RUNS_BY_RUN_ID.get(handle.runId)?.handle !== handle) {
     return;
@@ -1241,13 +1261,16 @@ export function setActiveEmbeddedRun(
     EMBEDDED_RUN_FORCED_TERMINAL_SETTLEMENTS.delete(previousHandle);
   }
   revokeClaimOnFailure(() => toolAuthority?.assertActive());
-  clearEmbeddedRunAbandonment(sessionIdentity);
+  clearEmbeddedRunAbandonment(sessionId, sessionIdentity);
   ACTIVE_EMBEDDED_RUNS.set(sessionId, handle);
   // The dispatch scope carries the admitted instance across both core and
   // plugin attempts. A handle's public runId alone cannot confer wait authority.
   const operationalRunInstance = caller?.operationalRunInstance;
   const runContext = handle.runId ? getAgentRunContext(handle.runId) : undefined;
   ACTIVE_EMBEDDED_RUN_REGISTRATIONS.set(handle, {
+    handle,
+    lifecycleGeneration: incomingLifecycleGeneration,
+    settlement: createDeferredCore(),
     projectSessionActive:
       runContext?.lifecycleGeneration === incomingLifecycleGeneration
         ? runContext.projectSessionActive
@@ -1281,9 +1304,6 @@ export function setActiveEmbeddedRun(
   if (forcedTerminalSettlement) {
     EMBEDDED_RUN_FORCED_TERMINAL_SETTLEMENTS.set(handle, forcedTerminalSettlement);
   }
-  if (handle.runId) {
-    ACTIVE_EMBEDDED_RUNS_BY_RUN_ID.set(handle.runId, handle);
-  }
   setActiveEmbeddedRunSessionIndexes(sessionId, sessionKey, sessionFile);
   notifyGatewayWorkMetricsChanged();
   logSessionStateChange({
@@ -1300,7 +1320,9 @@ export function setActiveEmbeddedRun(
   if (!sessionId.startsWith("probe-")) {
     diag.debug(`run registered: sessionId=${sessionId} totalActive=${ACTIVE_EMBEDDED_RUNS.size}`);
   }
-  const completionClaim = EMBEDDED_RUN_COMPLETION_CLAIMS.get(sessionId);
+  const completionClaim = [...EMBEDDED_RUN_COMPLETION_CLAIMS].find(
+    (claim) => claim.sessionId === sessionId,
+  );
   if (
     completionClaim &&
     completionClaim.runId === handle.runId &&
@@ -1635,3 +1657,56 @@ const queueEmbeddedAgentMessageAsync = createEmbeddedMessageInjectionQueue(async
     return failed(err);
   }
 });
+
+
+function createQueueFailureOutcome(
+  sessionId: string,
+  reason: EmbeddedAgentQueueFailureReason,
+  errorMessage?: string,
+): EmbeddedAgentQueueMessageOutcome {
+  return {
+    queued: false,
+    sessionId,
+    reason,
+    gatewayHealth: "live",
+    ...(errorMessage ? { errorMessage } : {}),
+  };
+}
+
+function matchesSessionProgressOwner(
+  owner: SessionProgressOwner,
+  recorded: { agentId?: string; sessionKey?: string },
+): boolean {
+  const requestedAgentId = owner.agentId ?? owner.defaultAgentId;
+  const recordedAgentId =
+    recorded.agentId ?? parseAgentSessionKey(recorded.sessionKey)?.agentId ?? owner.defaultAgentId;
+  return Boolean(
+    requestedAgentId &&
+    recordedAgentId &&
+    normalizeAgentId(requestedAgentId) === normalizeAgentId(recordedAgentId),
+  );
+}
+
+function removeActiveEmbeddedRun(
+  context: { sessionId: string; sessionKey?: string; sessionFile?: string },
+  handle: EmbeddedAgentQueueHandle,
+  reason: string,
+  opts?: { retainFinalizing?: boolean },
+) {
+  const { sessionId, sessionKey } = context;
+  handle.closeDiagnostics?.();
+  ACTIVE_EMBEDDED_RUNS.delete(sessionId);
+  clearEmbeddedRunAbortability(handle, opts);
+  for (const [attachment] of ACTIVE_EMBEDDED_RUN_SNAPSHOTS) {
+    if (attachment.sessionId === sessionId) {
+      ACTIVE_EMBEDDED_RUN_SNAPSHOTS.delete(attachment);
+    }
+  }
+  clearActiveRunSessionIndex(ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY, sessionId, sessionKey?.trim());
+  clearActiveRunSessionIndex(ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_FILE, sessionId);
+  notifyGatewayWorkMetricsChanged();
+  logSessionStateChange({ ...context, state: "idle", reason });
+  if (!handle.diagnosticOwner) {
+    markDiagnosticEmbeddedRunEnded({ sessionId, sessionKey });
+  }
+}

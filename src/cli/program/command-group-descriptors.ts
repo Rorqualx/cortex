@@ -14,6 +14,11 @@ export type RegisteredCommandDescriptor<TArgs extends unknown[] = []> = NamedCom
   register: (program: Command, ...args: TArgs) => Promise<void> | void;
 };
 
+export type CommandGroupDescriptorSpec<TArgs extends unknown[] = []> = readonly [
+  commandNames: readonly string[],
+  register: (program: Command, ...args: TArgs) => Promise<void> | void,
+];
+
 
 // --- symbol restored (sandbox r176) ---
 export function buildCommandGroupEntries<TArgs extends unknown[]>(
