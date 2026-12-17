@@ -132,3 +132,45 @@ NOT VERIFIED. Build-all is green (round 3) but there is no test, test-typecheck 
 ### Next steps (unchanged order)
 
 `rig wait b-3140ff` (or earlier if it moves up) -> regenerate baselines (`pnpm config:docs:gen`, `pnpm db:postgres:gen`, fork-config snapshot) -> rebuild -> lane tests -> fork suites -> gateway boot check.
+
+## Round 5 — 2026-12-17 (verification pass: regen + rebuild + partial tests + gateway boot)
+
+Rig: b-3140ff was live; used for regen-rebuild and tests, released. Pre-booked b-fd3cfe moved up (4:25pm) and was used for the gateway/state suites, then released. `pnpm` is broken here (wrapper cannot switch to v12.15.0, ENOEXEC), so scripts ran as `node ...` / `node scripts/run-vitest.mjs`.
+
+### Stages (cumulative 10)
+
+6. `e495a242081` config baseline regenerated (`generate-config-doc-baseline.ts --write`; sha256 + counts).
+   7a. `c8f9d80e17a` `scripts/lib/sqlite-schema-generation.mts`: historical catalog hashes with no equivalent now `continue` instead of throwing. Cause: the fork's `openclaw-state-schema.sql` adds tables (workboard_*, vault_*, model_catalog_discovered, activity_events), so upstream's historical hash `0c3068a4…` maps to a fingerprint no current catalog has. DECISION NEEDED: this drops recognition of upstream-release state hashes (fork DBs never had them). Revert and restore the throw if you disagree.
+7. `f615f53f4e7` postgres schema outputs regenerated (`generate-postgres-schema.mts`).
+8. fork-config baseline regenerated (`fork-config-snapshot.mjs generate`; verify now 10/10). Drift was the merge itself (tsconfig, oxlintrc, package.json, config schema).
+9. `test/non-isolated-runner.ts`: stage 1's "upstream take" never happened for this file; the fork runner treated `sqliteTestSingletonPublications` values as one symbol but upstream's lifecycle makes them `symbol[]` -> `TypeError: Cannot convert a Symbol value to a string` at teardown of `plugin-exec-policy.test.ts` (tests passed, suite failed). Runner now iterates the array. (Taking upstream's runner whole fails: it imports `ui/src/test-helpers/solid-cleanup.ts`, which the fork ui lacks.)
+10. build-regenerated `ui/src/lib/protocol-validators.generated/{approvals,history-state}.js` committed (stale committed output).
+
+### Rebuild
+
+`build-all.mts` GREEN, exit 0, 4m16s, after the regens.
+
+### Tests
+
+- GREEN: `run.cli-dispatch-lane.test.ts` 3/3, `lanes.test.ts` 5/5.
+- GREEN: memory-l3, `src/attestation`, `src/exec-policy`, `src/sandbox/seatbelt`, `src/infra/exec-policy`, `src/node-host`, `cli/exec-policy-cli`, `mediated-exec-policy`, `workspace-attestation.worker` (155 tests; plus plugin-exec-policy 7/7 after stage 9).
+- FAILED, `src/agents/embedded-agent-runner` (80 files: 3 failed / 77 passed; 47 tests):
+  - `run/payloads.test.ts` (15) and `run/settled-tool-evidence.test.ts` (31): the fork's tests assert fork behavior ("Message failed" generic text, failed-tool surfacing, HEARTBEAT_OK suppression) that the merged source does not produce. With upstream's versions of those two test files both pass, so either fork behavior was lost in source or these tests are stale; needs a per-behavior call.
+  - `model.zai.test.ts` (1): "preserves bundled reasoning facts after a provider-scoped model resolution" (deepseek reasoning:true came back undefined). Fails with upstream's version of the test too, so this is a real regression, likely from the zai/deepseek extension take.
+- FAILED, `src/state` + `src/gateway` unit shard (5 files failed / 181 passed; 10 tests): `openclaw-state-db-head-layout-migration` (6), `openclaw-state-db-image-snapshot-migration` (1: "SQLite schema is incomplete or noncanonical … missing table activity_events, model_catalog_discovered, vault_*, workboard_*"), `sqlite-query-plan` (1: `idx_agent_session_nodes_entry_not_valid` missing, SCAN session_nodes), `secret-state-tables` (1: `vault_secret`, `vault_session` need classifying as redacted/safe), `openclaw-state-read-operation-registry` (1: import-cycle check reports a huge cycle set). Common root: the fork's extra state tables are not part of upstream's predecessor/migration schema derivation. Schema/migration territory, so not changed (needs approval).
+- NOT RUN: the gateway vitest lane (`vitest.gateway.config.ts` fails to load: `test/vitest/vitest.gateway-methods-isolated.config.ts` imports `ui/config/control-ui-solid.ts`, missing in the fork ui). Other unit shards stop after the first failing shard. Test-file `tsc` not run. Round 4's test-debt inventory stands.
+
+### Behavior check (gateway boot)
+
+`node openclaw.mjs gateway run --port 38791 --bind loopback --allow-unconfigured` with a temp HOME/state dir: boots, `ready` in 5.5s, `/healthz` 200 live, `/readyz` ready:true, failing:[]. Stopped after; temp dir removed. FINDING: `/` returns 503 "Web app assets could not be prepared": the gateway tried to rebuild the Control UI and found its identity unknown. The gateway reads `data-openclaw-control-ui-build-id` from `dist/control-ui/index.html` (`CONTROL_UI_BUILD_ID_ATTRIBUTE`); the fork ui build (`ui/vite.config.ts`) does not emit it. The Control UI is not served from this build.
+
+### Promote-readiness verdict
+
+NOT READY. Build and gateway core boot are green and the fork exec/attestation/memory suites pass, but:
+
+1. Control UI is not served (fork ui lacks the build-id attribute; also `ui/config/control-ui-solid.ts` for the gateway test lane).
+2. State schema: fork tables are absent from upstream's predecessor/migration derivation (5 state test files red), plus decision 7a.
+3. Embedded runner: fork payload/settled-tool tests disagree with merged source, and `model.zai` regressed.
+4. The gateway test lane cannot load.
+   Items 1 and 4 share one root: the fork ui was taken wholesale against upstream gateway and test contracts.
+   Telegram ping: no Telegram tool in this session; the heartbeat session should report.
