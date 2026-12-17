@@ -15,7 +15,6 @@ import {
   normalizeMediaReferenceSource,
   resolveMediaReferenceLocalPath,
 } from "../../../media/media-reference.js";
-import { readLedger } from "../../../session-awareness/read-ledger.js";
 import { normalizeNativePathSeparators } from "../../../shared/ignore-rules.js";
 import { levenshteinDistance } from "../../../shared/levenshtein-distance.js";
 import { openSkillReadRoot, type SkillReadPath } from "../../../skills/runtime/resource-root.js";
@@ -736,12 +735,6 @@ function createReadToolDefinitionInternal(
                 textDetails.content = sameContent
                   ? outputText
                   : Buffer.from(textDetails.content, "utf16le").toString("utf16le");
-              }
-              if (unchangedRepeat) {
-                // Cheap, compaction-safe signal: full content is still returned, we
-                // just flag that it matches what the model already read this session.
-                const label = formatPathRelativeToCwdOrAbsolute(absolutePath, cwd);
-                outputText = `[${label} unchanged since your earlier read this session]\n${outputText}`;
               }
               content = [{ type: "text", text: outputText }];
             }

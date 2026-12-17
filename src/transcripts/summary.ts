@@ -1,4 +1,3 @@
-// Builds transcript summaries and normalized transcript metadata.
 import {
   normalizeStringEntries,
   normalizeUniqueStringEntries,
@@ -122,72 +121,4 @@ export function renderTranscriptsMarkdown(summary: TranscriptsSummary): string {
     "",
     `Transcript utterances: ${summary.utteranceCount}`,
   ].join("\n");
-}
-
-/**
- * Build the text input for embedding from a summary.
- *
- * Concatenates overview, decisions, action items, and risks into a single
- * string that captures the semantic content of the session. The transcript
- * array is intentionally excluded — it's typically too long and adds noise.
- */
-export function buildSummaryEmbeddingText(summary: TranscriptsSummary): string {
-  const parts: string[] = [];
-  if (summary.overview) {
-    parts.push(summary.overview);
-  }
-  if (summary.decisions.length > 0) {
-    parts.push("Decisions:");
-    parts.push(...summary.decisions);
-  }
-  if (summary.actionItems.length > 0) {
-    parts.push("Action Items:");
-    parts.push(...summary.actionItems);
-  }
-  if (summary.risks.length > 0) {
-    parts.push("Risks:");
-    parts.push(...summary.risks);
-  }
-  return parts.join("\n");
-}
-
-/**
- * Generate an embedding vector for a transcript summary.
- *
- * Uses the core OpenClaw embedding provider ("openai" adapter) to embed
- * the summary's overview + decisions + actions + risks. The resulting vector
- * is stored in `summary.embedding` and indexed for semantic search via
- * `memory_search` with `corpus=sessions`.
- *
- * Throws if no embedding provider is configured.
- * Returns the embedding vector (also mutates summary.embedding in place).
- */
-export async function generateSummaryEmbedding(params: {
-  summary: TranscriptsSummary;
-  cfg: OpenClawConfig;
-}): Promise<number[]> {
-  const { getMemoryEmbeddingProvider } =
-    await import("../plugins/memory-embedding-provider-runtime.js");
-  const adapter = getMemoryEmbeddingProvider("openai", params.cfg);
-  if (!adapter) {
-    throw new Error("No embedding provider configured");
-  }
-  const createResult = await adapter.create({
-    config: params.cfg,
-    model: adapter.defaultModel ?? "",
-  });
-  const provider = createResult.provider;
-  if (!provider) {
-    throw new Error("Failed to create embedding provider instance");
-  }
-  const text = buildSummaryEmbeddingText(params.summary);
-  const vectors = await provider.embedBatch([text]);
-  const embedding = vectors[0];
-  if (embedding === undefined) {
-    throw new Error("Embedding provider returned no vector for summary");
-  }
-  // Mutate summary in place so callers that already hold a reference
-  // get the embedding without reassignment.
-  params.summary.embedding = embedding;
-  return embedding;
 }

@@ -1,3 +1,5 @@
+import type { ReplyDispatchDeliveryOutcome } from "../auto-reply/reply/reply-dispatch-outcome.js";
+import type { ReplyPayload } from "../auto-reply/types.js";
 import type { ChatSteerResult } from "../../packages/gateway-protocol/src/schema/logs-chat.js";
 import type { SessionPermissionMode } from "../../packages/gateway-protocol/src/schema/sessions-row.js";
 import type {
@@ -788,6 +790,15 @@ export type ReplyOperationRunState = {
   replyCompletion?: ReplyCompletion;
   /** The source delivery owner can keep spawned completion turns private. */
   sessionEventDelivery?: false;
+  heartbeat?: {
+    prepareReply: (
+      replyResult: ReplyPayload | ReplyPayload[] | undefined,
+      runState: ReplyOperationRunState,
+    ) => Promise<{
+      reply?: ReplyPayload;
+      settle?: (outcome: ReplyDispatchDeliveryOutcome) => Promise<void>;
+    }>;
+  };
   admission?: ReplyOperationAdmissionSnapshot;
   /** Latest queue-owned disposition; original acceptance still records custody. */
   followupQueueDisposition?: FollowupQueueDisposition;

@@ -2,6 +2,7 @@ import { normalizeOptionalString } from "@openclaw/normalization-core/string-coe
 import { escapeRegExp } from "../shared/regexp.js";
 import { HEARTBEAT_TOKEN, SILENT_REPLY_TOKEN } from "./tokens.js";
 
+
 // Default heartbeat prompt (used when config.agents.defaults.heartbeat.prompt is unset).
 // Keep it tight and avoid encouraging the model to invent/rehash "open loops" from prior chat context.
 const HEARTBEAT_CRON_TASK_GUIDANCE =
@@ -154,18 +155,12 @@ export function isHeartbeatAcknowledgementText(
   return stripHeartbeatToken(text, { mode: "heartbeat", maxAckChars, allowTruncated }).shouldSkip;
 }
 
-
-// --- symbol restored (sandbox r146) ---
 export const DEFAULT_HEARTBEAT_EVERY = "30m";
 
-
-// --- symbol restored (sandbox r178) ---
 export function resolveHeartbeatPromptCore(raw?: string): string {
   return normalizeOptionalString(raw) || HEARTBEAT_PROMPT;
 }
 
-
-// --- symbol restored (sandbox r184) ---
 export function isHeartbeatContentEffectivelyEmpty(content: string | undefined | null): boolean {
   if (typeof content !== "string") {
     return false;

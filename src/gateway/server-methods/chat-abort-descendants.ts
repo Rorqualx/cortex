@@ -1,18 +1,14 @@
 import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
-import { captureExecRequestCancellation } from "../../agents/bash-process-control.js";
-import { withAgentHarnessDescendantCancellation } from "../../agents/harness/descendant-cancellation.js";
-import type { AgentHarnessDescendantCancellationResult } from "../../agents/harness/types.js";
-import {
-  captureExecRequestSubagentSelection,
-  resolveSubagentController,
-  resolveSubagentControllerIdentity,
-} from "../../agents/subagents/registry/subagent-control-scope.js";
-import { killAllControlledSubagentRuns } from "../../agents/subagents/registry/subagent-control.js";
-import type { SubagentRequestSessionOrigin } from "../../agents/subagents/registry/subagent-exec-request-ownership.js";
-import { prepareSessionCapabilityRead } from "../../agents/subagents/spawn/subagent-session-store.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
-import { formatErrorMessage } from "../../infra/errors.js";
+import { captureExecRequestCancellation } from "../../agents/bash-process-control.js";
+import type { SubagentRequestSessionOrigin } from "../../agents/subagents/registry/subagent-exec-request-ownership.js";
+import { killAllControlledSubagentRuns } from "../../agents/subagents/registry/subagent-control.js";
+import { resolveSubagentControllerIdentity, resolveSubagentController, captureExecRequestSubagentSelection } from "../../agents/subagents/registry/subagent-control-scope.js";
+import { prepareSessionCapabilityRead } from "../../agents/subagents/spawn/subagent-session-store.js";
+import type { AgentHarnessDescendantCancellationResult } from "../../agents/harness/types.js";
+import { withAgentHarnessDescendantCancellation } from "../../agents/harness/descendant-cancellation.js";
 import { captureExecRequestCustodySelection } from "../../infra/exec-request-context.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 
 export function descendantAbortError(
   result: Awaited<ReturnType<typeof abortControlledSubagents>>,
@@ -26,8 +22,6 @@ export function descendantAbortError(
     : undefined;
 }
 
-
-// --- symbol restored (sandbox r125) ---
 export async function abortControlledSubagents(params: {
   cfg: OpenClawConfig;
   sessionKey: string;

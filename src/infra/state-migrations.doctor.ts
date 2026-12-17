@@ -2718,9 +2718,6 @@ async function executeLegacyStateMigrations(
     });
   }
 
-  // Fork: unconditional (a no-op when the legacy workboard DB is absent) so it
-  // still fires on every early-return branch, where no other legacy state exists.
-  const workboardDb: MigrationMessages = await migrateLegacyWorkboardDb({ stateDir });
   const detectionStep = createDetectionStep();
   const detectionExecution = await runSteps([detectionStep]);
   preludeReceipts.push(...detectionExecution.receipts);
@@ -2738,7 +2735,7 @@ async function executeLegacyStateMigrations(
         onStepReceipt: params.onStepReceipt,
       }),
     );
-    const completed = [...completedPrelude, workboardDb, ...detectionExecution.sources];
+    const completed = [...completedPrelude, ...detectionExecution.sources];
     const changes = completed.flatMap((result) => result.changes);
     const warnings = [...new Set(completed.flatMap((result) => result.warnings))];
     const notices = mergeNotices(completed);
@@ -2762,7 +2759,7 @@ async function executeLegacyStateMigrations(
   );
   const eagerMigrations = await runSteps(eagerMigrationSteps);
   if (eagerMigrations.haltedBy) {
-    const completed = [...completedPrelude, workboardDb, ...eagerMigrations.sources];
+    const completed = [...completedPrelude, ...eagerMigrations.sources];
     const changes = completed.flatMap((result) => result.changes);
     const warnings = [
       ...new Set([...completed.flatMap((result) => result.warnings), ...detected.warnings]),
@@ -2838,8 +2835,6 @@ async function executeLegacyStateMigrations(
     deviceAuth,
     deviceIdentity,
     ...(hasCustomAgentDir ? [] : [meetingTranscripts]),
-    // Fork: legacy workboard DB migration result always reports alongside the steps.
-    workboardDb,
     ...(useFileDetectionFastPath ? [] : migrations.finalSources),
   ];
   const changes = completedSources.flatMap((source) => source.changes);

@@ -18,6 +18,7 @@ import type { DirectBlockDelivery } from "./reply-delivery.js";
 import type { ReplyMediaContext } from "./reply-media-paths.js";
 import type { ReplyOperation } from "./reply-run-registry.js";
 import type { TypingSignaler } from "./typing-mode.js";
+import type { AutomationResult } from "../../infra/agent-run-registry.types.js";
 
 export type InternalFollowupRun = FollowupRun & {
   /** Keep admission state out of the public plugin-facing FollowupRun contract. */
@@ -107,7 +108,9 @@ export type SettledAgentTurn = SettledAgentTurnBase &
         status: "ok";
         terminalFailurePayload?: never;
         postCompactionModelFailure?: never;
-      }
+  /** Captured before terminal event settlement consumes the invocation. */
+  automation?: { result?: AutomationResult; includeReasoning: boolean };
+}
     | {
         status: "failed";
         terminalFailurePayload: ReplyPayload;
@@ -173,6 +176,13 @@ export type AgentTurnParams = ReplyAgentTurnContext & {
   replyMediaContext?: ReplyMediaContext;
   onCompactionNoticePayload?: (payload: ReplyPayload) => Promise<void> | void;
   isRestartRecoveryArmed?: () => Promise<boolean>;
+  /** Queued delivery has no waiting-status outbox to release children after this turn. */
+  implicitChildSettlement?: "turn-end";
+
+  /** Shared by fallback candidates; required preflight already attempted its checkpoint. */
+  recoveryMemoryFlushAttempted?: boolean;
+
+  resumedCollector?: Pick<SessionEntry, "swarmCollector" | "swarmOutputSchema">;
 };
 
 export type EmbeddedAgentRunResult = Awaited<ReturnType<typeof runEmbeddedAgent>>;

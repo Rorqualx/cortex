@@ -6,6 +6,7 @@ import type {
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { generateSessionEntryId } from "./session-manager-id.js";
 import type { CompactionEntry } from "./session-manager-types.js";
+import type { SessionTranscriptContextVersion } from "../../config/sessions/session-accessor.sqlite-contract.js";
 
 export type CompactionAppendPersistence = (
   prepared: PreparedCompactionAppend,
@@ -106,3 +107,5 @@ export function createSessionCompactionEntry(
     ...(metadata?.runId || metadata?.itemId ? { __openclaw: metadata } : {}),
   };
 }
+
+export type { CommittedCompactionAppend };

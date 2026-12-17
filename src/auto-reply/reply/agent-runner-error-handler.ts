@@ -98,41 +98,6 @@ type ErrorAction =
   | { kind: "retry"; liveModelSwitchError?: LiveSessionModelSwitchError }
   | Extract<AgentTurnInternalResult, { kind: "final" | "aborted" }>;
 
-// The old SQLite session-write lease was removed upstream in favor of an
-// in-process transcript writer-claim fence (see transcript-write-context.ts);
-// a replaced/rebound claim now throws SessionTranscriptWriterClaimReboundError
-// instead of the old lease-lost lock error, so restart recovery keys off that
-// error name instead of isSessionWriteLockLeaseLostError.
-function isSessionLeaseLoss(error: unknown): boolean {
-  const pending = [error];
-  const seen = new Set<unknown>();
-  for (const candidate of pending) {
-    if (!candidate || seen.has(candidate)) {
-      continue;
-    }
-    seen.add(candidate);
-    if (readErrorName(candidate) === "SessionTranscriptWriterClaimReboundError") {
-      return true;
-    }
-    // Walk cause AND the wrapper shapes failover errors use (.reason/.error), so a
-    // rebound error nested under any of them is still classified as a lease loss —
-    // keep in lockstep with hasSessionTranscriptWriterClaimRebound in failover-error.
-    if (candidate instanceof Error && "cause" in candidate && candidate.cause !== undefined) {
-      pending.push(candidate.cause);
-    }
-    if (typeof candidate === "object" && candidate !== null) {
-      const wrapper = candidate as { reason?: unknown; error?: unknown };
-      if (wrapper.reason !== undefined) {
-        pending.push(wrapper.reason);
-      }
-      if (wrapper.error !== undefined) {
-        pending.push(wrapper.error);
-      }
-    }
-  }
-  return false;
-}
-
 export async function handleAgentExecutionError(params: {
   turn: AgentTurnParams;
   error: unknown;
@@ -145,8 +110,6 @@ export async function handleAgentExecutionError(params: {
   nativeWorkStarted: boolean;
   shouldSurfaceToControlUi: boolean;
   timing: AgentTurnTimingTracker;
-  overloadRetryState: OverloadRetryState;
-  consumeTransientHttpRetry: () => boolean;
   resolveVisibleReplyDelivery: () => Promise<boolean>;
   modelPatch: { fail: (error: unknown) => Promise<void> };
 }): Promise<ErrorAction> {
@@ -268,18 +231,6 @@ export async function handleAgentExecutionError(params: {
       terminalMetadata,
     );
     return { kind: "aborted", reason };
-  };
-  const waitForRetryBackoff = async (delayMs: number, abortSignal?: AbortSignal) => {
-    try {
-      await sleepWithAbort(delayMs, abortSignal);
-    } catch (error) {
-      const abortAction = resolveReplyOperationAbortAction(error);
-      if (!abortAction) {
-        throw error;
-      }
-      return abortAction;
-    }
-    return undefined;
   };
   const finalFailure = (text: string) => ({
     kind: "final" as const,
@@ -426,7 +377,6 @@ export async function handleAgentExecutionError(params: {
   });
   const failoverReason = failoverFacts.reason;
   const isBilling = failureSummary?.kind === "billing";
-  const isOverloaded = failureSummary?.kind === "overloaded";
   const isContextOverflow =
     !isBilling && (failoverReason === "context_overflow" || isLikelyContextOverflowError(message));
   const isCompactionFailure = !isBilling && isCompactionFailureError(message);
@@ -440,22 +390,6 @@ export async function handleAgentExecutionError(params: {
     !params.shouldSurfaceToControlUi
       ? failoverFacts.providerRequestError
       : undefined;
-  const isTransientHttp =
-    isTransientHttpError(message) ||
-    (isFailoverError(err) && (err.reason === "timeout" || err.reason === "server_error"));
-
-  // Upstream moved the generic reply-operation abort check earlier (before
-  // live-switch/failover classification). The fork's lease-loss restart-recovery
-  // block stays HERE by design: it must run after the failover/transient
-  // classification so a lease loss wrapped in a failover error still reaches it,
-  // and before restart-lifecycle handling.
-  if (isSessionLeaseLoss(err) && (await turn.isRestartRecoveryArmed?.()) === true) {
-    // The replacement owns recovery only after the latest SQLite row confirms
-    // the active claim or its terminal marker. The old owner then exits silently.
-    turn.replyOperation?.abortForRestart();
-    takePendingLifecycleTerminal()?.emit("end", err);
-    return { kind: "final", payload: { text: SILENT_REPLY_TOKEN } };
-  }
   const restartLifecycleError = resolveRestartLifecycleError(err);
   if (restartLifecycleError instanceof GatewayDrainingError) {
     turn.replyOperation?.abortForRestart();

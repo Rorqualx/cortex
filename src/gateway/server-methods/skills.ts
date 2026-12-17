@@ -58,7 +58,10 @@ import {
   collectClawHubVerdictTargets,
   fetchOpenClawSkillSecurityVerdicts,
 } from "../../skills/security/clawhub-verdicts.js";
-import { authorizeSessionSharingTarget, resolveSessionSharingTarget } from "../session-sharing.js";
+import {
+  authorizeSessionSharingTarget,
+  resolveSessionSharingTargetAsync,
+} from "../session-sharing-policy.js";
 import { skillsLibraryHandlers } from "./skills-library.js";
 import { skillsRetiredHandlers } from "./skills-retired.js";
 import { skillsUploadHandlers } from "./skills-upload.js";
@@ -299,7 +302,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
       return;
     }
     const target = params.sessionKey
-      ? resolveSessionSharingTarget({
+      ? await resolveSessionSharingTargetAsync({
           cfg: resolved.cfg,
           sessionKey: params.sessionKey,
           agentId: resolved.agentId,

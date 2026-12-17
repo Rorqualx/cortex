@@ -128,9 +128,6 @@ export type HookOutcome =
       deferredApproval?: DeferredPluginToolApproval;
     };
 
-
-// --- symbols restored (sandbox v5) ---
-
 export type ToolOutcomeObservation = {
   toolName: string;
   argsHash: string;

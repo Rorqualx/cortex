@@ -20,8 +20,6 @@ export function normalizeSessionIdentities(
   );
 }
 
-
-// --- symbol restored (sandbox r138) ---
 export function collectSessionIdentityTargets(
   identities: Iterable<string>,
 ): Map<string, Set<string>> {

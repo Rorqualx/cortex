@@ -1,6 +1,7 @@
 import type { ProviderRuntimeModel } from "../plugins/provider-runtime-model.types.js";
 import type { ModelCatalogSnapshot } from "./model-catalog.types.js";
 
+
 // Defaults for agent metadata when upstream does not supply them.
 /**
  * Provider that qualifies a bare model id written without a provider (`gpt-6` → `openai/gpt-6`).
@@ -84,8 +85,5 @@ export function resolveNativeOwnedRuntimeModel(params: {
     ...(entry.mediaInput ? { mediaInput: entry.mediaInput } : {}),
   };
 }
-
-
-// --- symbols restored (sandbox v5) ---
 
 export const DEFAULT_MODEL = "gpt-6-astra";

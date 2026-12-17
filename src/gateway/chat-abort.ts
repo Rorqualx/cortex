@@ -63,7 +63,6 @@ import {
   stopSession,
 } from "../sessions/session-controller.stop.js";
 import { resolveChatAbortDiagnosticReason } from "./chat-abort-diagnostics.js";
-import type { ChatAbortControllerEntry } from "./chat-abort.types.js";
 import {
   markChatAbortTerminalOutcome,
   notifyChatAbortControllerRemoved,
@@ -80,6 +79,7 @@ import {
   resolveSessionSubscriptionKey,
   resolveSessionSubscriptionKeys,
 } from "./session-subscription-keys.js";
+import type { ChatAbortControllerEntry } from "./chat-abort.types.js";
 
 export { resolveAgentRunExpiresAtMs, resolveChatRunExpiresAtMs } from "./chat-run-deadline.js";
 
@@ -687,9 +687,6 @@ export function abortChatRunsForProvider(
   return { runIds };
 }
 
-
-// --- symbols restored (sandbox v5) ---
-
 export type RestartRecoveryCandidate = {
   runId: string;
   sourceRunId?: string;
@@ -698,9 +695,6 @@ export type RestartRecoveryCandidate = {
   sessionId: string;
   observedAt?: number;
 }
-
-
-// --- symbols restored (sandbox v5) ---
 
 export function isChatAbortControllerEntryAbortable(entry: ChatAbortControllerEntry): boolean {
   if (entry.controller.signal.aborted) {
@@ -712,6 +706,4 @@ export function isChatAbortControllerEntryAbortable(entry: ChatAbortControllerEn
     return false;
   }
 }
-
 export type { ChatAbortControllerEntry } from "./chat-abort.types.js";
-export { removeChatAbortControllerEntry } from "./chat-abort-lifecycle-internal.js";

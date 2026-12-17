@@ -27,14 +27,17 @@ import {
 import { OPENCLAW_AGENT_RUNTIME_ID } from "../agent-runtime-id.js";
 import type { AcceptedCompactionSuccessor } from "../embedded-agent-runner/compaction-successor.js";
 import {
-  createAgentRunRestartAbortError,
-  throwAgentRunRestartAbortReason,
-} from "../run-termination.js";
-import type { SessionMaintenanceRequest } from "../session-maintenance/run.js";
+  advancePendingFinalDeliveryCompletion,
+  persistPendingFinalDeliveryMarker,
+  type PendingFinalDeliverySource,
+} from "../pending-final-delivery-marker.js";
+import { throwAgentRunRestartAbortReason } from "../run-termination.js";
 import {
-  persistAssistantTranscriptRepairRecord,
-  shouldRecordAssistantReplyRepairRecord,
-} from "./assistant-transcript-repair.js";
+  prepareSessionMaintenanceRequest,
+  type SessionMaintenanceRequest,
+} from "../session-maintenance/run.js";
+import { SessionFollowupCompletion } from "../subagents/completion/session-followup-completion.js";
+import { persistAssistantTranscriptRepairRecord } from "./assistant-transcript-repair.js";
 import { persistAgentSession } from "./attempt-execution.shared.js";
 import {
   selectSourceDeliverablePayloads,
@@ -203,84 +206,66 @@ export async function finalizeEmbeddedAgentCommand(params: {
     publishSessionOwnership();
 
     const transcriptPersistenceRunner = result.meta.executionTrace?.runner;
-    const embeddedAssistantGapFill =
-      transcriptPersistenceRunner === "embedded" ||
-      (transcriptPersistenceRunner === undefined &&
-        Boolean(result.meta.finalAssistantVisibleText?.trim()));
     let persistedCliTurnTranscript = false;
-    if (transcriptPersistenceRunner === "cli" || embeddedAssistantGapFill) {
-      // A session rebound detected *during* the run skips the canonical append
-      // (attempting it would only reject); we still fall through to the repair
-      // record below so the reply is never silently dropped.
-      if (!sessionReboundDuringRun) {
-        try {
-          const transcriptResult = await attemptExecutionRuntime.persistCliTurnTranscript({
-            body,
-            transcriptBody,
-            inputProvenance: params.opts.inputProvenance,
-            result,
-            sessionId: effectiveSessionId,
-            sessionKey: internalSessionTarget?.sessionKey ?? sessionKey ?? effectiveSessionId,
-            sessionEntry: internalSessionTarget?.sessionEntry ?? sessionEntry,
-            sessionStore: params.suppressVisibleSessionEffects ? undefined : sessionStore,
-            storePath: internalSessionTarget?.storePath ?? storePath,
-            sessionAgentId: internalSessionTarget?.agentId ?? sessionAgentId,
-            threadId: params.opts.threadId,
-            sessionCwd: effectiveCwd,
-            config: cfg,
-            runId,
-            embeddedAssistantGapFill,
-            skipAssistantTurn: assistantTranscriptOwned,
-            skipUserTurn:
-              suppressUserTurnPersistence ||
-              // A supplied recorder owns input admission; the terminal mirror must
-              // not synthesize an unkeyed copy when that input never reached execution.
-              params.opts.userTurnTranscriptRecorder !== undefined ||
-              userTurnTranscriptRecorder.hasPersisted() ||
-              userTurnTranscriptRecorder.isBlocked(),
-          });
-          sessionReboundDuringRun = transcriptResult.kind === "session-rebound";
-          publishSessionOwnership();
-          if (!internalSessionTarget) {
-            sessionEntry = transcriptResult.sessionEntry;
-          }
-          persistedCliTurnTranscript = transcriptResult.kind === "persisted";
-        } catch (error) {
-          log.warn(
-            `Turn transcript persistence failed for ${sessionKey ?? sessionId}: ${coerceErrorMessage(error)}`,
-          );
-        }
-      }
-      // Safety net for the doctrine-class silent loss: the reply was produced but
-      // its canonical transcript append was never made durable — skipped by an
-      // in-run session rebound, rejected as session-rebound, or thrown. Record it
-      // to the repair backlog (re-appended on the next turn) so a completed run
-      // never silently loses its assistant reply. This runs on the rebound path
-      // too, unlike before; the repair write is itself fenced on the run-owned
-      // sessionId, so a genuine session rotation/takeover still declines safely.
-      if (
-        sessionStore &&
-        sessionKey &&
-        shouldRecordAssistantReplyRepairRecord({
-          persistedAssistantTranscript: persistedCliTurnTranscript,
-          assistantTranscriptOwned,
-          suppressVisibleSessionEffects: params.suppressVisibleSessionEffects,
-        })
-      ) {
-        await persistAssistantTranscriptRepairRecord({
-          context: {
-            sessionKey: internalSessionTarget?.sessionKey ?? sessionKey ?? effectiveSessionId,
-            sessionEntry: internalSessionTarget?.sessionEntry ?? sessionEntry,
-            sessionStore,
-            storePath: internalSessionTarget?.storePath ?? storePath,
-            sessionAgentId: internalSessionTarget?.agentId ?? sessionAgentId,
-            config: cfg,
-          },
-          replyText: attemptExecutionRuntime.resolveCliTranscriptReplyText(result),
-          provider: result.meta.agentMeta?.provider,
-          model: result.meta.agentMeta?.model,
-          runOwnedSessionId,
+    if (!sessionReboundDuringRun && transcriptPersistenceRunner === "cli") {
+      try {
+        const transcriptResult = await attemptExecutionRuntime.persistCliTurnTranscript({
+          body,
+          transcriptBody,
+          inputProvenance: params.opts.inputProvenance,
+          privateCompletion: params.opts.privateCompletion,
+          result,
+          sessionId: effectiveSessionId,
+          sessionKey: internalSessionTarget?.sessionKey ?? sessionKey ?? effectiveSessionId,
+          sessionEntry: internalSessionTarget?.sessionEntry ?? sessionEntry,
+          sessionStore: params.suppressVisibleSessionEffects ? undefined : sessionStore,
+          storePath: internalSessionTarget?.storePath ?? storePath,
+          sessionAgentId: internalSessionTarget?.agentId ?? sessionAgentId,
+          threadId: params.opts.threadId,
+          sessionCwd: effectiveCwd,
+          config: cfg,
+          runId,
+          skipAssistantTurn: assistantTranscriptOwned,
+          skipUserTurn:
+            suppressUserTurnPersistence ||
+            // A supplied recorder owns input admission; the terminal mirror must
+            // not synthesize an unkeyed copy when that input never reached execution.
+            params.opts.userTurnTranscriptRecorder !== undefined ||
+            userTurnTranscriptRecorder.hasPersisted() ||
+            userTurnTranscriptRecorder.isBlocked(),
         });
+        sessionReboundDuringRun = transcriptResult.kind === "session-rebound";
+        publishSessionOwnership();
+        if (!internalSessionTarget) {
+          sessionEntry = transcriptResult.sessionEntry;
+        }
+        persistedCliTurnTranscript = transcriptResult.kind === "persisted";
+      } catch (error) {
+        log.warn(
+          `Turn transcript persistence failed for ${sessionKey ?? sessionId}: ${coerceErrorMessage(error)}`,
+        );
+        if (
+          sessionStore &&
+          sessionKey &&
+          !params.suppressVisibleSessionEffects &&
+          !sessionReboundDuringRun &&
+          !assistantTranscriptOwned
+        ) {
+          await persistAssistantTranscriptRepairRecord({
+            context: {
+              sessionKey: internalSessionTarget?.sessionKey ?? sessionKey ?? effectiveSessionId,
+              sessionEntry: internalSessionTarget?.sessionEntry ?? sessionEntry,
+              sessionStore,
+              storePath: internalSessionTarget?.storePath ?? storePath,
+              sessionAgentId: internalSessionTarget?.agentId ?? sessionAgentId,
+              config: cfg,
+            },
+            replyText: attemptExecutionRuntime.resolveCliTranscriptReplyText(result),
+            provider: result.meta.agentMeta?.provider,
+            model: result.meta.agentMeta?.model,
+            runOwnedSessionId,
+          });
+        }
       }
     }
 

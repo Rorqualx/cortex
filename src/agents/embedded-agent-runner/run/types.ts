@@ -34,9 +34,8 @@ import type { AgentMessage } from "../../runtime/index.js";
 import type { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
 import type { SandboxContext } from "../../sandbox/types.js";
 import type { AuthStorage, ModelRegistry } from "../../sessions/index.js";
-import type { HeartbeatToolResponse } from "../../../auto-reply/heartbeat-tool-response.js";
 import type { ToolEffectReceipt } from "../../tool-effect-receipt.js";
-import type { ToolErrorSummary, ToolRecoverySummary } from "../../tool-error-summary.js";
+import type { ToolErrorSummary } from "../../tool-error-summary.js";
 import type { ToolOutcomeObserver } from "../../tool-outcome-observation.js";
 import type { NormalizedUsage } from "../../usage.js";
 import type { EmbeddedRunReplayMetadata, EmbeddedRunReplayState } from "../replay-state.js";
@@ -99,54 +98,9 @@ export type EmbeddedRunAttemptBase = Omit<
   | "admittedRunContext"
 >;
 
-// Attempt-level fast mode is the resolved effective setting, not the raw "auto"
-// union: a thunk lets the harness re-read it as the auto timer elapses mid-run,
-// while `fastModeAuto` records whether the auto policy is the source.
 export type EmbeddedRunFastModeParam =
   | Exclude<FastMode, "auto">
   | (() => Exclude<FastMode, "auto"> | undefined);
-type EmbeddedRunAttemptOperation = "attempt" | "settled-tool-finalization";
-
-type EmbeddedRunAttemptToolTerminalObservation = {
-  toolCallId?: string;
-  toolName: string;
-  arguments?: unknown;
-  /** Original host result or error; public fields cannot supply effect provenance. */
-  result?: unknown;
-  meta?: string;
-  executionStarted?: boolean;
-  /** Exact-instance replay classification resolved by the host tool catalog. */
-  replaySafe?: boolean;
-  outcome: "success" | "failure";
-  failure?: Omit<
-    ToolErrorSummary,
-    "toolName" | "meta" | "mutatingAction" | "ownerKey" | "actionFingerprint" | "fileTarget"
-  >;
-  /** Protocol-owned mutation facts for native tools that do not use OpenClaw definitions. */
-  nativeMutation?: {
-    mutatingAction: boolean;
-    replaySafe: boolean;
-    actionFingerprint?: string;
-    fileTarget?: ToolErrorSummary["fileTarget"];
-  };
-  /** Concrete plugin owner; the terminal observer derives mutation facts from executed args. */
-  ownerMutation?: {
-    ownerKey: string;
-  };
-};
-
-type EmbeddedRunAttemptToolTerminalResolution = {
-  lastToolError?: ToolErrorSummary;
-  lastToolRecovery?: ToolRecoverySummary;
-  executionStarted: boolean;
-  executedArguments?: Record<string, unknown>;
-  sideEffectEvidence: boolean;
-  effectReceipt: ToolEffectReceipt;
-};
-
-type EmbeddedRunAttemptToolTerminalObserver = (
-  observation: EmbeddedRunAttemptToolTerminalObservation,
-) => EmbeddedRunAttemptToolTerminalResolution;
 
 /** Host-owned trajectory recorder supplied to plugin harnesses for attempt-local runtime events. */
 export type EmbeddedRunAttemptTrajectoryRecorder = {
@@ -174,7 +128,6 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   /** Recovery checkpoints preserve their input until memory extraction finishes. */
   compactionForbidden?: boolean;
   sessionReadScopeKey?: string;
-  /** Recomputed by the host for this attempt; never inherited from the requesting turn. */
   admittedRunContext: NonNullable<RunEmbeddedAgentParams["admittedRunContext"]>;
   /** Looks up move destinations under the admitted requester when the harness offers session_project. */
   prepareSessionProjectGuidance?: () => Promise<string | undefined>;
@@ -215,8 +168,6 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   initialReplayState?: EmbeddedRunReplayState;
   /** Pluggable context engine for ingest/assemble/compact lifecycle. */
   contextEngine?: ContextEngine;
-  /** Resolved model context window in tokens for assemble/compact budgeting. */
-  contextTokenBudget?: number;
   /** Native model context window before session or operator caps are applied. */
   modelContextWindow?: number;
   /** Per-model contextTokens cap authored by the operator; absent when none was authored. */
@@ -241,8 +192,6 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   delegationCapability?: DelegationCapability;
   /** Concrete degraded-runtime reason for this attempt, when known. */
   degradedReason?: string | null;
-  /** Final prepared harness for this attempt; not evidence of native session/model ownership. */
-  agentHarnessId?: string;
   /** Actual embedded harness declaration, supplied by its invocation owner. */
   supportsTurnScopedToolRestrictions?: boolean;
   /** Non-authorizing expectation; the harness must verify its current private binding. */
@@ -406,24 +355,6 @@ export type EmbeddedRunAttemptResult = {
   requestBoundaryCompacted?: true;
   /** The context engine asked for a compaction at that boundary; recovery runs it before continuing. */
   engineCompactionRequested?: true;
-  preflightRecovery?:
-    | {
-        route: Exclude<PreemptiveCompactionRoute, "fits">;
-        source?: "mid-turn";
-        estimatedPromptTokens?: number;
-        promptBudgetBeforeReserve?: number;
-        overflowTokens?: number;
-        handled: true;
-        truncatedCount?: number;
-      }
-    | {
-        route: Exclude<PreemptiveCompactionRoute, "fits">;
-        source?: "mid-turn";
-        estimatedPromptTokens?: number;
-        promptBudgetBeforeReserve?: number;
-        overflowTokens?: number;
-        handled?: false;
-      };
   sessionIdUsed: string;
   sessionFileUsed?: string;
   diagnosticTrace?: DiagnosticTraceContext;
@@ -509,11 +440,6 @@ export type EmbeddedRunAttemptResult = {
   latestMcpAppChannelView?: McpAppChannelView;
   latestMcpConnectAction?: McpConnectAction;
   lastAssistantTextMessageIndex?: number;
-  /**
-   * True when this attempt took ownership of mirroring the assistant transcript
-   * (plugin harnesses like codex app-server that persist their own transcript).
-   * Consumed by the caller to skip a redundant core-side transcript write.
-   */
   toolMetas: Array<{
     toolName: string;
     toolCallId?: string;
@@ -540,10 +466,9 @@ export type EmbeddedRunAttemptResult = {
   currentAttemptAssistant?: AssistantHistoryMessage | undefined;
   /** Completed message_end snapshot owned by this model attempt. */
   currentAttemptCompletedAssistant?: AssistantHistoryMessage | undefined;
-  lastToolError?: ToolErrorSummary;
-  lastToolRecovery?: ToolRecoverySummary;
   /** A real model response completed successfully during this attempt, before any later failure. */
   hasSuccessfulModelResponse?: boolean;
+  lastToolError?: ToolErrorSummary;
   didSendViaMessagingTool: boolean;
   didDeliverSourceReplyViaMessageTool?: boolean;
   sourceReplyDelivered?: true;
@@ -553,7 +478,6 @@ export type EmbeddedRunAttemptResult = {
   messagingToolSentMediaUrls: string[];
   messagingToolSentTargets: MessagingToolSend[];
   messagingToolSourceReplyPayloads?: MessagingToolSourceReplyPayload[];
-  heartbeatToolResponse?: HeartbeatToolResponse;
   toolMediaUrls?: string[];
   /**
    * Native artifacts produced and owned by the harness, never model-selected
@@ -612,8 +536,6 @@ export type EmbeddedRunAttemptResult = {
    * Older harnesses may omit it and retain conservative cumulative retry gating.
    */
   currentAttemptReplayMetadata?: EmbeddedRunReplayMetadata;
-  /** HTTP response headers from the LLM provider (for attestation header capture). */
-  providerResponseHeaders?: Record<string, string>;
   itemLifecycle: {
     startedCount: number;
     completedCount: number;

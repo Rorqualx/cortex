@@ -453,10 +453,6 @@ export function resolveProviderRequestFailureCopy(params: {
   return {
     code,
     userMessage: PROVIDER_REQUEST_COPY[code],
-    technicalMessage: params.technicalMessage,
-    // Fork: the whole-turn transient-HTTP retry gate in auto-reply/reply/
-    // agent-runner-error-handler.ts reads this flag on 503 facets.
-    ...(params.facet === "provider-internal-503" ? { allowTransientHttpRetry: true as const } : {}),
   };
 }
 

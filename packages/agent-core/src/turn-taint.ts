@@ -8,6 +8,7 @@ import {
   type ObservedToolResultContentSource,
 } from "./internal-hooks.js";
 import type { AgentLoopConfig, AgentMessage } from "./types.js";
+import type { ToolResultContentSource } from "./types.js";
 
 export function messageTaintsTurn(message: AgentMessage): boolean {
   const metadata = asOptionalRecord(Reflect.get(message, "__openclaw"));
@@ -161,22 +162,15 @@ export function withToolResultContentSource<T extends ToolResultMessage>(
   };
 }
 
-
-// --- base-era symbol restored (sandbox experiment) ---
 export function toolResultTaintsTurn(message: ToolResultMessage): boolean {
   return readTurnTaintMetadata(message)?.resultContentSource === "network";
 }
 
-
-// --- base-era symbols restored (sandbox experiment) ---
 type TurnTaintMetadata = {
   resultContentSource?: ToolResultContentSource;
   turnTainted?: true;
 }
 
-
-// --- base-era symbols restored (sandbox experiment) ---
-import type { ToolResultContentSource } from "./types.js";
 function readTurnTaintMetadata(message: AgentMessage): TurnTaintMetadata | undefined {
   const metadata = Reflect.get(message, "__openclaw");
   const record = asOptionalRecord(metadata);

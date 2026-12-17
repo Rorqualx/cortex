@@ -59,16 +59,3 @@ export async function locked<T>(state: CronServiceState, fn: () => Promise<T>): 
   state.op = resolveChain(next);
   return await next;
 }
-
-
-// --- symbol restored (sandbox r123) ---
-export function hasPendingCronSessionCleanupForAgent(agentId: string): boolean {
-  for (const jobs of pendingSessionCleanups.values()) {
-    for (const cleanup of jobs.values()) {
-      if (cleanup.agentId === agentId) {
-        return true;
-      }
-    }
-  }
-  return false;
-}

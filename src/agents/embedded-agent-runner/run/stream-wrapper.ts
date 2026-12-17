@@ -115,9 +115,6 @@ export function wrapStreamObjectEvents(
   return stream;
 }
 
-
-// --- symbols restored (sandbox v5) ---
-
 export function mapAssistantMessageStream(
   stream: ReturnType<StreamFn>,
   wrap: (resolved: Awaited<ReturnType<StreamFn>>) => Awaited<ReturnType<StreamFn>>,

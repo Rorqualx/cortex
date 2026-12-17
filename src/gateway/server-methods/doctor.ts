@@ -29,7 +29,6 @@ import {
   getActiveMemorySearchManagerCore,
   resolveActiveMemoryBackendConfig,
 } from "../../plugins/memory-runtime.js";
-import { normalizeAgentId } from "../../routing/session-key.js";
 import { sortAndLimitBy } from "../../shared/sort-and-limit.js";
 import {
   listWorkspaceDailyFiles,
@@ -45,12 +44,6 @@ import {
   resolveDoctorMemoryAgent,
   resolveDoctorMemoryTarget,
 } from "./doctor-memory-target.js";
-import {
-  L3_LAYERS,
-  isL3LayerId,
-  renderL3Layer,
-  renderL3LayerForAllAgents,
-} from "./doctor.memory-l3-layers.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
 
 export type {
@@ -203,9 +196,6 @@ function mergeDreamingStoreStats(stats: DreamingStoreStats[]): DreamingStoreStat
   };
   let latestPromotedAtMs = Number.NEGATIVE_INFINITY;
   let lastPromotedAt: string | undefined;
-  // Tracks the latest run's count from whichever agent promoted most recently,
-  // so merged (all-agents) status reports that run rather than a cross-sum.
-  let lastPromotedCount = 0;
   const storePaths = new Set(stats.flatMap((stat) => (stat.storePath ? [stat.storePath] : [])));
   const phaseSignalPaths = new Set(
     stats.flatMap((stat) => (stat.phaseSignalPath ? [stat.phaseSignalPath] : [])),
@@ -230,13 +220,11 @@ function mergeDreamingStoreStats(stats: DreamingStoreStats[]): DreamingStoreStat
     if (Number.isFinite(promotedAtMs) && promotedAtMs > latestPromotedAtMs) {
       latestPromotedAtMs = promotedAtMs;
       lastPromotedAt = stat.lastPromotedAt;
-      lastPromotedCount = stat.lastPromotedCount;
     }
   }
 
   return {
     ...totals,
-    lastPromotedCount,
     shortTermEntries: sortAndLimitBy(
       stats.flatMap((stat) => stat.shortTermEntries),
       DREAMING_ENTRY_LIST_LIMIT,

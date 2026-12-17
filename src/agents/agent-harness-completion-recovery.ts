@@ -15,7 +15,6 @@ import type { CapturedSessionEntryReadSource } from "../config/sessions/session-
 import { readAdmittedHarnessCompletionInputFromSqlite } from "../config/sessions/session-harness-completion-source.kernel.js";
 import type { HarnessCompletionSourceSnapshot } from "../config/sessions/session-harness-completion-source.types.js";
 import { decodeSessionTranscriptWorkerReadError } from "../config/sessions/session-history-worker-errors.js";
-import { captureIncognitoSessionBinding } from "../config/sessions/session-incognito-binding.js";
 import {
   composeSessionSourceAssertion,
   releaseSessionSourceAuthorities,
@@ -52,34 +51,6 @@ export async function readAdmittedHarnessCompletionInputAsync(
     storePath: params.storePath,
   });
   if (!memory) {
-    const binding = captureIncognitoSessionBinding({
-      agentId: params.claim.requesterAgentId,
-      sessionKey: params.claim.requesterSessionKey,
-      storePath: params.storePath,
-    });
-    if (binding) {
-      const snapshot = await binding.actor.sessions.history(
-        { assertCurrent: () => binding.actor.assertReadable() },
-        {
-          type: "session.history.harness-completion-source",
-          input: {
-            sessionKey: params.claim.requesterSessionKey,
-            sessionId: params.entry.sessionId,
-            lifecycleRevision: params.entry.lifecycleRevision,
-            claim: params.claim,
-            admission: resolveSessionTranscriptReadFence({
-              agentId: params.claim.requesterAgentId,
-              sessionId: params.claim.sessionId,
-            }),
-          },
-        },
-        binding.admissionSignal,
-      );
-      if (snapshot.readError) {
-        throw decodeSessionTranscriptWorkerReadError(snapshot.readError);
-      }
-      return snapshot.entry?.sessionId === params.claim.sessionId && snapshot.validInput;
-    }
     return withSessionTranscriptReadSource(
       {
         agentId: params.claim.requesterAgentId,
@@ -322,51 +293,8 @@ export function createHarnessCompletionSourceAssertion(params: {
       }),
     ]);
   }
-  const binding = captureIncognitoSessionBinding(target);
-  const capturedClaim = binding?.actor.sessions.captureCurrent(target.sessionKey);
   const refuse = (): never => {
     throw createSessionWorkStartChangedError(target.sessionKey);
-  };
-  const assertIncognitoClaim = () => {
-    if (!binding) {
-      return refuse();
-    }
-    binding.admissionSignal?.throwIfAborted();
-    binding.actor.assertReadable();
-    capturedClaim?.assertCurrent();
-    const entry = binding.actor.sessions.readSteering(target.sessionKey);
-    if (!entry || !getOwedHarnessCompletionTask(params.claim, entry)) {
-      return refuse();
-    }
-    return entry;
-  };
-  const prepareIncognitoSource = async (): Promise<PreparedSessionSourceAuthority> => {
-    if (!binding) {
-      return refuse();
-    }
-    assertIncognitoClaim();
-    const retained = await binding.actor.sessions.retainCompletionSource(
-      { assertCurrent: assertIncognitoClaim },
-      {
-        sessionKey: target.sessionKey,
-        sessionId: params.claim.sessionId,
-        lifecycleRevision: params.claim.lifecycleRevision,
-        claim: params.claim,
-        admission: resolveSessionTranscriptReadFence({
-          agentId: target.agentId,
-          sessionId: params.claim.sessionId,
-        }),
-      },
-      binding.admissionSignal,
-    );
-    return {
-      assertCurrent: () => {
-        assertIncognitoClaim();
-        retained.assertCurrent();
-      },
-      checks: [],
-      release: () => retained.release(),
-    };
   };
   const prepareSnapshot = (
     snapshot: HarnessCompletionSourceSnapshot,
@@ -426,14 +354,6 @@ export function createHarnessCompletionSourceAssertion(params: {
     };
   };
   const assertSource = () => {
-    if (binding) {
-      const entry = assertIncognitoClaim();
-      // Recovery requires an async prepared scope. The original host claim
-      // precedes its transcript commit and retains its existing admission rule.
-      if (entry.restartRecoveryDeliveryRunId !== params.claim.sourceRunId) {
-        refuse();
-      }
-    }
     // The durable requester receipt outlives the original source admission.
     // Each effect scope prepares and validates that receipt before its callback.
   };
@@ -441,9 +361,6 @@ export function createHarnessCompletionSourceAssertion(params: {
     checkWriteToken = false,
   ): Promise<PreparedSessionSourceAuthority> => {
     const { claim } = params;
-    if (binding) {
-      return prepareIncognitoSource();
-    }
     const env = captureSessionTranscriptStorageEnvironment(process.env);
     const candidates = captureSessionStoreReadCandidates(params.storePath);
     const identities = captureSessionStoreCandidateIdentities(candidates);

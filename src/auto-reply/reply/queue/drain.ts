@@ -53,7 +53,6 @@ import {
 import { followupQueueSources, followupSourceRunners } from "./state.js";
 import { isFollowupRunAborted, type FollowupRun } from "./types.js";
 
-
 type AdmissionSessionRebind = { from: string; to: string };
 
 /** The queued input owns this fact through preparation retries and consumes it with its turn. */
@@ -403,8 +402,4 @@ export async function dropAbortedFollowups(
   }
   queue.wake();
   return sources.length;
-}
-
-export function clearFollowupDrainCallback(key: string): void {
-  FOLLOWUP_RUN_CALLBACKS.delete(key);
 }

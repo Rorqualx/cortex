@@ -19,7 +19,7 @@ import { isHostGeneratedInputProvenance } from "../../sessions/input-provenance.
 import type { ReplyBackendTurnStatus } from "../../sessions/session-controller.turn-status.types.js";
 import { getUserTurnTranscriptAdmissionOwner } from "../../sessions/user-turn-transcript-admission.js";
 import { assertionSucceeds } from "../../shared/assertion.js";
-import { recordAdjustedParamsForToolCall } from "../agent-tools.before-tool-call.state.js";
+import { recordAdjustedParamsForToolCall } from "../agent-tools.before-tool-call.js";
 import { runBeforeToolCallHookForRun } from "../agent-tools.before-tool-call.policy.js";
 import type { CliTerminalInterruption } from "../cli-output-contracts.js";
 import { FailoverError, isSignalTimeoutReason } from "../failover-error.js";

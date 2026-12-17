@@ -588,3 +588,4 @@ export const sessionAbortHandlers: GatewayRequestHandlers = {
     }
   },
 };
+export { resolveAbortSessionKey } from "./sessions-abort-target.js";

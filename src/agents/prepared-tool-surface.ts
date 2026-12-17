@@ -7,7 +7,6 @@ import { resolveExecToolConfig } from "./lazy-exec-tool.js";
 import { participationPermission } from "./participation-ceiling.js";
 import { resolveSessionPermissionCoreToolPolicy } from "./session-permission-exec-mode.js";
 import { resolveToolFsConfig } from "./tool-fs-policy.js";
-import type { AnyAgentTool } from "./agent-tools.types.js";
 
 type CoreToolPolicyOptions = Pick<
   InternalCodingToolsOptions,
@@ -98,21 +97,4 @@ function isApplyPatchAllowedForModel(
       normalized && (normalized === normalizedModelId || normalized === normalizedFull),
     );
   });
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function projectAgentToolDefinition(tool: AnyAgentTool) {
-  const name = tool.name || "tool";
-  return {
-    name,
-    label: tool.label ?? name,
-    ...(tool.hideFromChannelProgress === true ? { hideFromChannelProgress: true as const } : {}),
-    ...(tool.resultContentSource ? { resultContentSource: tool.resultContentSource } : {}),
-    description: tool.description ?? "",
-    parameters: tool.parameters,
-    executionMode: tool.executionMode,
-    ...(tool.async === false ? { async: false as const } : {}),
-  };
 }

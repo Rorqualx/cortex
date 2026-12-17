@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import type { MachineOutputResolver } from "../machine-output-argv.js";
 
+
 export type NamedCommandDescriptor = {
   name: string;
   description: string;
@@ -19,8 +20,6 @@ export type CommandGroupDescriptorSpec<TArgs extends unknown[] = []> = readonly 
   register: (program: Command, ...args: TArgs) => Promise<void> | void,
 ];
 
-
-// --- symbol restored (sandbox r176) ---
 export function buildCommandGroupEntries<TArgs extends unknown[]>(
   descriptors: readonly NamedCommandDescriptor[],
   specs: readonly CommandGroupDescriptorSpec<TArgs>[],

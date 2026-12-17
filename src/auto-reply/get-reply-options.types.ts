@@ -535,4 +535,8 @@ export type GetReplyOptions = {
   timeoutOverrideSeconds?: number;
   /** Millisecond run timeout override; takes precedence over seconds (0 = no timeout). */
   timeoutOverrideMs?: number;
+  isHeartbeat?: boolean;
+
+  /** Wording only; heartbeat visibility/suppression semantics stay on isHeartbeat. */
+  useHeartbeatFailureCopy?: boolean;
 };

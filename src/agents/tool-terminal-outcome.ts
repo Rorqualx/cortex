@@ -6,7 +6,6 @@ import {
   peekAdjustedParamsForToolCall,
   peekPreExecutionBlockedToolCall,
 } from "./agent-tools.before-tool-call.state.js";
-import { extractApplyPatchTargets } from "./apply-patch-targets.js";
 import { projectPluginMessageDeliveryFact } from "./embedded-agent-message-delivery.js";
 import type { EmbeddedRunAttemptParams } from "./embedded-agent-runner/run/types.js";
 import { extractToolErrorMessage } from "./embedded-agent-tool-results.js";
@@ -43,22 +42,6 @@ function readTimeoutDiagnostic(result: unknown): ToolErrorSummary["terminalDiagn
   };
 }
 
-function extractPatchFileTargets(
-  toolName: string,
-  args: Record<string, unknown> | undefined,
-): FileTarget[] | undefined {
-  if (toolName.trim().toLowerCase() !== "apply_patch") {
-    return undefined;
-  }
-  const targets = extractApplyPatchTargets(args);
-  if (targets.some((target) => target.kind === "delete" || target.kind === "move")) {
-    return undefined;
-  }
-  const paths = targets.map((target) => target.path.trim().toLowerCase()).filter(Boolean);
-  const uniquePaths = [...new Set(paths)];
-  return uniquePaths.length > 0 ? uniquePaths.map<FileTarget>((path) => ({ path })) : undefined;
-}
-
 /** Build one attempt-scoped facts-in/state-out terminal observer for every harness. */
 export function createToolTerminalObserver(
   runId: string,
@@ -86,7 +69,7 @@ export function createToolTerminalObserver(
       effectReceipt?.state !== "not_started";
     const executedArguments = asRecord(trackedArguments) ?? asRecord(observation.arguments);
     const mutation = observation.ownerMutation
-      ? buildToolMutationState(observation.toolName, executedArguments, observation.meta, {
+      ? buildToolMutationState(observation.toolName, executedArguments, {
           ownerKey: observation.ownerMutation.ownerKey,
         })
       : (observation.nativeMutation ??
@@ -166,10 +149,6 @@ export function createToolTerminalObserver(
         ...(terminalDiagnostic ? { terminalDiagnostic } : {}),
         executionStarted,
         mutatingAction,
-        ...(observation.ownerMutation ? { ownerKey: observation.ownerMutation.ownerKey } : {}),
-        ...(mutatingAction && mutation.actionFingerprint
-          ? { actionFingerprint: mutation.actionFingerprint }
-          : {}),
       };
       if (conflicted) {
         unresolvedPublications.set(conflicted, failure);

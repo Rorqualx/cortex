@@ -1,5 +1,6 @@
 import { readAgentDatabaseAdmissionRefusal } from "../state/agent-database-admission.js";
 
+
 /** Transaction facts travel from the worker; resident configuration stays with the host. */
 type CronAgentAvailabilityFacts = { deletionBlocked: boolean };
 export type CronAgentAvailability = (agentId: string, facts: CronAgentAvailabilityFacts) => boolean;
@@ -19,8 +20,6 @@ export function describeUnavailableCronAgent(agentId: string, env?: NodeJS.Proce
     : `cron job agent is unavailable: ${agentId}`;
 }
 
-
-// --- symbol restored (sandbox r148) ---
 export function isCronAgentDeletionBlockedError(error: unknown): boolean {
   // The SQLite worker transports the error name without its JavaScript prototype.
   return error instanceof Error && error.name === "CronAgentDeletionBlockedError";

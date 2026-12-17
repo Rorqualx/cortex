@@ -7,7 +7,6 @@ import {
   resolvePrimaryStringValue,
 } from "@openclaw/normalization-core/string-coerce";
 import { formatCliCommand } from "../cli/command-format.js";
-import { getRetainedLegacyDefaultAgentId } from "../config/legacy.default-agent-owner-state.js";
 import { hasExplicitModelPolicyAllow } from "../config/model-policy-allowlist-migration.js";
 import { resolveStateDir } from "../config/paths.js";
 import { resolvePersistedSessionStoreOwnerForKey } from "../config/sessions/session-store-owner.js";
@@ -44,6 +43,7 @@ export {
   listAgentEntriesWithSource,
   listAgentIds,
   readAgentRosterProperty,
+  tryResolveDefaultAgentId,
   tryResolveSoleAgentId,
   withAgentRosterFactsBatch,
   type ListedAgentEntry,
@@ -110,7 +110,6 @@ export type ResolvedAgentConfig = {
   identity?: AgentEntry["identity"];
   groupChat?: AgentEntry["groupChat"];
   subagents?: AgentEntry["subagents"];
-  runRetries?: AgentEntry["runRetries"];
   embeddedAgent?: AgentEntry["embeddedAgent"];
   sandbox?: AgentEntry["sandbox"];
   tools?: AgentEntry["tools"];
@@ -190,24 +189,6 @@ export function resolveSoleAgentId(cfg: OpenClawConfig, context?: AgentSelection
   throw new AgentSelectionRequiredError(agentIds, context);
 }
 
-// The H2-1 migration strips the raw default marker and records the single legacy owner in two
-// forms: an in-process retained fact (WeakMap on the config) and the durable materialized ambient
-// owner `agents.defaults.systemAgent.agentId`. Generic default-owner callers receive the migrated
-// config, and gateway runtime paths (channel monitors, prepared model catalog, session lists) clone
-// it — dropping the identity-keyed WeakMap — so resolution falls back to the durable field, the
-// documented owner for ambient system-agent operations. Fail-closed holds: with no retained fact and
-// no configured ambient owner, an ambiguous multi-agent roster still throws.
-function tryResolveRetainedLegacyDefaultAgentId(cfg: OpenClawConfig): string | undefined {
-  const candidate =
-    getRetainedLegacyDefaultAgentId(cfg) ??
-    readStringValue(cfg.agents?.defaults?.systemAgent?.agentId);
-  if (!candidate) {
-    return undefined;
-  }
-  const agentId = normalizeAgentId(candidate);
-  return listAgentIds(cfg).includes(agentId) ? agentId : undefined;
-}
-
 /** Preserves legacy data locators independently of the configured runtime owner. */
 export function tryResolveLegacyDataOwnerAgentId(cfg: OpenClawConfig): string | undefined {
   const facts = readAgentRosterFacts(cfg);
@@ -285,21 +266,16 @@ export function resolveAgentOperationAgentId(
   return tryResolveAgentOperationAgentId(cfg, requestedAgentId) ?? resolveSoleAgentId(cfg, context);
 }
 
-/** @deprecated Use resolveSoleAgentId; resolves shipped markers plus the retained migration owner. */
+/**
+ * @deprecated Ambient system work uses resolveAmbientOwnerAgentId so the configured
+ * system agent is honored; explicit-selection surfaces use resolveSoleAgentId. This
+ * accepts raw shipped markers only for input compatibility.
+ */
 export function resolveDefaultAgentId(
   cfg: OpenClawConfig,
   context?: AgentSelectionContext,
 ): string {
-  return tryResolveDefaultAgentId(cfg) ?? resolveSoleAgentId(cfg, context);
-}
-
-/** @deprecated Use tryResolveSoleAgentId; resolves shipped markers plus the retained migration owner. */
-export function tryResolveDefaultAgentId(cfg: OpenClawConfig): string | undefined {
-  return (
-    tryResolveRawLegacyDefaultAgentId(cfg) ??
-    tryResolveRetainedLegacyDefaultAgentId(cfg) ??
-    tryResolveSoleAgentId(cfg)
-  );
+  return tryResolveRawLegacyDefaultAgentId(cfg) ?? resolveSoleAgentId(cfg, context);
 }
 
 type SessionAgentResolutionParams = {
@@ -528,10 +504,6 @@ export function resolveAgentConfig(
     identity: entry.identity,
     groupChat: entry.groupChat,
     subagents: entry.subagents,
-    runRetries:
-      typeof entry.runRetries === "object" && entry.runRetries
-        ? { ...agentDefaults?.runRetries, ...entry.runRetries }
-        : agentDefaults?.runRetries,
     embeddedAgent: entry.embeddedAgent,
     sandbox: entry.sandbox,
     tools: entry.tools,

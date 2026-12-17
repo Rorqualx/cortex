@@ -8,8 +8,6 @@ export function sanitizePendingFinalDeliveryText(text: string): string {
   return trimTextPreservingCode(stripInternalMetadataForDisplay(text));
 }
 
-
-// --- symbol restored (sandbox r151) ---
 export const PENDING_FINAL_DELIVERY_CLEAR_PATCH = {
   pendingFinalDelivery: undefined,
 } as const satisfies Partial<SessionEntry>;

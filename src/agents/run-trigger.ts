@@ -3,14 +3,7 @@ import { type InputProvenance, readSessionForkSource } from "../sessions/input-p
 import type { BootstrapContextRunKind } from "./bootstrap-mode.js";
 import type { TrustedSubagentCompletionHandoff } from "./subagents/announce/subagent-announce-handoff.js";
 
-export type EmbeddedRunTrigger =
-  | "cron"
-  | "event"
-  | "heartbeat"
-  | "manual"
-  | "memory"
-  | "overflow"
-  | "user";
+export type EmbeddedRunTrigger = "cron" | "event" | "manual" | "memory" | "overflow" | "user";
 
 export type ModelCallUrgency = "foreground" | "normal" | "background";
 

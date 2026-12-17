@@ -1,10 +1,5 @@
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { wrapPromptDataBlock } from "../../agents/sanitize-for-prompt.js";
-import { wrapUntrustedPromptDataBlock } from "../../agents/sanitize-for-prompt.js";
-import {
-  expandToolGroups,
-  normalizeToolPolicyName as normalizeToolName,
-} from "../../agents/tool-policy-shared.js";
 /** Delivery planning, prompt policy, and delivery trace construction for cron runs. */
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import type {
@@ -177,26 +172,6 @@ export function buildCronDeliveryTrace(params: {
     fallbackUsed: params.fallbackUsed,
     delivered: params.delivered,
   };
-}
-
-// Fork-owned: the cron prompt only advertises the message tool when the run can
-// actually call it, so an allowlisted run never gets delivery instructions it
-// cannot follow. Upstream rewrote this region and dropped the helper.
-export function canPromptForMessageTool(params: {
-  sourceDelivery: SourceDeliveryPlan;
-  toolsAllow?: string[];
-}): boolean {
-  if (!params.sourceDelivery.messageTool.enabled) {
-    return false;
-  }
-  const normalizedToolsAllow = params.toolsAllow
-    ? expandToolGroups(params.toolsAllow).map((toolName) => normalizeToolName(toolName))
-    : undefined;
-  return (
-    params.toolsAllow === undefined ||
-    normalizedToolsAllow?.includes("*") === true ||
-    normalizedToolsAllow?.includes("message") === true
-  );
 }
 
 export async function createCronToolsAllowPreflightDiagnostics(params: {

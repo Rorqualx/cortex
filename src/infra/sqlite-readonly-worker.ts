@@ -651,14 +651,3 @@ export function runSqliteReadOnlyWorkerSync(
   }
   return readSqliteReadOnlyWorkerValue(output, mode);
 }
-
-
-// --- symbol restored (sandbox r153) ---
-export function resolveSqliteInspectionSignal(signal?: AbortSignal): AbortSignal | undefined {
-  const scope = readOnlyWorkerScope.getStore();
-  return scope
-    ? signal
-      ? AbortSignal.any([signal, scope.controller.signal])
-      : scope.controller.signal
-    : signal;
-}

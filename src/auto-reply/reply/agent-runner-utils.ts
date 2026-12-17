@@ -53,8 +53,8 @@ import { resolveOriginMessageProvider } from "./origin-routing.js";
 import type { FollowupRun } from "./queue.js";
 import type { InternalFollowupRun } from "./queue/types.js";
 import { readChannelSourceTurnId } from "./source-turn-id.js";
+import { selectApplicableRuntimeConfig, getRuntimeConfigSnapshot, getRuntimeConfigSourceSnapshot } from "../../config/config.js";
 export { resolveModelFallbackOptions } from "./agent-runner-run-params.js";
-import { getRuntimeConfigSnapshot, getRuntimeConfigSourceSnapshot, selectApplicableRuntimeConfig } from "../../config/config.js";
 
 type EmbeddedReplyRoute = Pick<
   FollowupRun,
@@ -545,8 +545,6 @@ export async function buildEmbeddedRunExecutionParams(params: {
   };
 }
 
-
-// --- symbol restored (sandbox r147) ---
 export function resolveQueuedReplyRuntimeConfig(config: OpenClawConfig): OpenClawConfig {
   return (
     selectApplicableRuntimeConfig({

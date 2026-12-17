@@ -48,6 +48,7 @@ import { withSubagentRunReadSnapshot } from "./subagent-registry-state.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
 import { compareSubagentRunGeneration, isSameSubagentRunOwner } from "./subagent-run-generation.js";
 
+
 type KillBinding = {
   entry: SubagentRunRecord;
   session?: SubagentKillSession;
@@ -691,3 +692,10 @@ export async function withSubagentKillScope<T>(
   }
   return outcome.value;
 }
+
+export type KillPublicationPreparation<T> = {
+  prepare: (
+    publish: (prepareRows?: (publishResult: () => void) => Promise<void>) => Promise<void>,
+  ) => Promise<void>;
+  publishSnapshot?: (result: T) => void;
+};

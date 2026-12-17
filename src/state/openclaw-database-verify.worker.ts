@@ -1,6 +1,7 @@
 import { formatSqliteErrorCodeSuffix } from "../infra/sqlite-error-diagnostics.js";
 import { OPENCLAW_SQLITE_BUSY_TIMEOUT_MS } from "./openclaw-state-db-contract.js";
 
+
 export type OpenClawDatabaseVerifyResult = {
   path: string;
   ok: boolean;
@@ -59,3 +60,12 @@ if (process.argv[2] === "--openclaw-database-verify-sync" && process.argv[3]) {
       process.exitCode = 1;
     });
 }
+
+export type OpenClawDatabaseVerifyTarget = {
+  path: string;
+  kind: "agent" | "state";
+  label: string;
+  check: "quick" | "full";
+  confirm?: true;
+  identity?: string;
+};

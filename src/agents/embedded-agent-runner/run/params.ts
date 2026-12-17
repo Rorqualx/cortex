@@ -30,7 +30,6 @@ import type { ExpectedAgentHarnessRuntimeArtifact } from "../../harness/runtime-
 import type { AgentInternalEvent } from "../../internal-events.js";
 import type { CurrentInboundPromptContext } from "../../internal-runtime-context.js";
 import type { PreparedModelThinkingCapability } from "../../model-catalog-lookup.js";
-import type { AgentMessage } from "../../runtime/index.js";
 import type { ModelFallbackAvailability } from "../../model-fallback.types.js";
 import type { ReplyDeliveryObserver } from "../../reply-completion.js";
 import type { ResolvedToolPromptFinalizer } from "../../resolved-tool-prompt.types.js";
@@ -125,18 +124,9 @@ export type RunEmbeddedAgentParams = Pick<
   promptMode?: PromptMode;
   /** Keep the message tool available even when a narrow profile would omit it. */
   forceMessageTool?: boolean;
-  /** Include the heartbeat response tool for structured heartbeat outcomes. */
-  enableHeartbeatTool?: boolean;
-  /** Keep the heartbeat response tool available even when a narrow profile would omit it. */
-  forceHeartbeatTool?: boolean;
-  /** Heartbeat-transported turn that continues a conversation (its own command completion). */
-  continuesConversation?: boolean;
   /** Allow runtime plugins for this run to late-bind the gateway subagent. */
   allowGatewaySubagentBinding?: boolean;
-  // Optional: upstream deprecated sessionFile in favor of sessionTarget, and throwaway
-  // embedded runs (e.g. the hidden commitments extractor) are ephemeral with no persisted
-  // transcript. Session-lock/takeover/bootstrap paths only engage when a concrete file is
-  // provided; they no-op for ephemeral runs that omit it.
+  /** @deprecated Use sessionTarget plus sessionId/sessionKey/agentId for runtime identity. */
   sessionFile?: string;
   /** Require file tools to stay within the task workspace without changing exec policy. */
   requireWorkspaceOnly?: true;
@@ -155,8 +145,6 @@ export type RunEmbeddedAgentParams = Pick<
   modelThinkingCapability?: PreparedModelThinkingCapability;
   /** Effective model fallback chain for this session attempt. Undefined uses config defaults. */
   modelFallbacksOverride?: string[];
-  /** Fork: whether the caller already resolved the requested model route ("raw" vs "resolved"). */
-  requestedRouteResolution?: ModelFallbackRouteResolution;
   /** Prepared fallback availability fact shared by selection and failure reporting. */
   modelFallbackAvailability?: ModelFallbackAvailability;
   /** Session-pinned embedded harness id. Prevents runtime hot-switching. */
@@ -169,8 +157,6 @@ export type RunEmbeddedAgentParams = Pick<
   allowAuthProfileFallback?: boolean;
   toolResultFormat?: ToolResultFormat;
   toolProgressDetail?: ToolProgressDetailMode;
-  /** Fork: if true, suppress tool error warning payloads for this run (including mutating tools). */
-  suppressToolErrorWarnings?: boolean;
   /** Bootstrap context mode for workspace file injection. */
   bootstrapContextMode?: "full" | "lightweight";
   /** Optional tool allow-list; when set, only these tools are sent to the model. */
@@ -273,12 +259,6 @@ export type RunEmbeddedAgentParams = Pick<
   /** Keep an internal continuation prompt from being replaced by the original prepared turn. */
   skipPreparedUserTurnMessage?: boolean;
   onUserMessagePersistenceInvalidated?: () => void;
-  /**
-   * Called when a model-visible (non-error, non-transcript-only) assistant turn
-   * is committed to the transcript. Lets the originating channel surface turns
-   * produced outside an active dispatch.
-   */
-  onAssistantMessagePersisted?: (message: Extract<AgentMessage, { role: "assistant" }>) => void;
 } & AgentRunExecutionContext;
 
 export type EmbeddedForegroundPromptContext = Pick<
@@ -310,9 +290,6 @@ export type EmbeddedForegroundPromptContext = Pick<
   | "contextWindow"
   | "promptMode"
   | "forceMessageTool"
-  | "enableHeartbeatTool"
-  | "forceHeartbeatTool"
-  | "continuesConversation"
   | "allowGatewaySubagentBinding"
   | "extraSystemPrompt"
   | "extraSystemPromptTurnContext"

@@ -57,7 +57,6 @@ import {
   DEDUPE_TTL_MS,
   HEALTH_REFRESH_INTERVAL_MS,
   TICK_INTERVAL_MS,
-  WORKBOARD_DISPATCH_INTERVAL_MS,
 } from "./server-constants.js";
 import {
   MEDIA_CLEANUP_STOP_TIMEOUT_MS,
@@ -744,9 +743,6 @@ export function startGatewayMaintenanceTimers(params: {
   const stopPeriodicTasks = () => {
     if (!periodicTasksStopPromise) {
       restartDrainSignal.removeEventListener("abort", onRestartDrain);
-      // Fork autonomous workboard dispatch runs on a raw interval outside the
-      // scheduler-backed periodicJobs registry; stop it synchronously here.
-      clearInterval(workboardDispatch);
       periodicTasksStopPromise = Promise.allSettled([
         measureGatewayPeriodicMaintenanceChild("scheduler", () => scheduler.stop()),
         measureGatewayPeriodicMaintenanceChild("worktree", () => worktreeMaintenance.stop()),

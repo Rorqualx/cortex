@@ -2,8 +2,7 @@ import {
   canReuseMarkdownOwnershipForAppend,
   findCodeOwnership,
 } from "../shared/text/code-regions.js";
-import type { TextFilter } from "../shared/text/text-projection.js";
-import type { TextProjector } from "../shared/text/text-projection-types.js";
+import type { TextFilter, TextProjector } from "../shared/text/text-projection.js";
 import { stripInlineDirectiveTagsForDisplay } from "./directive-tags-batch.js";
 
 export type StreamDirectiveCodePrefix = {

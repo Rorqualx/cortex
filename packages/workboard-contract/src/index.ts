@@ -489,6 +489,7 @@ export type WorkboardMetadata = {
   stale?: WorkboardStaleState;
   lifecycleStatusSourceUpdatedAt?: number;
   failureCount?: number;
+  research?: WorkboardResearchMeta;
 };
 
 export type WorkboardCard = {
@@ -510,6 +511,9 @@ export type WorkboardCard = {
   completedAt?: number;
   events?: WorkboardEvent[];
   metadata?: WorkboardMetadata;
+  section?: WorkboardSection;
+
+  taskId?: string;
 };
 
 export type WorkboardCardCursor = {

@@ -1,5 +1,6 @@
 import type { ModelFetchOptions } from "@openclaw/ai";
 
+
 /** Max bytes for an entire JSON body synthesized into SSE frames. Prevents OOM
  *  when a hostile streaming endpoint returns a never-ending JSON response
  *  without Content-Length. */
@@ -243,8 +244,6 @@ export function isProviderJsonContentType(contentType: string): boolean {
   return /\bapplication\/json\b/i.test(contentType) || /\+json\b/i.test(contentType);
 }
 
-
-// --- symbol restored (sandbox r121, depth-walker) ---
 export function findSseEventBoundary(
   buffer: string,
   startIndex = 0,

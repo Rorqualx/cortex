@@ -32,4 +32,5 @@ export type SessionTranscriptTurnLifecyclePatch = {
   startedAt?: number;
   status?: PersistedSessionRunStatus;
   updatedAt?: number;
+  mainRestartRecovery?: SessionEntry["mainRestartRecovery"];
 };

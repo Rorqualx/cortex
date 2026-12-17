@@ -7,6 +7,7 @@ import type { SkillEligibilityContext, SkillUsagePath } from "../../skills/types
 import type { SandboxBackendHandle, SandboxBackendId } from "./backend-handle.types.js";
 import type { SandboxFsBridge } from "./fs-bridge.types.js";
 import type { SandboxDockerConfig } from "./types.docker.js";
+import type { SandboxFsPreparation } from "./fs-bridge.types.js";
 
 export type { SandboxDockerConfig } from "./types.docker.js";
 
@@ -103,6 +104,7 @@ export type SandboxConfig = {
   tools: SandboxToolPolicy;
   prune: SandboxPruneConfig;
   osSandbox: SandboxOsSandboxConfig;
+  dangerous_network_mode?: boolean;
 };
 
 export type SandboxBrowserContext = {
@@ -140,6 +142,11 @@ export type SandboxContext = {
   browser?: SandboxBrowserContext;
   fsBridge?: SandboxFsBridge;
   backend?: SandboxBackendHandle;
+  /** Agent admitted by sandbox policy resolution, which may differ from the requester. */
+  agentId?: string;
+
+  /** Run-owned filesystem projection prepared before synchronous tool assembly. */
+  fsPreparation?: SandboxFsPreparation;
 };
 
 export type SandboxWorkspaceInfo = {

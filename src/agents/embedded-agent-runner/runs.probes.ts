@@ -3,6 +3,7 @@
 import { diagnosticLogger as diag } from "../../logging/diagnostic-runtime.js";
 import type { EmbeddedAgentQueueHandle } from "../../sessions/session-controller.contracts.js";
 
+
 type CompactionProbe = { isCompacting?: () => boolean };
 const reportedCompactingProbeFailures = new WeakSet<CompactionProbe>();
 
@@ -67,8 +68,6 @@ export function resolveEmbeddedRunCompactionSteeringRejection(
       : undefined;
 }
 
-
-// --- symbol restored (sandbox r150) ---
 export function canSteerEmbeddedRunDuringCompaction(
   sessionId: string,
   handle: CompactionProbe & Pick<EmbeddedAgentQueueHandle, "messageInjectionV2">,

@@ -94,9 +94,6 @@ export function createAgentTurnTimingTracker(options: { profilerEnabled?: boolea
 
 export type AgentTurnTimingTracker = ReturnType<typeof createAgentTurnTimingTracker>;
 
-
-// --- symbols restored (sandbox v5) ---
-
 export function resolveRunStartupPhase(
   phase: EmbeddedAgentExecutionPhase,
 ): ChatRunStartupPhase | undefined {

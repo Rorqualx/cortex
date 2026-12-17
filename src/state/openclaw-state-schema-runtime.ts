@@ -91,21 +91,9 @@ export function withLegacySessionInbox(schema: string): string {
   return schema.replace(`${inbox}\n\n`, "");
 }
 
-/** The fork's extra current-layout tables are not part of any upstream predecessor. */
-function withoutForkStateAdditions(schema: string): string {
-  const start = schema.indexOf(
-    "-- Workboard tables (core-native, migrated from extensions/workboard/)",
-  );
-  const end = schema.indexOf("CREATE TABLE IF NOT EXISTS worktrees (", start);
-  if (start < 0 || end < 0) {
-    throw new Error("Fork state schema additions are missing or have an invalid order");
-  }
-  return `${schema.slice(0, start)}${schema.slice(end)}`;
-}
-
 /** Keep runtime predecessor admission and generated catalog inputs on the same transform chain. */
 export function getOpenClawStatePredecessorSchema(version: number): string {
-  let schema = withoutForkStateAdditions(OPENCLAW_STATE_SCHEMA_SQL);
+  let schema = OPENCLAW_STATE_SCHEMA_SQL;
   for (const [introduced, transform] of [
     [42, withLegacySessionInbox],
     [42, withLegacyWorkshopActivity],

@@ -32,6 +32,7 @@ import {
   recordSystemEventStoreReplaced,
 } from "./system-event-ownership.js";
 
+
 export type SystemEvent = {
   /**
    * OpenClaw-assigned opaque identity for one queued occurrence. Preserve it when returning a
@@ -834,8 +835,6 @@ export function peekDeliverableSystemEventEntries(sessionKey: string): SystemEve
   );
 }
 
-
-// --- symbol restored (sandbox r178) ---
 export function holdSystemEventDelivery(
   sessionKey: string,
   attempted: readonly SystemEvent[],

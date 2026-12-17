@@ -14,6 +14,7 @@ import type { DatabaseFileIdentity, DatabasePathIdentity } from "./sqlite-worker
 import type { SqliteWorkerStateContext } from "./sqlite-worker-state-context.js";
 import type { SqliteWorkerTransferHandle } from "./sqlite-worker-transfer.js";
 
+
 export {
   SqliteWorkerError,
   wrapSqliteWorkerError,
@@ -291,3 +292,9 @@ export function readSqliteWorkerAdmissionDecision(message: unknown):
   };
   return { decision, expired, request: { stage: message.stage, facts: message.facts } };
 }
+
+export type SqliteWorkerEphemeralTarget = {
+  kind: "ephemeral";
+  handle: string;
+  incarnation: string;
+};

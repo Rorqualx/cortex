@@ -5,6 +5,7 @@ import {
   type StageTimingSummary,
 } from "../../../shared/stage-timing.js";
 
+
 export const EMBEDDED_RUN_ATTEMPT_DISPATCH_STAGE = {
   workspace: "attempt-workspace",
   prompt: "attempt-prompt",
@@ -53,13 +54,11 @@ export function logEmbeddedRunStageSummary(
   }
 }
 
-export function formatEmbeddedRunStageSummary (prefix: string, summary: StageTimingSummary): string {
+export function formatEmbeddedRunStageSummary(prefix: string, summary: StageTimingSummary): string {
   const stages = formatStageTimings(summary.stages);
   return `${prefix} pid=${process.pid} threadId=${threadId} isMainThread=${isMainThread} totalMs=${summary.totalMs} stages=${stages}`;
 }
 
-
-// --- symbol restored (sandbox r148) ---
 export function shouldWarnEmbeddedRunStageSummary(
   summary: StageTimingSummary,
   options?: {

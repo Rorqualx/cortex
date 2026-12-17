@@ -1,16 +1,3 @@
-export function clearActiveRunSessionIndex(
-  index: Map<string, string>,
-  sessionId: string,
-  key?: string,
-): void {
-  const candidates = key ? [[key, index.get(key)] as const] : index;
-  for (const [entryKey, activeSessionId] of candidates) {
-    if (activeSessionId === sessionId) {
-      index.delete(entryKey);
-    }
-  }
-}
-
 import fs from "node:fs";
 import path from "node:path";
 import { isUnscopedSessionKeySentinel } from "../../routing/session-key.js";

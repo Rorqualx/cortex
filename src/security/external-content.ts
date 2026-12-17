@@ -25,7 +25,6 @@ type ExternalContentSource =
   | "channel_metadata"
   | "web_search"
   | "web_fetch"
-  | "mcp"
   | "unknown";
 
 const EXTERNAL_SOURCE_LABELS: Record<ExternalContentSource, string> = {
@@ -36,7 +35,6 @@ const EXTERNAL_SOURCE_LABELS: Record<ExternalContentSource, string> = {
   channel_metadata: "Channel metadata",
   web_search: "Web Search",
   web_fetch: "Web Fetch",
-  mcp: "MCP tool",
   unknown: "External",
 };
 
@@ -58,7 +56,13 @@ const LLM_SPECIAL_TOKEN_LITERALS = [
   // Mistral / Mixtral
   "[INST]",
   "[/INST]",
+  "[SYSTEM_PROMPT]",
+  "[/SYSTEM_PROMPT]",
+  "[AVAILABLE_TOOLS]",
+  "[/AVAILABLE_TOOLS]",
   "[TOOL_CALLS]",
+  "[TOOL_RESULTS]",
+  "[/TOOL_RESULTS]",
   "<<SYS>>",
   "<</SYS>>",
   // Phi and other sentencepiece-style templates
@@ -105,27 +109,6 @@ const LLM_SPECIAL_TOKEN_JSON_OPEN_PATTERN = new RegExp(
   ].join("|"),
   "gu",
 );
-
-const TOOL_CALL_DELIMITER_REPLACEMENT = "[REMOVED_TOOL_DELIMITER]";
-
-// XML-style agentic tool-call delimiters that some harnesses parse out of model
-// output. If untrusted content carries these (e.g. a fetched page containing
-// "</parameter>"), it can forge/close a real tool call or corrupt structured-output
-// merging downstream. These are NOT model special tokens, so the literal lists above
-// miss them; neutralize them as a distinct family on the homoglyph-folded view (see
-// replaceFoldedSpans) so fullwidth/CJK angle brackets cannot smuggle one past the
-// regex. The (?=[\s/>]) lookahead keeps benign custom elements like <invoke-button>
-// or <parameter-list> intact. Scope is XML-tag grammars only; JSON tool-call
-// envelopes (e.g. the OpenAI wire format) are not — and need not be — text-matched.
-const TOOL_CALL_DELIMITER_PATTERNS = [
-  // Anthropic-style XML harness grammar, including antml:-namespaced spellings.
-  /<\/?\s*(?:antml:)?function_calls\s*>/gi,
-  /<\/?\s*(?:antml:)?invoke(?=[\s/>])[^>]*>/gi,
-  /<\/?\s*(?:antml:)?parameter(?=[\s/>])[^>]*>/gi,
-  // Generic <tool_call>/<tool_response> XML envelopes used by some chat templates.
-  /<\/?\s*tool_call\s*>/gi,
-  /<\/?\s*tool_response\s*>/gi,
-] as const;
 
 const FULLWIDTH_ASCII_OFFSET = 0xfee0;
 
@@ -212,64 +195,31 @@ function markerSourceOffsets(input: string, folded: string) {
   };
 }
 
-// Spoofed boundary markers. Catch whitespace-delimited spoof variants (space, tab,
-// newline) in addition to the legacy underscore form because LLMs may still parse
-// them as trusted boundary markers. Distinct replacements keep a forged start marker
-// tellable from a forged end marker. The id body is an unbounded negated class:
-// any finite cap lets a forged marker with a longer id slip through unsanitized
-// (a real injection bypass), while `[^"]*` stays linear-time with no
-// catastrophic backtracking.
-// `id=\\*"` also matches the JSON-escaped form (id=\"...\"), so a forged marker
-// embedded in a JSON payload is neutralized too.
-const MARKER_SPAN_PATTERNS: ReadonlyArray<{ regex: RegExp; value: string }> = [
-  {
-    regex: /<<<\s*EXTERNAL[\s_]+UNTRUSTED[\s_]+CONTENT(?:\s+id=\\*"[^"]*")?\s*>>>/gi,
-    value: "[[MARKER_SANITIZED]]",
-  },
-  {
-    regex: /<<<\s*END[\s_]+EXTERNAL[\s_]+UNTRUSTED[\s_]+CONTENT(?:\s+id=\\*"[^"]*")?\s*>>>/gi,
-    value: "[[END_MARKER_SANITIZED]]",
-  },
-];
+// Scan start/end independently to preserve overlapping matches. Accept
+// whitespace separators and escaped quotes with no limit on ID length.
+const MARKER_BOUNDARIES = [
+  [
+    /<<<\s*EXTERNAL[\s_]+UNTRUSTED[\s_]+CONTENT(?:\s+id=\\*"[^"]*")?\s*>>>/gi,
+    "[[MARKER_SANITIZED]]",
+  ],
+  [
+    /<<<\s*END[\s_]+EXTERNAL[\s_]+UNTRUSTED[\s_]+CONTENT(?:\s+id=\\*"[^"]*")?\s*>>>/gi,
+    "[[END_MARKER_SANITIZED]]",
+  ],
+] as const;
 
-// Spoofed markers and tool-call delimiters are both neutralized on the homoglyph-folded
-// view, so they share one folded pass.
-const FOLDED_SPAN_PATTERNS: ReadonlyArray<{ regex: RegExp; value: string }> = [
-  ...MARKER_SPAN_PATTERNS,
-  ...TOOL_CALL_DELIMITER_PATTERNS.map((regex) => ({
-    regex,
-    value: TOOL_CALL_DELIMITER_REPLACEMENT,
-  })),
-];
-
-// Folds homoglyphs/zero-width chars first (so e.g. fullwidth "＜/parameter＞" or
-// "<​parameter>" still matches), runs every pattern over the folded view, then
-// splices replacements back onto the original bytes — preserving non-marker zero-width
-// and unicode characters. Shared by every folded-span family above.
-function replaceFoldedSpans(
-  content: string,
-  patterns: ReadonlyArray<{ regex: RegExp; value: string }>,
-): string {
-  const { folded, originalStartByFoldedIndex } = foldMarkerTextWithIndexMap(content);
-  // Every pattern (markers and tool-call delimiters) needs a literal '<' after folding;
-  // bail before the per-pattern scan when none survives — the common clean-content case.
-  if (!folded.includes("<")) {
+function replaceMarkers(content: string): string {
+  const folded = foldPotentialMarkerText(content);
+  if (folded === undefined || !/external[\s_]+untrusted[\s_]+content/i.test(folded)) {
     return content;
   }
   const replacements: Array<{ start: number; end: number; value: string }> = [];
-  for (const { regex, value } of patterns) {
-    regex.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(folded)) !== null) {
-      const foldedStart = match.index;
-      const foldedEnd = match.index + match[0].length;
-      replacements.push({
-        start: originalStartByFoldedIndex?.[foldedStart] ?? foldedStart,
-        end: (originalStartByFoldedIndex?.[foldedEnd - 1] ?? foldedEnd - 1) + 1,
-        value,
-      });
+  for (const [regex, value] of MARKER_BOUNDARIES) {
+    for (const match of folded.matchAll(regex)) {
+      replacements.push({ start: match.index, end: match.index + match[0].length, value });
     }
   }
+
   if (replacements.length === 0) {
     return content;
   }
@@ -280,7 +230,6 @@ function replaceFoldedSpans(
   let cursor = 0;
   let output = "";
   for (const replacement of replacements) {
-    // Drop overlapping matches (e.g. a marker and a tool-call pattern); first one wins.
     if (replacement.start < cursor) {
       continue;
     }
@@ -294,9 +243,6 @@ function replaceFoldedSpans(
   return output;
 }
 
-// Exported as the model-special-token sanitizer (upstream public name) so callers
-// like session-memory transcript scrubbing reuse the exact literal/pattern stripping
-// without the folded-span boundary pass that sanitizeExternalContentText layers on top.
 export function sanitizeModelSpecialTokens(content: string): string {
   return content.replace(LLM_SPECIAL_TOKEN_PATTERN, (token, offset: number) => {
     const prefix = offset >= 3 && content.startsWith("[e~", offset - 3) ? " " : "";
@@ -363,17 +309,8 @@ export function truncateSanitizedExternalContent(
   return { text, truncated: true, retainedRawChars };
 }
 
-/**
- * Neutralizes the injection families that can ride in on untrusted external content
- * before it reaches a model: exact LLM special-token literals, spoofed boundary markers,
- * and agentic tool-call delimiters (the latter two share one homoglyph-folded pass).
- *
- * Known limitation: special-token literals are matched verbatim, so a homoglyph-spelled
- * variant (e.g. a fullwidth-pipe `<｜im_end｜>`) is not caught here. Extending the folded
- * pass to that family is a separate, scoped hardening follow-up.
- */
 export function sanitizeExternalContentText(content: string): string {
-  return replaceFoldedSpans(sanitizeModelSpecialTokens(content), FOLDED_SPAN_PATTERNS);
+  return sanitizeModelSpecialTokens(replaceMarkers(content));
 }
 
 type WrapExternalContentOptions = {

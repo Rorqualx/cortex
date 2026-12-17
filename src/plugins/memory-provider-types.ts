@@ -57,12 +57,3 @@ export type ActiveMemoryProviderResult = MemoryProviderOpenResult & {
   providerId?: string;
   adapter?: "native" | "legacy";
 };
-
-
-// --- symbols restored (sandbox v5) ---
-
-export type MemoryHealth = {
-  status: "ready" | "degraded" | "unavailable";
-  message?: string;
-  details?: Record<string, unknown>;
-}

@@ -45,7 +45,6 @@ import {
   type IncompleteTurnAttempt,
 } from "./incomplete-turn-classification.js";
 import type { EmbeddedRunAttemptResult } from "./types.js";
-import { SILENT_REPLY_TOKEN } from "../../../auto-reply/tokens.js";
 
 type RunLivenessAttempt = Pick<
   EmbeddedRunAttemptResult,
@@ -381,44 +380,4 @@ export function resolveRunLivenessState(params: {
     return "blocked";
   }
   return "working";
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function resolveSilentToolResultReplyPayload(params: {
-  isCronTrigger: boolean;
-  payloadCount: number;
-  aborted: boolean;
-  timedOut: boolean;
-  attempt: SilentToolResultAttempt;
-}): { text: typeof SILENT_REPLY_TOKEN }
-
-
-// --- symbol restored (sandbox r147) ---
-export function resolveSilentToolResultReplyPayload(params: {
-  isCronTrigger: boolean;
-  payloadCount: number;
-  aborted: boolean;
-  timedOut: boolean;
-  attempt: SilentToolResultAttempt;
-}): { text: typeof SILENT_REPLY_TOKEN } | null {
-  if (
-    !params.isCronTrigger ||
-    params.payloadCount !== 0 ||
-    params.aborted ||
-    params.timedOut ||
-    (params.attempt.toolMetas?.length ?? 0) === 0 ||
-    params.attempt.clientToolCalls ||
-    params.attempt.yieldDetected ||
-    params.attempt.didSendDeterministicApprovalPrompt ||
-    params.attempt.lastToolError ||
-    (params.attempt.messagesSnapshot?.length ?? 0) === 0
-  ) {
-    return null;
-  }
-
-  return hasTrailingSilentToolResult(params.attempt.messagesSnapshot)
-    ? { text: SILENT_REPLY_TOKEN }
-    : null;
 }

@@ -613,8 +613,6 @@ export async function prepareGatewayLifecycle(params: {
               agentUnsub: runtimeState.agentUnsub,
               transcriptUnsub: runtimeState.transcriptUnsub,
               lifecycleUnsub: runtimeState.lifecycleUnsub,
-              // Fork activity feed: the close handler releases the recorder subscription.
-              activityRecorderUnsub: runtimeState.activityRecorderUnsub,
               chatRunState,
               clients,
               finishRequestEntries: async () => {

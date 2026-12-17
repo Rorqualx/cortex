@@ -5,7 +5,6 @@ import { toAgentModelListLike } from "../../config/model-input.js";
 import { selectLiveRuntimeConfig } from "../../config/runtime-snapshot.js";
 import type { AgentDefaultsConfig } from "../../config/types.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
-import { getRuntimeConfigSnapshot, getRuntimeConfigSourceSnapshot, selectApplicableRuntimeConfig } from "../../config/config.js";
 
 type ResolvedAgentConfig = NonNullable<ReturnType<typeof resolveAgentConfig>>;
 
@@ -47,17 +46,4 @@ export function resolveCronAgentConfig(params: {
       agents: Object.assign({}, runtimeConfig.agents, { defaults: agentDefaults }),
     } satisfies OpenClawConfig,
   };
-}
-
-
-// --- symbol restored (sandbox r184) ---
-export function resolveCronActiveRuntimeConfig(cfg: OpenClawConfig): OpenClawConfig {
-  const runtimeConfig = getRuntimeConfigSnapshot();
-  const runtimeSourceConfig = getRuntimeConfigSourceSnapshot();
-  if (!runtimeConfig || !runtimeSourceConfig) {
-    return cfg;
-  }
-  return (
-    selectApplicableRuntimeConfig({ inputConfig: cfg, runtimeConfig, runtimeSourceConfig }) ?? cfg
-  );
 }

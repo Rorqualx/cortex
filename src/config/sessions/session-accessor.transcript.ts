@@ -335,16 +335,3 @@ export async function trimSessionTranscriptForManualCompact(
 }
 
 export { findTranscriptEvent } from "./session-transcript-match.js";
-
-// --- base-era re-exports restored (sandbox experiment) ---
-export { hasSessionTranscriptEventsSync } from "./session-accessor.sqlite-metadata-read.js";
-export { loadTranscriptEventRowsAfterSeqSync } from "./session-accessor.sqlite-read.js";
-export { persistCompactionBoundaryWithSessionEntrySync } from "./session-accessor.sqlite-compaction.js";
-export { readTranscriptMutationStateSync } from "./session-accessor.sqlite-metadata-read.js";
-
-export {
-  replaceSessionWithBranchedTranscript,
-  withTranscriptWriteTransaction,
-} from "./session-accessor.sqlite-transcript-write.js";
-
-

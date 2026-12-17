@@ -351,6 +351,3 @@ export function sanitizeToolCallIdsForCloudCodeAssist(
     options,
   );
 }
-
-import { extractToolResultIds } from "../../packages/agent-core/src/harness/session/tool-result-pairing.js";
-export { extractToolResultIds };

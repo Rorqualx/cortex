@@ -5,10 +5,7 @@ import { deferSqlitePostCommitPublication } from "../infra/sqlite-post-commit.js
 import type { SqliteWorkerStore } from "../infra/sqlite-worker-store.js";
 import { warnPluginSdkDeprecation } from "../plugins/sdk-deprecation.js";
 import type { OpenClawStateDatabase } from "../state/openclaw-state-db-contract.js";
-import {
-  openOpenClawStateDatabase,
-  runOpenClawStateWriteTransaction,
-} from "../state/openclaw-state-db.js";
+import { runOpenClawStateWriteTransaction } from "../state/openclaw-state-db.js";
 import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.js";
 import { runOpenClawStateWorkerOperation } from "../state/openclaw-state-worker-store.js";
 import type { CronJobConfigRevisionResult } from "./config-revision.js";
@@ -23,8 +20,6 @@ import {
   prepareMutableCronStoreKey,
   resolveCronStoreKeyInDatabase,
 } from "./store/paths.js";
-import { loadCronStoreFromDatabase } from "./store/load.kernel.js";
-import { resolveCronJobsStorePath } from "./store/paths.js";
 import {
   assertCronStoreCanPersist,
   readCronJobsFingerprint,
@@ -51,6 +46,9 @@ import type {
 } from "./store/transaction-hooks.types.js";
 import type { LoadedCronStore } from "./store/types.js";
 import type { CronStoreFile } from "./types.js";
+import { openOpenClawStateDatabase } from "../state/openclaw-state-db.js";
+import { cronStoreKey } from "./store/key.js";
+import { loadCronStoreFromDatabase } from "./store/load.kernel.js";
 export {
   resolveCronJobsStorePath,
   resolveCronJobsStorePathAsync,
@@ -214,24 +212,6 @@ export async function removeStaleCronJobFamilyRowsByKey(
 /** Loads only the persisted cron job store payload. */
 export async function loadCronJobsStore(storePath?: string): Promise<CronStoreFile> {
   return (await loadCronJobsStoreWithConfigJobs(storePath)).store;
-}
-
-// Fork: synchronous main-thread read for the live /models reassignment path
-// (model-catalog/reassign-runtime). Legacy sync exception per AGENTS.md —
-// one-shot reader, no awaited planning, restored verbatim from fork main.
-function loadMutableCronStore(storePath: string): LoadedCronStore {
-  const database = openOpenClawStateDatabase();
-  const storeKey = cronStoreKey(path.resolve(storePath));
-  return loadCronStoreFromDatabase(database.db, storeKey, {
-    write: (operation, operationLabel) =>
-      runOpenClawStateWriteTransaction(({ db }) => operation(db), { database }, { operationLabel }),
-    committed: () => noteCronJobsStoreCommit(storeKey),
-  });
-}
-
-/** Synchronously loads only the persisted cron job store payload. */
-export function loadCronJobsStoreSync(storePath: string): CronStoreFile {
-  return loadMutableCronStore(storePath).store;
 }
 
 type SaveCronStoreOptions = {
@@ -505,4 +485,18 @@ export async function saveCronStore(
   opts?: SaveCronStoreOptions,
 ) {
   await saveCronJobsStore(storePath, store, opts);
+}
+
+function loadMutableCronStore(storePath: string): LoadedCronStore {
+  const database = openOpenClawStateDatabase();
+  const storeKey = cronStoreKey(path.resolve(storePath));
+  return loadCronStoreFromDatabase(database.db, storeKey, {
+    write: (operation, operationLabel) =>
+      runOpenClawStateWriteTransaction(({ db }) => operation(db), { database }, { operationLabel }),
+    committed: () => noteCronJobsStoreCommit(storeKey),
+  });
+}
+
+export function loadCronJobsStoreSync(storePath: string): CronStoreFile {
+  return loadMutableCronStore(storePath).store;
 }

@@ -4,6 +4,7 @@ import type { AgentMessage } from "../../packages/agent-core/src/types.js";
 import type { RuntimeContextFragment } from "../agents/internal-runtime-context.js";
 import { isStringOption } from "../utils/string-readers.js";
 
+
 // Input provenance marks whether a user-role message actually came from an
 // external user, another session, or an internal system/tool handoff.
 const INPUT_PROVENANCE_KIND_VALUES = ["external_user", "inter_session", "internal_system"] as const;
@@ -375,7 +376,12 @@ export function annotateInterSessionPromptText(
   return `${prefix}\n${body}`;
 }
 
-
-// --- symbols restored (sandbox v5) ---
-
 export const MAIN_SESSION_RESTART_RECOVERY_SOURCE_TOOL = "main_session_restart_recovery" as const;
+
+export function isMainSessionRestartRecoveryInputProvenance(value: unknown): boolean {
+  const provenance = normalizeInputProvenance(value);
+  return (
+    provenance?.kind === "internal_system" &&
+    provenance.sourceTool?.toLowerCase() === MAIN_SESSION_RESTART_RECOVERY_SOURCE_TOOL
+  );
+}

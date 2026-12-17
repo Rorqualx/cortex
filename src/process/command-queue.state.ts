@@ -1,11 +1,8 @@
 // Capacity policy reads this state without importing the queue runtime.
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type {
-  CommandQueueAdmissionOptions,
-  CommandQueueEnqueueOptions,
-  CommandQueueWait,
-} from "./command-queue.types.js";
+import type { CommandQueueAdmissionOptions, CommandQueueWait } from "./command-queue.types.js";
 import { CommandLane, SUBAGENT_LANE_PREFIX, SWARM_LANE_PREFIX } from "./lanes.js";
+
 
 export function getDefaultLaneConcurrency(lane: string): number {
   if (lane === "restart-recovery") {
@@ -16,12 +13,6 @@ export function getDefaultLaneConcurrency(lane: string): number {
     : 1;
 }
 
-export type CommandLaneTaskMarker = Readonly<{
-  lane: string;
-  taskId: number;
-  generation: number;
-}>;
-
 export type QueuePriority = -1 | 0 | 1;
 
 const PRIORITY_HEAD_START_MS = 15_000;
@@ -30,7 +21,7 @@ export type QueueEntry = CommandQueueWait & {
   startedAt?: number;
   previous?: QueueEntry;
   next?: QueueEntry;
-  task: (marker: CommandLaneTaskMarker) => Promise<unknown>;
+  task: () => Promise<unknown>;
   resolve: (value: unknown) => void;
   reject: (reason?: unknown) => void;
   /** Monotonic enqueue time; wall-clock corrections must not reorder work. */
@@ -41,12 +32,6 @@ export type QueueEntry = CommandQueueWait & {
   taskIdentity?: CommandQueueAdmissionOptions["taskIdentity"];
   abortSignal?: AbortSignal;
   sessionTarget?: CommandQueueAdmissionOptions["sessionTarget"];
-  taskTimeoutMs?: number;
-  taskTimeoutProgressAtMs?: () => number | undefined;
-  taskTimeoutSubscribe?: CommandQueueEnqueueOptions["taskTimeoutSubscribe"];
-  taskTimeoutAbortSignal?: AbortSignal;
-  taskTimeoutAbortGraceMs?: number;
-  taskTimeoutReleaseSignal?: AbortSignal;
   onWait?: (waitMs: number, queuedAhead: number) => void;
   releaseQueuedAbort?: () => void;
 };
@@ -213,3 +198,9 @@ export function getQueueState() {
 export function normalizeLane(lane: string): string {
   return lane.trim() || CommandLane.Main;
 }
+
+export type CommandLaneTaskMarker = Readonly<{
+  lane: string;
+  taskId: number;
+  generation: number;
+}>;

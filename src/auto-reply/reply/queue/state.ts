@@ -3,9 +3,6 @@ import {
   readStringValue,
 } from "@openclaw/normalization-core/string-coerce";
 import { findModelInCatalog } from "../../../agents/model-catalog-lookup.js";
-import type { QueueMode } from "../../../../packages/gateway-protocol/src/schema/logs-chat.js";
-import { resolveGlobalMap } from "../../../shared/global-singleton.js";
-import { applyQueueRuntimeSettings } from "../../../utils/queue-helpers.js";
 import type { ModelCatalogEntry } from "../../../agents/model-catalog.types.js";
 import type { ModelFallbackRouteResolution } from "../../../agents/model-fallback.types.js";
 import {
@@ -27,8 +24,10 @@ import {
   type SessionTarget,
 } from "../../../sessions/session-controller.target.js";
 import { normalizeThinkLevel } from "../../thinking.js";
-import { completeFollowupRunLifecycle, completeFollowupRuns } from "./lifecycle.js";
+import { completeFollowupRunLifecycle } from "./lifecycle.js";
 import type { FollowupRun, InternalFollowupRun, QueueDropPolicy, QueueSettings } from "./types.js";
+import { resolveGlobalMap } from "../../../shared/global-singleton.js";
+import type { QueueMode } from "../../../../packages/gateway-protocol/src/schema/logs-chat.js";
 
 export const DEFAULT_QUEUE_DEBOUNCE_MS = 500;
 export const DEFAULT_QUEUE_CAP = 20;
@@ -295,8 +294,6 @@ export function refreshQueuedFollowupSession(params: {
   }
 }
 
-
-// --- symbol restored (sandbox r121, depth-walker) ---
 type FollowupQueueState = {
   abortController: AbortController;
   items: FollowupRun[];

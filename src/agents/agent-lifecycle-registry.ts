@@ -75,7 +75,6 @@ export {
   matchesAgentLifecycleBindingAsync,
   type AgentLifecycleBinding,
 } from "./agent-lifecycle-binding.js";
-import type { OpenClawStateDatabase } from "../state/openclaw-state-db-contract.js";
 
 const deletionQueues = resolveGlobalSingleton(
   Symbol.for("openclaw.agentDeletionQueues"),
@@ -544,17 +543,4 @@ export function isAgentDeletionBlocked(
     return getAgentDeletionJournalStatus(opened.db, agentId) !== "absent";
   }
   return getOrLoadAgentDeletionJournalStatus(statePath, agentId, () => undefined) !== "absent";
-}
-
-
-// --- symbol restored (sandbox r151) ---
-export function assertAgentDeletionAllowsMutation(
-  database: OpenClawStateDatabase,
-  agentId: string,
-): void {
-  const id = normalizeAgentId(agentId);
-  const journal = readAgentDeletionJournalInDatabase(database, id);
-  if (journal && !journal.cleanupCompleted) {
-    throw new Error(`Agent ${id} has pending deletion; retry after removal completes.`);
-  }
 }

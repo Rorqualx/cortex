@@ -1,6 +1,3 @@
-import type { ToolLoopWarning } from "./types.js";
-type InternalReadyToolCall = { toolCallId: string; args: unknown };
-import type { AfterToolOutcomeContext, InternalBeforeToolBatchResult, ToolLoopIntervention, ToolLoopRecoveryState } from "./types.js";
 import type {
   AgentLoopConfig,
   AgentMessage,
@@ -8,6 +5,7 @@ import type {
   AgentToolUpdateCallback,
   ToolResultContentSource,
 } from "./types.js";
+import type { ToolLoopWarning, InternalBeforeToolBatchResult, AfterToolOutcomeContext, ToolLoopRecoveryState, ToolLoopIntervention } from "./types.js";
 
 export type ObservedToolResultContentSource = ToolResultContentSource | "untrusted-memory";
 
@@ -257,20 +255,16 @@ export function acknowledgeInternalToolResult(value: object): void {
   acknowledge();
 }
 
+type InternalReadyToolCall = { toolCallId: string; args: unknown };
 
-// --- base-era symbol restored (sandbox experiment) ---
 export function getInternalBeforeToolBatch(agent: object): InternalBeforeToolBatchHook | undefined {
   return beforeToolBatchByAgent.get(agent);
 }
 
-
-// --- base-era symbols restored (sandbox experiment) ---
-
 export type InternalBeforeToolBatchHook = NonNullable<AgentLoopConfig["beforeToolBatch"]>;
+
 const beforeToolBatchByAgent = new WeakMap<object, InternalBeforeToolBatchHook>();
 
-
-// --- symbols restored (sandbox r126) ---
 export type InternalToolBatchLifecycle = {
   /**
    * Commit admitted calls in assistant order as they launch: prepared calls just
@@ -311,8 +305,6 @@ const toolBatchLifecycleByResult = new WeakMap<
   InternalToolBatchLifecycle
 >();
 
-
-// --- symbol restored (sandbox r134, generic-aware) ---
 export function appendToolLoopWarning<T extends AgentToolResult<unknown>>(
   result: T,
   warning: ToolLoopWarning,

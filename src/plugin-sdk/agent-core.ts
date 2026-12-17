@@ -123,6 +123,7 @@ export type {
   BranchSummaryResult,
   CompactionDetails,
   CompactionPreparation,
+  CompactionSummaryPrompt,
   CompactionResult,
   CompactionSettings,
   ContextUsageEstimate,
@@ -133,5 +134,3 @@ export type {
   ThinkingLevel,
   ToolExecutionMode,
 } from "../../packages/agent-core/src/index.js";
-
-export { type CompactionSummaryPrompt } from "../../packages/agent-core/src/index.js";

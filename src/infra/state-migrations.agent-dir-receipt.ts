@@ -3,7 +3,6 @@ import path from "node:path";
 import { replaceFileAtomicSync } from "@openclaw/fs-safe/atomic";
 import { isMissingPathError } from "./errno.js";
 import { isPathInside } from "./path-guards.js";
-import os from "node:os";
 
 export const LEGACY_AGENT_DIR_RECEIPT = ".legacy-agent-dir-migration.json";
 
@@ -88,11 +87,4 @@ export function legacyAgentQuarantineNotices(
       return [];
     }
   });
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function resolveLegacyStandaloneAgentDir(homedir: () => string = os.homedir): string {
-  return path.join(homedir(), ".openclaw", "agent");
 }

@@ -37,3 +37,4 @@ export {
   rewrapToolWithBeforeToolCallHook,
   wrapToolWithBeforeToolCallHook,
 } from "./agent-tools.before-tool-call.wrapper.js";
+export { recordAdjustedParamsForToolCall } from "./agent-tools.before-tool-call.state.js";

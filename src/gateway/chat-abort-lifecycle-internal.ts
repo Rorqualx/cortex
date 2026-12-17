@@ -10,8 +10,7 @@ import {
   type RpcSourceRef,
 } from "../sessions/session-controller.rpc-sources.js";
 import { settlesWithin } from "../shared/settle-within.js";
-import type { ChatAbortControllerEntry } from "./chat-abort.types.js";
-import { isFutureDateTimestampMs } from "@openclaw/normalization-core/number-coercion";
+
 
 /** Terminal outcome and physical persistence settle independently. */
 export function markChatAbortTerminalOutcome(entry: RpcSourceRef | undefined): void {
@@ -199,43 +198,4 @@ export function isChatAbortTerminalPersistenceSettled(entry: {
     entry.projectSessionTerminalPersistence === undefined &&
     !terminalPersistenceErrorByEntry.has(entry)
   );
-}
-
-export function removeChatAbortControllerEntry(
-  entries: Map<string, ChatAbortControllerEntry>,
-  runId: string,
-  expectedEntry?: ChatAbortControllerEntry,
-): boolean {
-  const entry = entries.get(runId);
-  if (!entry || (expectedEntry && entry !== expectedEntry)) {
-    return false;
-  }
-  const pending = entry.pendingTimeoutCompletion;
-  if (pending) {
-    if (isFutureDateTimestampMs(pending.expiresAtMs, { nowMs: Date.now() })) {
-      return false;
-    }
-    // Orphan cleanup must record the known timeout before revoking this exact receipt owner.
-    entry.pendingTimeoutCompletion = undefined;
-    pending.settle();
-    if (entries.get(runId) !== entry) {
-      return false;
-    }
-  }
-  if (entry.executionSettlement && !entry.executionSettlement.cleanupSettled) {
-    return false;
-  }
-  entries.delete(runId);
-  try {
-    entry.onRemoved?.();
-  } catch {
-    // Removal owns state cleanup even if a caller-provided release hook fails.
-  } finally {
-    const waiters = removalWaitersByEntry.get(entry);
-    removalWaitersByEntry.delete(entry);
-    for (const resolve of waiters ?? []) {
-      resolve();
-    }
-  }
-  return true;
 }

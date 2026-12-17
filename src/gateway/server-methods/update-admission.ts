@@ -3,43 +3,33 @@ import {
   errorShape,
   validateUpdateRunParams,
 } from "../../../packages/gateway-protocol/src/index.js";
-import type { PreparedCommandOwnerAuthority } from "../../auto-reply/command-owner-facts.js";
-import { UpdatePreMutationError } from "../../cli/update-cli/shared.js";
-import { isRestartEnabled } from "../../config/commands.flags.js";
-import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { formatInstallOwnerMessage, readInstallOwner } from "../../infra/install-owner.js";
 import { resolveOcmUpdateManager } from "../../infra/ocm-update-client.js";
 import { resolveOpenClawPackageRoot } from "../../infra/openclaw-root.js";
 import { tryProcessCwd } from "../../infra/safe-cwd.js";
 import { normalizeUpdateChannel } from "../../infra/update-channels.js";
-import { currentUpdateCheckLifecycle } from "../../infra/update-check-lifecycle.js";
-import { createUpdateErrorFact } from "../../infra/update-failure-facts.js";
 import { inspectImmutableInstall } from "../../infra/update-immutable-install.js";
-import { resolveStartupInstallStatus } from "../../infra/update-install-status.js";
-import {
-  createUpdatePreflightFailure,
-  UPDATE_HANDOFF_BEFORE_TRANSFER_DETAIL,
-  type UPDATE_PREFLIGHT_DETAILS,
-} from "../../infra/update-preflight-details.js";
-import type { UpdateRequester } from "../../infra/update-requester-authority.js";
-import { summarizeUpdateStepFailure, type UpdateRunRecord } from "../../infra/update-run-record.js";
-import {
-  recordUpdateRunDiagnosticsAsync as recordUpdateRunDiagnostics,
-  recordUpdateRunPhaseAsync as recordUpdateRunPhase,
-  recordUpdateRunStepAsync as recordUpdateRunStep,
-  finishUpdateRunAsync as finishUpdateRun,
-} from "../../infra/update-run-write.async.js";
-import { resolveUpdateInstallSurface } from "../../infra/update-runner-install-surface.js";
-import type { UpdateInstallSurface, UpdateRunResult } from "../../infra/update-runner-types.js";
-import {
-  createSystemPackageOwnershipInspection,
-  SystemPackageOwnershipError,
-} from "../../infra/update-system-package-ownership.js";
 import { updateInstallationMismatch } from "../../update/installation-identity.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { readGatewayRequestMutationAuthority } from "./session-mutation-guards.js";
 import type { GatewayRequestHandlerOptions } from "./types.js";
 import { assertValidParams } from "./validation.js";
+import type { UpdateRunRecord } from "../../infra/update-run-record.js";
+import type { UpdateRunResult, UpdateInstallSurface } from "../../infra/update-runner-types.js";
+import { SystemPackageOwnershipError, createSystemPackageOwnershipInspection } from "../../infra/update-system-package-ownership.js";
+import { createUpdateErrorFact } from "../../infra/update-failure-facts.js";
+import { recordUpdateRunDiagnosticsAsync as recordUpdateRunDiagnostics, recordUpdateRunPhaseAsync as recordUpdateRunPhase, recordUpdateRunStepAsync as recordUpdateRunStep, finishUpdateRunAsync as finishUpdateRun } from "../../infra/update-run-write.async.js";
+import { summarizeUpdateStepFailure } from "../../infra/update-run-record.js";
+import { createUpdatePreflightFailure, UPDATE_HANDOFF_BEFORE_TRANSFER_DETAIL } from "../../infra/update-preflight-details.js";
+import type { UPDATE_PREFLIGHT_DETAILS } from "../../infra/update-preflight-details.js";
+import { UpdatePreMutationError } from "../../cli/update-cli/shared.js";
+import { currentUpdateCheckLifecycle } from "../../infra/update-check-lifecycle.js";
+import { resolveStartupInstallStatus } from "../../infra/update-install-status.js";
+import { resolveUpdateInstallSurface } from "../../infra/update-runner-install-surface.js";
+import type { UpdateRequester } from "../../infra/update-requester-authority.js";
+import type { PreparedCommandOwnerAuthority } from "../../auto-reply/command-owner-facts.js";
+import type { OpenClawConfig } from "../../config/types.openclaw.js";
+import { isRestartEnabled } from "../../config/commands.flags.js";
 
 /** Native params are returned only when this request still belongs to the native updater. */
 export async function admitGatewayUpdateRequest(
@@ -146,8 +136,6 @@ export async function admitGatewayUpdateRequest(
 const IMMUTABLE_UPDATE_GUIDANCE =
   "Run openclaw update as the root installation owner outside the Gateway service cgroup. Native immutable activation requires an explicitly enabled adoption record; use openclaw update recover --root <installation-root> for retained recovery. Gateway update.run cannot acquire that external updater authority.";
 
-
-// --- symbol restored (sandbox r133) ---
 export function retainUpdateRequesterAuthority(
   requester: UpdateRequester | undefined,
   authority: PreparedCommandOwnerAuthority | undefined,
@@ -171,8 +159,8 @@ export function retainUpdateRequesterAuthority(
   };
 }
 
-
 type HandoffFailureKind = Extract<keyof typeof UPDATE_PREFLIGHT_DETAILS, `handoff-${string}`>;
+
 type HandoffFailureStage = "prepare" | "prepared" | "sentinel" | "transfer";
 
 function classifyHandoffFailure(
@@ -217,7 +205,6 @@ function classifyHandoffFailure(
   return "handoff-preparation-failed";
 }
 
-// --- symbol restored (sandbox r134) ---
 export async function createUnexpectedUpdateFailureResult(
   current: UpdateRunRecord,
   previous: UpdateRunResult,
@@ -271,8 +258,6 @@ export async function createUnexpectedUpdateFailureResult(
   return result;
 }
 
-
-// --- symbol restored (sandbox r134) ---
 export async function recordHandoffFailure(
   runId: string,
   error: unknown,
@@ -334,8 +319,6 @@ export async function recordHandoffFailure(
   };
 }
 
-
-// --- symbol restored (sandbox r136) ---
 export async function resolveGatewayUpdateAdmission(runId: string, timeoutMs?: number) {
   await recordUpdateRunStep(runId, { step: "installation-inspection", status: "in_progress" });
   const { root, status } = await currentUpdateCheckLifecycle().run((signal) =>
@@ -369,8 +352,6 @@ export async function resolveGatewayUpdateAdmission(runId: string, timeoutMs?: n
   return { status, installSurface };
 }
 
-
-// --- symbol restored (sandbox r136) ---
 export async function reportImmutableGatewayUpdateRefusal(
   runId: string,
   installSurface: Extract<UpdateInstallSurface, { kind: "immutable" }>,

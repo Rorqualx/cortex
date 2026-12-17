@@ -69,35 +69,3 @@ export function createAcceptedChatSendRetry(params: {
     }
   };
 }
-
-
-// --- symbols restored (sandbox v5) ---
-
-export async function runAcceptedChatSendDispatch<T>(params: {
-  operation: () => Promise<T>;
-  waitForRetry: (error: unknown) => Promise<void>;
-  classify: (error: unknown) => AcceptedChatSendFailureDisposition;
-}): Promise<T> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await params.operation();
-    } catch (error) {
-      if (
-        attempt >= ACCEPTED_CHAT_SEND_MAX_DISPATCH_ATTEMPTS ||
-        params.classify(error) !== "retry"
-      ) {
-        throw error;
-      }
-      await params.waitForRetry(error);
-    }
-  }
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function shouldRetainAcceptedChatSendRetryIdentity(
-  disposition: AcceptedChatSendFailureDisposition,
-): boolean {
-  return disposition !== "reconcile";
-}

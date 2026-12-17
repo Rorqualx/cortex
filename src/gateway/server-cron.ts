@@ -602,10 +602,10 @@ export function buildGatewayCronService(params: {
       if (evt.action === "finished") {
         dispatchGatewayCronFinishedNotifications({
           evt,
-          job,
-          deps: params.deps,
-          logger: cronServiceLogger,
+          job: jobSnapshot,
+          ...eventContext,
           resolveCronAgent,
+          logger: cronServiceLogger,
           webhookToken: params.cfg.cron?.webhookToken,
           ssrfPolicy: webhookSsrfPolicy,
         });

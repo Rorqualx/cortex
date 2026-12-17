@@ -13,13 +13,4 @@ export function systemOwnedDeclarationKeyNamespace(
   return SYSTEM_OWNED_DECLARATION_PREFIXES.find((prefix) => declarationKey?.startsWith(prefix));
 }
 
-
-// --- symbol restored (sandbox r146) ---
-export function isSystemMonitorDeclaration(declarationKey: string | undefined): boolean {
-  // Imported heartbeat tasks remain operator-editable; only monitors are config-owned.
-  return declarationKey?.startsWith(HEARTBEAT_DECLARATION_PREFIX) === true;
-}
-
-
-// --- symbol restored (sandbox r148) ---
 export const HEARTBEAT_DECLARATION_PREFIX = "heartbeat:";

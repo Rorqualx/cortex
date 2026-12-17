@@ -17,7 +17,6 @@ import {
 import { resolvePinnedMainDmOwnerFromAllowlist } from "../security/dm-policy-shared.js";
 import { deriveSessionChatTypeFromKey } from "../sessions/session-chat-type-shared.js";
 
-
 /** Routing policy derived from config and the source session for an event. */
 export type EventSessionRoutingPolicy = {
   mainKey?: string;
@@ -232,23 +231,4 @@ export function resolveEventSessionKeyForPolicy(
     return cronScoped;
   }
   return resolveMainScopedEventSessionKey({ sessionKey, policy }) ?? sessionKey;
-}
-
-export function scopedHeartbeatWakeOptionsForPolicy<T extends object>(
-  sessionKey: string,
-  wakeOptions: T,
-  policy?: EventSessionRoutingPolicy,
-): T | (T & { sessionKey: string }) | (T & { agentId: string }) {
-  const cronScoped = resolveEventSessionKey(sessionKey, policy?.mainKey, policy?.sessionScope);
-  if (cronScoped === sessionKey) {
-    const mainScoped = resolveMainScopedEventSessionKey({ sessionKey, policy });
-    if (mainScoped) {
-      if (mainScoped === "global") {
-        const agentId = parseAgentSessionKey(sessionKey)?.agentId;
-        return agentId ? { ...wakeOptions, agentId } : wakeOptions;
-      }
-      return { ...wakeOptions, sessionKey: mainScoped };
-    }
-  }
-  return scopedHeartbeatWakeOptions(sessionKey, wakeOptions, policy?.mainKey, policy?.sessionScope);
 }

@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import { captureRequesterOrigin } from "../agents/requester-origin.js";
 import {
   bindSessionPendingInputSources,
-  persistSessionTranscriptTurn,
   withSessionPendingInputPersistence,
   type TranscriptEntryAnchor,
 } from "../config/sessions/session-accessor.js";
@@ -12,8 +11,6 @@ import {
   readSessionPendingInputRequesterOrigin,
   readWithdrawnSessionPendingInputId,
 } from "../config/sessions/session-accessor.pending-inputs.js";
-import { readWithdrawnSessionPendingInputId } from "../config/sessions/session-accessor.pending-inputs.js";
-import type { SessionTranscriptTurnPersistOptions } from "../config/sessions/session-accessor.types.js";
 import {
   registerUserTurnInputActor,
   withSessionInputActor,
@@ -23,9 +20,6 @@ import {
   composeSessionSourceAssertion,
   createDynamicSessionSourceAssertion,
 } from "../config/sessions/session-source-authority.js";
-import { createDynamicSessionSourceAssertion } from "../config/sessions/session-source-authority.js";
-import { readActiveTranscriptEntryAnchorAsync } from "../config/sessions/session-transcript-anchor-read.js";
-import { waitForSessionTranscriptProjection } from "../config/sessions/session-transcript-reconcile.js";
 import { runInDetachedAsyncContext } from "../shared/detached-async-context.js";
 import { cancelSelfSnooze, isOriginalVisibleUserInput } from "./session-self-snooze.js";
 import type { PersistedUserTurnMessage } from "./user-turn-input.types.js";
@@ -61,8 +55,16 @@ import {
   resolveUserTurnTranscriptTarget,
   type CommittedUserTurnTranscript,
 } from "./user-turn-transcript.persistence.js";
-import type { CreateUserTurnTranscriptRecorderParams, NativeSteerInputIdentity, UserTurnMessagePersistenceParams, UserTurnTranscriptAdmissionReceipt, UserTurnOriginalInputCommit, UserTurnTranscriptPersistResult, UserTurnTranscriptFileTarget, UserTurnTranscriptRecorder, UserTurnTranscriptTarget, UserTurnTranscriptUpdateMode } from "./user-turn-transcript.types.js";
-import type { PersistedUserTurnMessage } from "./user-turn-input.types.js";
+import type {
+  CreateUserTurnTranscriptRecorderParams,
+  NativeSteerInputIdentity,
+  UserTurnTranscriptAdmissionReceipt,
+  UserTurnOriginalInputCommit,
+  UserTurnTranscriptPersistResult,
+  UserTurnTranscriptRecorder,
+  UserTurnTranscriptTarget,
+  UserTurnTranscriptUpdateMode,
+} from "./user-turn-transcript.types.js";
 
 export type { UserTurnTranscriptRecorder } from "./user-turn-transcript.types.js";
 
@@ -99,92 +101,6 @@ export function bindDeferredUserTurnAdmission(
   admission: DeferredUserTurnAdmission = {},
 ): void {
   deferredAdmissionBinders.get(recorder)?.(admission);
-}
-
-// A file target carries an explicit `transcriptPath`; the store target never
-// does. Discriminating on the field keeps the two persistence paths separate.
-function isUserTurnTranscriptFileTarget(
-  target: UserTurnTranscriptTarget,
-): target is UserTurnTranscriptFileTarget {
-  return "transcriptPath" in target;
-}
-
-// Explicit-file persistence: write the user turn straight to the caller's
-// transcript file via the session accessor's explicit-`sessionFile` branch,
-// bypassing store resolution (which would route the turn into SQLite instead).
-async function persistUserTurnTranscriptToFile(params: {
-  target: UserTurnTranscriptFileTarget;
-  message: PersistedUserTurnMessage;
-  updateMode: UserTurnTranscriptUpdateMode;
-  beforeMessageWrite?: UserTurnMessagePersistenceParams["beforeMessageWrite"];
-}): Promise<UserTurnTranscriptPersistResult | undefined> {
-  const { target } = params;
-  const turn = await persistSessionTranscriptTurn(
-    {
-      sessionFile: target.transcriptPath,
-      sessionKey: target.sessionKey ?? "",
-      ...(target.agentId ? { agentId: target.agentId } : {}),
-      ...(target.sessionId ? { sessionId: target.sessionId } : {}),
-    },
-    {
-      ...(target.cwd ? { cwd: target.cwd } : {}),
-      ...(target.config
-        ? { config: target.config as SessionTranscriptTurnPersistOptions["config"] }
-        : {}),
-      updateMode: params.updateMode,
-      messages: [
-        {
-          message: params.message,
-          idempotencyLookup: "scan",
-          prepareMessageAfterIdempotencyCheck: (candidate) =>
-            preparePersistedUserTurnMessageForTranscriptWrite(
-              candidate as PersistedUserTurnMessage,
-              {
-                ...(target.agentId ? { agentId: target.agentId } : {}),
-                ...(target.sessionKey ? { sessionKey: target.sessionKey } : {}),
-                ...(params.beforeMessageWrite
-                  ? { beforeMessageWrite: params.beforeMessageWrite }
-                  : {}),
-              },
-            ),
-        },
-      ],
-    },
-  );
-  let appended = turn.messages[0] as
-    | {
-        anchor?: Omit<UserTurnTranscriptAdmissionReceipt, "logicalTurnId" | "role">;
-        appended: boolean;
-        messageId: string;
-        message: PersistedUserTurnMessage;
-      }
-    | undefined;
-  if (appended && !appended.anchor && appended.message.role === "user" && target.sessionId) {
-    const anchorScope = {
-      sessionId: target.sessionId,
-      sessionKey: target.sessionKey ?? "",
-      ...(target.agentId ? { agentId: target.agentId } : {}),
-    };
-    await waitForSessionTranscriptProjection(anchorScope);
-    const anchor = await readActiveTranscriptEntryAnchorAsync({
-      ...anchorScope,
-      entryId: appended.messageId,
-    });
-    appended = anchor ? { ...appended, anchor } : appended;
-  }
-  if (!appended?.anchor || appended.message.role !== "user") {
-    return undefined;
-  }
-  return {
-    ...appended,
-    admission: {
-      ...appended.anchor,
-      logicalTurnId: randomUUID(),
-      role: "user",
-    },
-    sessionEntry: undefined,
-    sessionFile: target.transcriptPath,
-  };
 }
 
 export function createUserTurnTranscriptRecorder(
@@ -487,15 +403,7 @@ export function createUserTurnTranscriptRecorder(
       return persistedResult;
     }
     const persistencePromise = (async () => {
-      if (
-        !options.message &&
-        committedInput &&
-        resolvedPersistenceTarget &&
-        // Fork: file targets never stage pending input (see stageApproved), so a
-        // committed-input resolve is store-backed by construction; the guard also
-        // satisfies upstream's stricter PersistUserTurnTranscriptParams type.
-        !isUserTurnTranscriptFileTarget(resolvedPersistenceTarget)
-      ) {
+      if (!options.message && committedInput && resolvedPersistenceTarget) {
         const result = await resolveCommittedUserTurnTranscript(committedInput, {
           ...resolvedPersistenceTarget,
           logicalTurnId,
@@ -546,14 +454,6 @@ export function createUserTurnTranscriptRecorder(
           candidate.idempotencyKey === message?.idempotencyKey
             ? recorder.assertOriginalInputCommit
             : undefined;
-        if (isUserTurnTranscriptFileTarget(resolvedTarget)) {
-          return await persistUserTurnTranscriptToFile({
-            target: resolvedTarget,
-            message: candidate,
-            updateMode: candidateUpdateMode,
-            ...(params.beforeMessageWrite ? { beforeMessageWrite: params.beforeMessageWrite } : {}),
-          });
-        }
         const persist = () =>
           persistUserTurnInput(recorder, {
             ...resolvedTarget,
@@ -699,12 +599,6 @@ export function createUserTurnTranscriptRecorder(
             acceptedPendingInputId ??= receipt.inputId;
             adoptPendingInput(receipt);
           };
-          // Fork: explicit-file targets have no session store to hold durable
-          // pending input; their turns persist straight to the transcript file
-          // via the persistUserTurnTranscriptToFile branch instead.
-          if (isUserTurnTranscriptFileTarget(target)) {
-            return false;
-          }
           pendingInput = await stageUserTurnPendingInput(recorder, target, {
             ...options,
             runId,

@@ -32,6 +32,7 @@ import { resolveDefaultModelForAgent } from "./model-selection-config.js";
 import { resolveOpenAIModelRoutes } from "./openai-model-routes.js";
 import { canonicalizeProviderModelId } from "./provider-model-route.js";
 
+
 /** Canonical provider id for OpenAI-hosted model routes. */
 export const OPENAI_PROVIDER_ID = "openai";
 
@@ -178,9 +179,6 @@ export function modelSelectionShouldEnsureCodexPlugin(params: {
   );
 }
 
-
-// --- symbols restored (sandbox v5) ---
-
 export function resolveOpenAIRuntimeProvider(params: {
   provider: string;
   harnessRuntime?: string;
@@ -192,9 +190,6 @@ export function resolveOpenAIRuntimeProvider(params: {
 }): string {
   return isOpenAIProvider(params.provider) ? OPENAI_PROVIDER_ID : params.provider;
 }
-
-
-// --- symbols restored (sandbox v5) ---
 
 export function listOpenAIAuthProfileProvidersForAgentRuntime(params: {
   provider: string;
@@ -208,9 +203,6 @@ export function listOpenAIAuthProfileProvidersForAgentRuntime(params: {
   return [OPENAI_PROVIDER_ID];
 }
 
-
-// --- symbols restored (sandbox v5) ---
-
 export function resolveContextConfigProviderForRuntime(params: {
   provider: string;
   runtimeId?: string;
@@ -218,9 +210,6 @@ export function resolveContextConfigProviderForRuntime(params: {
 }): string {
   return isOpenAIProvider(params.provider) ? OPENAI_PROVIDER_ID : params.provider;
 }
-
-
-// --- symbols restored (sandbox v5) ---
 
 export function resolveSelectedOpenAIRuntimeProvider(params: {
   provider: string;

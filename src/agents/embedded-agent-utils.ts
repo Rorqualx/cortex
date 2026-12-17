@@ -583,4 +583,3 @@ export function extractThinkingFromTaggedStream(
   }
   return text.slice(state.lastTag.end).trim();
 }
-

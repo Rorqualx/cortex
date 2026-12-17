@@ -6,6 +6,7 @@ import { matchesStarSegments } from "../shared/star-pattern.js";
 import type { McpServerCatalog, McpToolCatalog } from "./agent-bundle-mcp-catalog.types.js";
 import { safeToolNameCandidate } from "./agent-bundle-mcp-names.js";
 
+
 /** Match the documented MCP tool-filter glob syntax: exact text plus `*`. */
 function matchesMcpToolFilterPattern(pattern: string, value: string): boolean {
   const trimmed = pattern.trim();
@@ -116,9 +117,6 @@ export function createMcpToolFilter(
     (!toolFilter?.include?.length || include.some((matches) => matches(toolName))) &&
     !exclude.some((matches) => matches(toolName));
 }
-
-
-// --- symbols restored (sandbox v5) ---
 
 export function isMcpToolAllowed(
   toolFilter: McpServerToolFilterConfig | undefined,

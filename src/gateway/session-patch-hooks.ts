@@ -1,6 +1,8 @@
 // Publishes internal mutation notifications after Gateway session patch calls.
-import type { SessionPatchHookEvent } from "../hooks/internal-hooks.js";
-import type { SessionPatchHookContext } from "../hooks/internal-hooks.js";
+import type {
+  SessionPatchHookContext,
+  SessionPatchHookEvent,
+} from "../hooks/internal-hook-types.js";
 import {
   hasInternalHookListeners,
   omitHookSessionOperatorSources,

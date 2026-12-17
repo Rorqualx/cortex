@@ -312,7 +312,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent, agent-version-48
   c4271ef24258ea0af60ecb090554a6f2c58b3ac00ae648e0a7273f9ba080341e: [
     "agent",
-    "8d7233a304f9736122126b1998e5477af894841415f6205344cf49f108e242a7",
+    "89abf119b51056e0468ad6e2c52d08a231877128e45295c7bc4346ef81fb3243",
     [
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
       26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
@@ -323,7 +323,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-1, agent-version-2, agent-version-3, agent-version-4, agent-version-5, agent-version-6, agent-version-7, agent-version-8, agent-version-9, agent-version-10, agent-version-11, agent-version-12, agent-version-13, agent-version-14, agent-version-15, agent-version-16, agent-version-17
   "0d8863d033ed867b9e5410fbf5653fff5668cde5bc9933efdc54a948ef28b3a7": [
     "agent-version-1",
-    "d149783528815bb106e14bb3dcc2bb38a42162a814c05524155a7bef770fc911",
+    "0ac0c6eca2bd401dba88942343f73a31b0c1fa320b4ef72672a421775667f341",
     [
       0, 2, 3, 4, 5, 6, 62, 63, 9, 10, 64, 65, 13, 14, 66, 16, 67, 18, 19, 20, 21, 23, 26, 68, 28,
       69, 70, 71, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 48, 74, 50, 51, 52, 53, 54,
@@ -334,7 +334,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-18, agent-version-19, agent-version-20
   "987c7895f0acfaa27bdd4af5532a6a9d7364cbbefe8fe63fa9775b9520b25f85": [
     "agent-version-18",
-    "9ba88aacab5e6584ae924e65888c45752785c5f5e09be501f1a34694ccf1c28b",
+    "516c6a0cbc9a63134e84a65c3af806fbc6b526292c614c84109f4a2b2c106afc",
     [
       0, 2, 3, 4, 5, 6, 62, 63, 9, 10, 64, 65, 13, 14, 66, 16, 67, 18, 19, 20, 21, 23, 26, 68, 28,
       69, 70, 31, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 48, 74, 50, 51, 52, 53, 54,
@@ -345,7 +345,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-21
   "7a92498057481f996a0c0716dd078ea69694645fbdb3a011dadaee411478b7ad": [
     "agent-version-21",
-    "4c86f56b4c68b0c57fdc48196296c6b49d7161a55ff717aed1cdcf2f35162450",
+    "fd83bd56e757e27046bc16f16e0dfd056a4bdb4c187672807f9286089fd4c130",
     [
       0, 2, 3, 4, 5, 6, 62, 63, 9, 10, 64, 65, 13, 14, 66, 16, 67, 18, 19, 20, 21, 22, 23, 26, 68,
       78, 69, 79, 31, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 48, 80, 50, 51, 52, 53,
@@ -356,7 +356,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-22
   "789a67b22bc47d0b58acb19a6041b3ba55bd68c7e7271a4043573739edae02d1": [
     "agent-version-22",
-    "37011654a7398ffb0f25195182f6d0c9554ca21d52febbf263e1684233932202",
+    "1571750d60d036d5b09e53c9d062396551d72f79642ee52ae104e9213da8592c",
     [
       0, 2, 3, 4, 5, 6, 62, 63, 9, 10, 64, 65, 13, 14, 66, 16, 67, 18, 19, 20, 21, 22, 23, 26, 68,
       78, 69, 79, 31, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 81, 82, 80, 50, 51, 52,
@@ -367,7 +367,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-23
   dd91f9df477a6b80f156003269b951f0d4e55d62e6dec37ad23dc909ed61f71f: [
     "agent-version-23",
-    "01b71407b9373eafc071cdb6fcdc30975908775f253bf281efafa0699a139601",
+    "4cd5cf45ce55fd199d3025021381ad10187c3a5db5340aec56aa108c5a315611",
     [
       0, 2, 3, 4, 5, 6, 62, 63, 9, 10, 11, 65, 13, 14, 83, 16, 67, 18, 19, 20, 21, 22, 23, 26, 68,
       78, 69, 79, 31, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 80, 50, 51, 52,
@@ -378,7 +378,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-24
   "9b51fb6f3b7692ed5b1d114c9123184aacb35d5c8450f896b5d289fd46f0ae60": [
     "agent-version-24",
-    "eb78d6c4a096053a2802216c34af1c153b0fb637586cc9a5746439acc582f7c1",
+    "7ba969c7ed61eb3596c809150d7c46676bfb3d8310052ca5f07141762b345e9b",
     [
       0, 2, 3, 4, 5, 6, 62, 63, 9, 10, 11, 65, 13, 14, 83, 16, 67, 18, 19, 20, 21, 22, 23, 25, 26,
       68, 78, 69, 85, 31, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 80, 50, 51,
@@ -389,7 +389,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-25
   "17cbb50319db12e22248e0397cb068ce670687a96328f502ce3577e4798ae299": [
     "agent-version-25",
-    "341704ebcd4a6b9b0e561cf60c81cfb78ba46f42ddf46ba5e5e47d3d0e6d44f8",
+    "f4118fc6b09e2d36542335eec66c82e9846b7f50e69e56076814dea6e1244aeb",
     [
       0, 2, 3, 4, 5, 6, 62, 63, 9, 10, 11, 65, 13, 14, 83, 16, 67, 18, 19, 20, 21, 22, 23, 25, 26,
       68, 28, 69, 86, 31, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 74, 50, 51,
@@ -400,7 +400,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-26
   ff21eb3fb5a5836d520af3ea0777944cbcfa61aff52a64d0726a4d6b527823c3: [
     "agent-version-26",
-    "902853dc197952ef23145445d0b1f589cc834982f885f96a7c51a85d312d30a2",
+    "86dbc086643d83045d9397da12e5e7a5d197b08a10a8aea4942ee7473f03d9ee",
     [
       0, 2, 3, 4, 5, 6, 87, 63, 9, 10, 11, 65, 13, 14, 83, 16, 67, 18, 19, 20, 21, 22, 23, 25, 26,
       68, 28, 69, 88, 31, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 74, 50, 51,
@@ -411,7 +411,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-27
   "227fcd299f5dfd3012abd0f110cd028ba6add9155bc74e2e558aadeae2761349": [
     "agent-version-27",
-    "3bde2e8aa7a47895656fc0dfd4d444e7cb19b6e8c84c7189f0f90fa4b5d34276",
+    "40d0b84e2467b65ff57c4e8171af1a6b0cc54e0e1b5602b6abbe53fc8c10e151",
     [
       0, 2, 3, 4, 5, 6, 7, 63, 9, 10, 11, 65, 13, 14, 83, 16, 67, 18, 19, 20, 21, 22, 23, 25, 26,
       68, 28, 69, 88, 31, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 74, 50, 51,
@@ -422,7 +422,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-28
   b2e17ebad450773253e5dddaeb87e6baef26b1c20a48982ed9df7ffea4210511: [
     "agent-version-28",
-    "47ea073463143358ab6ac719670a7863495746c118a2bb95972e8e661c4c7d14",
+    "a48c6c4d7bc63bb0c14eb2010893f31aa216e4a0ee135e40c81598a39c64b61f",
     [
       0, 2, 3, 4, 5, 6, 7, 63, 9, 10, 11, 12, 13, 14, 83, 16, 67, 18, 19, 20, 21, 22, 23, 25, 26,
       68, 28, 69, 88, 31, 72, 33, 73, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
@@ -433,7 +433,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-29
   abf65b8c18ccb84f0e65b8e4faa6fef6abc23b6bab5e93086339f640d2146082: [
     "agent-version-29",
-    "2bb50bae8fe5137ad21ca6e000fcb47ea03c0b9bbafbbaf01d8725fe4c610df2",
+    "ede47c9558c7c22dfd89ed56f0bc28a9d22e512aa69af0ae3acacc989337dc0e",
     [
       0, 2, 3, 4, 5, 6, 7, 63, 9, 10, 11, 12, 13, 14, 83, 16, 67, 18, 19, 20, 21, 22, 23, 25, 26,
       68, 28, 69, 90, 31, 72, 33, 34, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
@@ -444,7 +444,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-30
   dbab54723ad6be5e0146085df0789ef92d03b867c53bed915d804fb4c60b3068: [
     "agent-version-30",
-    "ee6add6a3e1808beef67a4ed5f55876fe084aa48a1b2c24820a1efe0cfc32f20",
+    "afa4044fdeabdb3042002c27a39be73d1f2edf8c4135515266cf6613adc7f0ba",
     [
       0, 2, 3, 4, 5, 6, 7, 63, 9, 10, 11, 12, 13, 14, 83, 16, 67, 18, 19, 20, 21, 22, 23, 25, 26,
       68, 28, 69, 90, 31, 72, 33, 34, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
@@ -455,7 +455,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-31, agent-version-32, agent-version-33, agent-version-34, agent-version-35, agent-version-36
   "57f4523156caf6b8446afbd95e0fede01f1c917771242cd05c61c1b48b7e157e": [
     "agent-version-31",
-    "c3637b468c3ff1e989a452ef33bc95d4ace36e0f9bd2357200e2bdfdc4210f36",
+    "4ac0d88399760668d6021213299ff6897bcfd672d2373d5c47b6f0afa31e04a1",
     [
       0, 2, 3, 4, 5, 6, 7, 63, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26,
       68, 28, 69, 90, 31, 72, 33, 34, 35, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
@@ -466,7 +466,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-37, agent-version-38
   "9ffa671518cafee606f88dd17bfdfa9792d9deece5f6773e3cae4de2c10fc84b": [
     "agent-version-37",
-    "5208a6dd318ceb40226e940fea94f8c6a2455024c6378e29a0afbc1cae63ce95",
+    "08f828422ad38a4ad92a46abdd793fd45ce6c9e09e72d83177130079588ea41e",
     [
       0, 2, 3, 4, 5, 6, 7, 63, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26,
       68, 28, 69, 90, 31, 72, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
@@ -477,7 +477,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-39
   a67326c9ddb50583c3b76b9854324d6a42a4d94b87b6aa2285cefb42a9ff1f27: [
     "agent-version-39",
-    "289483f45684ad60cd11921f146bdd43a3aa192ea50e8912bc5d02935b84dd02",
+    "4a73468ea8dc4b374449c5a8455df0b5b161d9028d4e8a925763d6805dee8664",
     [
       0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27,
       28, 69, 90, 31, 72, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
@@ -488,7 +488,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-40
   "4000b93c887a95d954a139e5d78b74e06586e65f8e9dda9d8ffab73b61ee5568": [
     "agent-version-40",
-    "15160ea2bd8ba366f4d856ea8602482160961ee75f86d81cb374dae0b8929154",
+    "d84ecca0d1e44048fac7058389b356bb26e83c05c99631f5f2cbf5d442cf04f4",
     [
       0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
       27, 28, 69, 90, 31, 72, 33, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
@@ -499,7 +499,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-41
   "91916d079ab20e9e5fd2380d0ec99561d144fed2d0eeca7324d370f295a7205a": [
     "agent-version-41",
-    "a89f481bf1b249acf3e620d7d423ff1249d4bcc03683753041e5ca088b2827cd",
+    "6b80dff64cad8216687329ec4a9685348b511986ca622623406f44a8164b118b",
     [
       0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
       27, 28, 69, 90, 31, 72, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
@@ -510,7 +510,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-42
   afcfcf93ca60eab84c0b9c33cd6d8d342d42ad526e10371f9f43a3d201a5a28e: [
     "agent-version-42",
-    "abb99701f9ed6801008693821f9c9583c34d693ee383293fc1f45ea246cc4755",
+    "8e70873f6fddd58ffc765c3786c293164dfe8ad7754ae73272875acbae360fc7",
     [
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
       26, 27, 28, 69, 90, 31, 72, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
@@ -521,7 +521,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-43
   dbfb977f921cbd823f4c51fd2d33f1d5bca0d09e35dfaf3f148b0ac6e11a38cb: [
     "agent-version-43",
-    "2ac2a9c90c874e1433a8eb214f56901a34a25936087be04e380fd42df830a23e",
+    "ae963123e7fcc3059134c666528fae3f891d1adcf3d6d34688e75a04b2e77467",
     [
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
       26, 27, 28, 69, 90, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
@@ -532,7 +532,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-44
   "8b4399730f3a96d1450de6aa72b44698a4acef4d9a04d1199556ffec719e3007": [
     "agent-version-44",
-    "2fb649726248786ede6aec046394ac74e6395e124f958a6cbd1cfd199c57090c",
+    "b4be28f55b8e808c5f673000b7477f24cf0b5a8da1867ed40c1a19bf42f80910",
     [
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
       26, 27, 28, 29, 90, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
@@ -543,7 +543,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-version-45, agent-version-46, agent-version-47
   "65c1c5835f052dc3b3373ed6ed87208f621976af44b26eda7edcf656f3ca4d55": [
     "agent-version-45",
-    "7d537c6dbd615754b3825d2dc7987ccee9f13c2c6f00eb61cbf7afb4d73cf64b",
+    "57b5370fb5d03d95b1bdfb80e33fab0ae9deb514f6a1fd84c6e6d10c1bac1a46",
     [
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
       26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
@@ -554,7 +554,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
   // agent-v14-core
   "067f95cffb76737d9084b726b640bc79b266b19279e6b1a3d2322d0e298c6ab6": [
     "agent-v14-core",
-    "e16640dfce43f9c9dd7cf96a5eae58c57cacca3c18e4f32970a50d06e04bb6ac",
+    "14b30834a4c01ee92da4b3390aebbd49d9a8f4d0fb3a40fb517b8093ffb11c76",
     [
       0, 2, 3, 6, 62, 63, 9, 10, 64, 65, 13, 14, 66, 16, 67, 18, 19, 20, 21, 23, 26, 68, 28, 70, 71,
       72, 37, 38, 40, 41, 42, 43, 44, 45, 46, 48, 74, 50, 51, 52, 53, 54, 55, 75, 76, 77, 61,

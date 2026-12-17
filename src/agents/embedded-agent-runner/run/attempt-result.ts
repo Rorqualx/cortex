@@ -42,6 +42,8 @@ import { readSubscriptionCompletionEvidence } from "./subscription-completion-ev
 import { shouldDeferHooksForSupersededPreparedRuntime } from "./superseded-runtime-recovery.js";
 import type { EmbeddedRunAttemptResult } from "./types.js";
 
+type EmbeddedAttemptSubscription = ReturnType<typeof subscribeEmbeddedAgentSession>;
+
 /** Keeps attempt-owned state available while retry attempts replace their result object. */
 export function createAttemptCarryover() {
   let latestMcpAppChannelView: EmbeddedRunAttemptResult["latestMcpAppChannelView"];
@@ -67,9 +69,7 @@ export function createAttemptCarryover() {
 }
 
 export type EmbeddedRunAttemptWithReceiptEvidence = EmbeddedRunAttemptResult & {
-  // Fork: the frozen subscriber never populates answer segments (only the kept
-  // answer); the optional field keeps upstream's recovery code and tests shared.
-  answerSegments?: EmbeddedAgentSubscribeState["answerSegments"];
+  answerSegments?: EmbeddedAttemptSubscription["answerSegments"];
   keptAnswer?: CompletedAssistantAnswer;
   successfulNestedToolNames?: string[];
 };
@@ -370,11 +370,10 @@ export function completeEmbeddedAttemptResult(
     replayMetadata,
     currentAttemptReplayMetadata,
     assistantTurns: subscription.getAssistantTurnCount(),
-    answerSegments: subscription.answerSegments,
-    keptAnswer: subscription.getKeptAnswer(),
     setTerminalLifecycleMeta,
     bootstrapPromptWarningSignaturesSeen: bootstrapPromptWarning.warningSignaturesSeen,
     bootstrapPromptWarningSignature: bootstrapPromptWarning.signature,
+    answerSegments: subscription.answerSegments,
     latestMcpAppChannelView: subscription.getLatestMcpAppChannelView(),
     latestMcpConnectAction: subscription.getLatestMcpConnectAction(),
     lastAssistantTextMessageIndex: subscription.getLastAssistantTextMessageIndex(),

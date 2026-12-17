@@ -10,9 +10,6 @@ export function captureMcpFormRequester(sessionKey?: string): McpAppRequesterIde
   return profileId ? { kind: "gateway-profile", profileId } : undefined;
 }
 
-
-// --- symbols restored (sandbox v5) ---
-
 export function createMcpFormToolPreparer(
   origin: Pick<
     McpAppFormOrigin,

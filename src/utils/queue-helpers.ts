@@ -10,32 +10,6 @@ export function countPendingQueueItems<T>(items: readonly T[], inFlight?: Readon
   return items.reduce((count, item) => count + (inFlight.has(item) ? 0 : 1), 0);
 }
 
-export function applyQueueRuntimeSettings<TMode extends string>(params: {
-  target: {
-    mode: TMode;
-    debounceMs: number;
-    cap: number;
-    dropPolicy: QueueDropPolicy;
-  };
-  settings: {
-    mode: TMode;
-    debounceMs?: number;
-    cap?: number;
-    dropPolicy?: QueueDropPolicy;
-  };
-}): void {
-  params.target.mode = params.settings.mode;
-  params.target.debounceMs =
-    typeof params.settings.debounceMs === "number"
-      ? Math.max(0, params.settings.debounceMs)
-      : params.target.debounceMs;
-  params.target.cap =
-    typeof params.settings.cap === "number" && params.settings.cap > 0
-      ? Math.floor(params.settings.cap)
-      : params.target.cap;
-  params.target.dropPolicy = params.settings.dropPolicy ?? params.target.dropPolicy;
-}
-
 export function applyQueueDropPolicy<T>(params: {
   queue: {
     items: T[];
@@ -118,16 +92,4 @@ export function buildCollectPrompt<T>(params: {
     blocks.push(params.renderItem(item, idx));
   });
   return blocks.join("\n\n");
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function removeQueuedItemsByRef<T>(items: T[], processed: readonly T[]): void {
-  for (const item of processed) {
-    const idx = items.indexOf(item);
-    if (idx !== -1) {
-      items.splice(idx, 1);
-    }
-  }
 }

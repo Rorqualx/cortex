@@ -24,6 +24,7 @@ import type { AgentTurnTimingTracker } from "./agent-runner-turn-timing.js";
 import type { CurrentTurnImages } from "./current-turn-images.js";
 import type { FollowupRun } from "./queue.js";
 import type { DirectBlockDelivery } from "./reply-delivery.js";
+import type { PreparedCandidateModelProfile } from "../../agents/model-profile.types.js";
 
 type AgentFallbackRunContext = {
   preparedRunAdmission: PreparedAgentRunAdmission;
@@ -59,7 +60,8 @@ export type AgentFallbackCandidateCommonParams = RunEntryCandidateOptions &
     preserveProgressCallbackStartOrder: boolean;
     onLifecycleBackstop: (backstop: AgentLifecycleTerminalBackstop) => void;
     deferredLifecycle: DeferredEmbeddedRunLifecycleManager;
-  };
+    preparedModelProfile: PreparedCandidateModelProfile;
+};
 
 export type AgentFallbackCycleState = {
   maintenanceAuthProfile?: CompletedAgentAuthSelection;

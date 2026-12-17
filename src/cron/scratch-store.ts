@@ -91,8 +91,6 @@ export function hashCronScratchSource(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
 }
 
-
-// --- symbol restored (sandbox r178) ---
 export async function writeCronJobScratch(
   params: {
     storePath: string;

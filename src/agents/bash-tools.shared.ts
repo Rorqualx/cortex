@@ -105,7 +105,7 @@ export function chunkString(input: string) {
   return chunks;
 }
 
-export function truncateMiddle(str: string, max: number) {
+function truncateMiddle(str: string, max: number) {
   if (str.length <= max) {
     return str;
   }

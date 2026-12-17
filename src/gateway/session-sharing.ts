@@ -797,5 +797,3 @@ export function resolveSessionMutationAuthorization(
   );
   return { error: null, authorization };
 }
-export { authorizeSessionSharingTarget } from "./session-sharing-policy.js";
-export { resolveSessionSharingTarget } from "./session-sharing-policy.js";

@@ -35,6 +35,8 @@ export type ToolErrorSummary = {
   terminalDiagnostic?:
     | ProcessTerminalDiagnostic
     | { kind: "timeout"; timeoutMs: number; partialResults?: number };
+  /** The call named no tool this run has, so no later call can share its tool identity. */
+  unknownTool?: true;
 };
 
 export type ToolRecoverySummary = Pick<ToolErrorSummary, "toolName">;

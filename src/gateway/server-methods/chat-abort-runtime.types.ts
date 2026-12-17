@@ -4,6 +4,7 @@ import type { ChatAbortRequester } from "./chat-abort-authorization.js";
 import type { abortControlledSubagents } from "./chat-abort-descendants.js";
 import type { ChatAbortOrigin, ChatAbortSessionSnapshot } from "./chat-aborted-partial.js";
 import type { GatewayRequestContext } from "./types.js";
+import type { ChatAbortDiagnosticReason } from "../../agents/run-termination.js";
 
 export type ChatSessionEmbeddedAbortOutcome = {
   capturedRunId?: string;
@@ -20,6 +21,7 @@ export type ChatAbortLifecycle = {
   ) => void;
   excludeRunIds?: ReadonlySet<string>;
   cascadeDescendants?: true;
+  yieldedRequesterRunId?: string;
 };
 
 export type ChatSessionAbortParams = {
@@ -59,6 +61,7 @@ export type ChatSessionAbortParams = {
   onAuthorizedAfterQueuedAbort?: (embedded: ChatSessionEmbeddedAbortOutcome) => boolean;
   /** Runs after authorized synchronous abort, before terminal/partial persistence can yield. */
   onCancellationStarted?: () => void;
+  diagnosticReason: ChatAbortDiagnosticReason;
 };
 
 export type ChatSessionAbortResult = {

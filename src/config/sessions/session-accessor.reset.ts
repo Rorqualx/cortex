@@ -1,30 +1,25 @@
 import { measureDiagnosticsTimelineSpan } from "../../infra/diagnostics-timeline.js";
-import { runSqliteDeferredTransactionSync } from "../../infra/sqlite-transaction.js";
+import { runSqliteReadSnapshotSync } from "../../infra/sqlite-transaction.js";
 import {
   readDatabasePathIdentitySync,
   type DatabasePathIdentity,
 } from "../../infra/sqlite-worker-identity.js";
-import {
-  isIncognitoSessionKey,
-  normalizeAgentId,
-  parseAgentSessionKey,
-} from "../../routing/session-key.js";
-import { createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
+import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { withOpenClawAgentDatabaseReadOnly } from "../../state/openclaw-agent-db-readonly.js";
+import type { AgentDatabaseExecutionFileIdentity } from "../../state/openclaw-agent-execution-contract.js";
 import { supportsOpenClawAgentDatabaseExecution } from "../../state/openclaw-agent-execution.js";
 import type { ConversationRouteContext } from "./conversation-route-context.js";
 import type { SessionLifecycleTimestamps } from "./lifecycle.types.js";
-import { preserveResetSessionForDiscovery } from "./preserve-reset-discovery.js";
-import {
-  cloneSessionEntries,
-  createReplySessionInitializationRevision,
-} from "./session-accessor.entry-mutation.js";
+import { createReplySessionInitializationRevision } from "./session-accessor.entry-mutation.js";
 import { resolveSessionEntryFromStore } from "./session-accessor.entry.js";
 import type {
+  SessionEntryLifecycleMutationResult,
   SessionEntryLifecycleUpsert,
   SessionResetBoundaryWrite,
 } from "./session-accessor.lifecycle-types.js";
 import { applySessionEntryLifecycleMutation } from "./session-accessor.lifecycle.js";
+import { captureMemoryExactSessionReader } from "./session-accessor.memory-exact-read.js";
+import type { SessionColdArchive } from "./session-accessor.sqlite-archive-types.js";
 import { withSessionEntryCreationPublication } from "./session-accessor.sqlite-entry-cache-publication.js";
 import type { SessionEntryCreationOperation } from "./session-accessor.sqlite-entry-cache.types.js";
 import { readExactSessionEntryRow } from "./session-accessor.sqlite-entry-store.js";
@@ -36,17 +31,21 @@ import {
   toDatabaseOptions,
 } from "./session-accessor.sqlite-scope.js";
 import type {
-  SessionLifecycleTranscriptInfo,
   ReplySessionInitializationSnapshot,
   ReplySessionInitializationCommitContext,
   ReplySessionInitializationCommitResult,
 } from "./session-accessor.types.js";
+import { withSessionActorStorage } from "./session-actor-storage-acquisition.js";
+import { readSessionActorStorageResult } from "./session-actor-storage-result.js";
 import { assertCanonicalSqliteSessionKeysCurrent } from "./session-canonical-key.js";
-import type { SessionColdArchive } from "./session-accessor.sqlite-archive-types.js";
 import { assertSessionEntryCohortScope } from "./session-entry-cohort-scope.js";
 import type { SessionEntryCreationCommit } from "./session-entry-creation.types.js";
 import type { SessionEntryCohortReader } from "./session-entry-read-runtime.types.js";
-import { SessionEntryLifecycleUpsertConflictError } from "./session-mutation-conflict-error.js";
+import {
+  SessionEntryLifecycleUpsertConflictError,
+  SqliteSessionMutationConflictError,
+} from "./session-mutation-conflict-error.js";
+import { clearSessionPublicShare } from "./session-public-share.js";
 import { resolveReplySessionInitializationUpserts } from "./session-reset-entry.js";
 import type { ReplySessionInitializationUpsertDescriptor } from "./session-reset.types.js";
 import { resolveSessionStorePathForScope } from "./session-store-path.js";
@@ -82,10 +81,6 @@ function assertSessionInitializationAgentScope(agentId: string, sessionKey: stri
   }
 }
 
-const loadSessionArchiveRuntime = createLazyRuntimeModule(
-  () => import("../../gateway/session-archive.runtime.js"),
-);
-
 type ReplySessionInitializationSelection = {
   agentId: string;
   storePath: string;
@@ -93,13 +88,12 @@ type ReplySessionInitializationSelection = {
   relatedSessionKeys?: readonly string[];
 };
 
-function loadReplySessionInitializationEntries(
+function loadReplySessionInitializationEntriesForMaintenance(
   params: ReplySessionInitializationSelection,
 ): Record<string, SessionEntry> {
-  assertSessionInitializationAgentScope(params.agentId, params.sessionKey);
   const result = withOpenClawAgentDatabaseReadOnly(
     (database) =>
-      runSqliteDeferredTransactionSync(database.db, () => {
+      runSqliteReadSnapshotSync(database.db, () => {
         assertCanonicalSqliteSessionKeysCurrent(database);
         const entries: Record<string, SessionEntry> = {};
         const currentKey = normalizeStoreSessionKey(params.sessionKey);
@@ -132,8 +126,25 @@ async function loadReplySessionInitializationEntriesAsync(
   source?: DatabasePathIdentity,
 ): Promise<Record<string, SessionEntry>> {
   assertSessionInitializationAgentScope(params.agentId, params.sessionKey);
+  const memory = captureMemoryExactSessionReader(params);
+  if (memory) {
+    const entries: Record<string, SessionEntry> = {};
+    const currentKey = normalizeStoreSessionKey(params.sessionKey);
+    const keys = new Set([currentKey, ...(params.relatedSessionKeys ?? [])]);
+    for (const key of keys) {
+      const sessionKey = normalizeStoreSessionKey(key);
+      const entry = memory.read(sessionKey);
+      if (entry) {
+        entries[sessionKey] = entry;
+        if (sessionKey === currentKey && entry.parentSessionKey) {
+          keys.add(entry.parentSessionKey);
+        }
+      }
+    }
+    return entries;
+  }
   if (!supportsOpenClawAgentDatabaseExecution(database)) {
-    return loadReplySessionInitializationEntries(params);
+    return loadReplySessionInitializationEntriesForMaintenance(params);
   }
   return withSessionHistoryWorkerDatabase(database, async (reader) => {
     const currentKey = normalizeStoreSessionKey(params.sessionKey);
@@ -276,10 +287,7 @@ function createStaleReplySessionInitializationResult(
   };
 }
 
-/**
- * Persists one reply-session initialization result and archives the previous
- * transcript after metadata commits, keeping archive failure warning-only.
- */
+/** Persists one reply-session initialization result with its in-place reset boundary. */
 export async function commitReplySessionInitialization(params: {
   /** Keep an authorized creation bound to the database read by its snapshot. */
   databaseSource?: DatabasePathIdentity;
@@ -288,14 +296,12 @@ export async function commitReplySessionInitialization(params: {
   commitGuard?: () => void;
   activeSessionKey: string;
   agentId: string;
-  archivePreviousTranscript?: boolean;
   beforeEntryMutation?: (context: {
     currentEntry?: SessionEntry;
     sessionEntry: SessionEntry;
   }) => Promise<void> | void;
   expectedRevision: string;
   maintenanceConfig?: ResolvedSessionMaintenanceConfig;
-  onArchiveError?: (error: unknown, sourcePath: string) => void;
   prepareSessionEntry?: (
     context: ReplySessionInitializationCommitContext,
   ) => Promise<SessionEntry> | SessionEntry;
@@ -347,7 +353,10 @@ export async function commitReplySessionInitialization(params: {
     }
   }
   let staleCommit: SessionEntry | null | undefined;
+  let usedMemoryBackend = false;
+  let writtenSource: AgentDatabaseExecutionFileIdentity | undefined;
   let committedSessionEntry = sessionEntry;
+  let lifecycleResult: SessionEntryLifecycleMutationResult | undefined;
   let beforeEntryMutationDone = false;
   const descriptor: ReplySessionInitializationUpsertDescriptor = {
     kind: "reply-initialization",
@@ -357,43 +366,47 @@ export async function commitReplySessionInitialization(params: {
     retiredEntry: params.retiredEntry,
   };
   let preparedUpserts: ReturnType<typeof resolveReplySessionInitializationUpserts> | undefined;
+  const buildEntry = async (
+    commitEntry: SessionEntry | undefined,
+    readEntry: (key: string) => SessionEntry | undefined,
+  ) => {
+    if (!needsPreparationSnapshot) {
+      for (const key of [
+        sessionKey,
+        ...(params.relatedSessionKeys ?? []),
+        commitEntry?.parentSessionKey,
+      ]) {
+        if (!key) {
+          continue;
+        }
+        const entry = readEntry(key);
+        if (entry) {
+          store[normalizeStoreSessionKey(key)] = entry;
+        }
+      }
+    }
+    preparedUpserts = resolveReplySessionInitializationUpserts(descriptor, commitEntry);
+    if (preparedUpserts.kind === "stale") {
+      staleCommit = preparedUpserts.currentEntry ? { ...preparedUpserts.currentEntry } : null;
+      return null;
+    }
+    committedSessionEntry = preparedUpserts.entry;
+    if (!beforeEntryMutationDone) {
+      await params.beforeEntryMutation?.({
+        ...(commitEntry ? { currentEntry: { ...commitEntry } } : {}),
+        sessionEntry: committedSessionEntry,
+      });
+      beforeEntryMutationDone = true;
+    }
+    return committedSessionEntry;
+  };
   const upserts: SessionEntryLifecycleUpsert[] = [
     {
       sessionKey,
       ...(!needsPreparationSnapshot ? { relatedSessionKeys: params.relatedSessionKeys ?? [] } : {}),
       ...(params.routeContext !== undefined ? { routeContext: params.routeContext } : {}),
       ...(params.resetBoundary ? { resetBoundary: params.resetBoundary } : {}),
-      buildEntry: async ({ currentEntry: commitEntry, readEntry }) => {
-        if (!needsPreparationSnapshot) {
-          for (const key of [
-            sessionKey,
-            ...(params.relatedSessionKeys ?? []),
-            commitEntry?.parentSessionKey,
-          ]) {
-            if (!key) {
-              continue;
-            }
-            const entry = readEntry(key);
-            if (entry) {
-              store[normalizeStoreSessionKey(key)] = entry;
-            }
-          }
-        }
-        preparedUpserts = resolveReplySessionInitializationUpserts(descriptor, commitEntry);
-        if (preparedUpserts.kind === "stale") {
-          staleCommit = preparedUpserts.currentEntry ? { ...preparedUpserts.currentEntry } : null;
-          return null;
-        }
-        committedSessionEntry = preparedUpserts.entry;
-        if (!beforeEntryMutationDone) {
-          await params.beforeEntryMutation?.({
-            ...(commitEntry ? { currentEntry: { ...commitEntry } } : {}),
-            sessionEntry: committedSessionEntry,
-          });
-          beforeEntryMutationDone = true;
-        }
-        return committedSessionEntry;
-      },
+      buildEntry: ({ currentEntry: commitEntry, readEntry }) => buildEntry(commitEntry, readEntry),
     },
   ];
   if (params.retiredEntry) {
@@ -409,6 +422,9 @@ export async function commitReplySessionInitialization(params: {
       activeSessionKey: params.activeSessionKey,
       agentId: params.agentId,
       skipMaintenance: true,
+      onLifecycleCommitted: (committedSource?: AgentDatabaseExecutionFileIdentity) => {
+        writtenSource = committedSource;
+      },
       storePath,
       upserts,
       commitGuard: () => {
@@ -418,6 +434,88 @@ export async function commitReplySessionInitialization(params: {
     };
     const mutate = async () => {
       const bindCreation = params.bindCreation;
+      const assertCurrent = () => params.commitGuard?.();
+      const memoryMutation = await withSessionActorStorage(
+        { ...params, storePath },
+        {
+          authority: { assertCurrent, authorize: assertCurrent },
+          lifetime: { assertCurrent, assertReadable: assertCurrent },
+          create: true,
+        },
+        async (memory) => {
+          const readEntry = (key: string) =>
+            memory.actor.storage.readCurrent(
+              { type: "session.entry.read", input: { sessionKey: normalizeStoreSessionKey(key) } },
+              memory.authority,
+            );
+          if (!needsPreparationSnapshot) {
+            currentEntry = readEntry(sessionKey);
+          }
+          const nextEntry = await buildEntry(currentEntry, (key) =>
+            normalizeStoreSessionKey(key) === sessionKey ? currentEntry : readEntry(key),
+          );
+          if (!nextEntry) {
+            return true;
+          }
+          const commit = async (assertCreationCurrent?: () => void) => {
+            const result = readSessionActorStorageResult(
+              await memory.actor.storage.mutate(
+                {
+                  type: "session.lifecycle.reset",
+                  input: {
+                    expected: currentEntry,
+                    nextEntry,
+                    routeContext: params.routeContext,
+                    resetBoundary: params.resetBoundary,
+                    ...(params.retiredEntry
+                      ? {
+                          relatedReplacements: [
+                            {
+                              sessionKey: params.retiredEntry.key,
+                              expected: store[params.retiredEntry.key],
+                              entry: params.retiredEntry.entry,
+                            },
+                          ],
+                        }
+                      : {}),
+                  },
+                },
+                {
+                  ...memory.authority,
+                  assertCurrent() {
+                    memory.authority.assertCurrent();
+                    assertCreationCurrent?.();
+                  },
+                },
+              ),
+            );
+            committedSessionEntry = result.nextEntry;
+          };
+          if (bindCreation) {
+            await withSessionEntryCreationPublication(
+              {
+                agentId: memory.agentId,
+                sessionKey,
+                file: {
+                  kind: "actor",
+                  path: memory.path,
+                  agentId: memory.agentId,
+                  databaseIdentity: memory.actor.target.database.incarnation,
+                  assertCurrent: () => memory.actor.assertCurrent(),
+                },
+              },
+              (operation) => commit(bindCreation(operation)),
+            );
+          } else {
+            await commit();
+          }
+          return true;
+        },
+      );
+      if (memoryMutation) {
+        usedMemoryBackend = true;
+        return;
+      }
       if (bindCreation) {
         if (currentEntry || !source?.key.startsWith("file:")) {
           throw new Error("The original absent session no longer has its prepared creation source");
@@ -435,7 +533,7 @@ export async function commitReplySessionInitialization(params: {
           },
           async (operation) => {
             const assertCreationCurrent = bindCreation(operation);
-            await applySessionEntryLifecycleMutation(
+            lifecycleResult = await applySessionEntryLifecycleMutation(
               {
                 ...mutation,
                 commitGuard: () => {
@@ -464,14 +562,21 @@ export async function commitReplySessionInitialization(params: {
           },
         );
       } else {
-        await applySessionEntryLifecycleMutation(mutation, { ...captured, path: database.path });
+        lifecycleResult = await applySessionEntryLifecycleMutation(mutation, {
+          ...captured,
+          path: database.path,
+        });
       }
     };
     await measureDiagnosticsTimelineSpan("reply.session.commit.mutation", mutate);
   } catch (error) {
     if (
-      !(error instanceof SessionEntryLifecycleUpsertConflictError) ||
-      error.sessionKey !== sessionKey
+      !(
+        error instanceof SqliteSessionMutationConflictError &&
+        error.operationLabel === "session.lifecycle.reset"
+      ) &&
+      (!(error instanceof SessionEntryLifecycleUpsertConflictError) ||
+        error.sessionKey !== sessionKey)
     ) {
       throw error;
     }
@@ -489,77 +594,30 @@ export async function commitReplySessionInitialization(params: {
   if (staleCommit !== undefined) {
     return createStaleReplySessionInitializationResult(staleCommit ?? undefined);
   }
-  // Reply preparation shares ordinary writes' maintenance owner, never forced cleanup.
-  kickSessionEntryMaintenanceAfterWrite({
-    activeSessionKey: params.activeSessionKey,
-    archiveDirectory: resolveSqliteTranscriptArchiveDirectory(captured),
-    maintenanceConfig: params.maintenanceConfig,
-    scope: { ...captured, path: database.path },
-    storePath,
-  });
+  if (lifecycleResult?.publicShareRevokedKeys?.includes(sessionKey)) {
+    // Reply writes must consume the reset owner's committed revocation.
+    committedSessionEntry = clearSessionPublicShare(committedSessionEntry);
+  }
+  if (!usedMemoryBackend) {
+    // Reply preparation shares ordinary writes' maintenance owner, never forced cleanup.
+    kickSessionEntryMaintenanceAfterWrite({
+      source: writtenSource,
+      activeSessionKey: params.activeSessionKey,
+      archiveDirectory: resolveSqliteTranscriptArchiveDirectory(captured),
+      maintenanceConfig: params.maintenanceConfig,
+      scope: { ...captured, path: database.path },
+      storePath,
+    });
+  }
   store[sessionKey] = committedSessionEntry;
   if (params.retiredEntry) {
     store[params.retiredEntry.key] = params.retiredEntry.entry;
   }
-  const committed: ReplySessionInitializationCommitResult = {
-    ok: true,
-    previousSessionTranscript: {},
-    sessionEntry: { ...committedSessionEntry },
-    sessionStoreView: cloneSessionEntries(store),
-  };
-
-  const previousSessionTranscript =
-    isIncognitoSessionKey(params.sessionKey) || params.previousEntry?.incognito === true
-      ? {}
-      : params.archivePreviousTranscript === false
-        ? {}
-        : await archivePreviousSessionTranscript({
-            agentId: params.agentId,
-            onArchiveError: params.onArchiveError,
-            previousEntry: params.previousEntry,
-            sessionKey: params.sessionKey,
-            storePath: params.storePath,
-          });
   return {
-    ...committed,
-    previousSessionTranscript,
+    ok: true,
+    sessionEntry: { ...committedSessionEntry },
+    sessionStoreView: Object.fromEntries(
+      Object.entries(store).map(([key, entry]) => [key, { ...entry }]),
+    ),
   };
-}
-
-async function archivePreviousSessionTranscript(params: {
-  agentId: string;
-  onArchiveError?: (error: unknown, sourcePath: string) => void;
-  previousEntry?: SessionEntry;
-  sessionKey: string;
-  storePath: string;
-}): Promise<SessionLifecycleTranscriptInfo> {
-  if (!params.previousEntry?.sessionId) {
-    return {};
-  }
-  const { archiveSessionTranscriptsDetailed, resolveStableSessionEndTranscript } =
-    await loadSessionArchiveRuntime();
-  const archivedTranscripts = archiveSessionTranscriptsDetailed({
-    sessionId: params.previousEntry.sessionId,
-    storePath: params.storePath,
-    agentId: params.agentId,
-    reason: "reset",
-    onArchiveError: params.onArchiveError,
-  });
-  // Fork: reply-session rollover rotates the old session out from under an open
-  // tab; keep dashboard conversations discoverable as a "Previous:" entry. The
-  // helper self-gates to dashboard keys, matching performGatewaySessionReset.
-  await preserveResetSessionForDiscovery({
-    storePath: params.storePath,
-    primaryKey: params.sessionKey,
-    agentId: params.agentId,
-    oldSessionId: params.previousEntry.sessionId,
-    oldEntry: params.previousEntry,
-    archivedPath: archivedTranscripts[0]?.archivedPath,
-  });
-  return resolveStableSessionEndTranscript({
-    sessionId: params.previousEntry.sessionId,
-    storePath: params.storePath,
-    agentId: params.agentId,
-    archivedTranscripts,
-  });
 }

@@ -14,6 +14,7 @@ import { respondError } from "../server-methods/response.js";
 import type { GatewayRequestHandlerOptions } from "../server-methods/types.js";
 import type { loadGatewaySessionEntryReadOnlyInWorker } from "../session-utils-store-worker.js";
 import { prepareDeletedAgentSessionCheck } from "../session-utils.js";
+import { resolveSessionWorkStartError } from "../../config/sessions.js";
 
 export function canPrepareAgentSessionWorktree(
   sessionKey: string | undefined,
@@ -119,4 +120,15 @@ export function yieldAfterAgentAcceptedAck(): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, 10);
   });
+}
+
+export function resolveAgentSessionWorkStartError(
+  sessionKey: string,
+  entry: SessionEntry | undefined,
+): string | undefined {
+  return resolveSessionWorkStartError(
+    sessionKey,
+    entry,
+    canPrepareAgentSessionWorktree(sessionKey, entry) ? { allowPendingWorkspace: true } : undefined,
+  );
 }

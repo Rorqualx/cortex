@@ -1,11 +1,6 @@
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { TOOL_REPEAT_LIMIT_CODE } from "../../../../packages/agent-core/src/tool-repeat-guard.js";
 import type { SourceReplyDeliveryMode } from "../../../auto-reply/get-reply-options.types.js";
-import {
-  createHeartbeatToolResponsePayload,
-  getHeartbeatToolNotificationText,
-  type HeartbeatToolResponse,
-} from "../../../auto-reply/heartbeat-tool-response.js";
 import { buildProviderLoginRecovery } from "../../../auto-reply/provider-login-recovery.js";
 import {
   addReplyPayloadMediaFailures,
@@ -19,12 +14,6 @@ import {
 import { parseReplyDirectives } from "../../../auto-reply/reply/reply-directives.js";
 import type { ReasoningLevel, ThinkLevel, VerboseLevel } from "../../../auto-reply/thinking.js";
 import { applyAssistantDeliveryDirectives } from "../../../config/sessions/transcript-assistant-delivery.js";
-import {
-  HEARTBEAT_TOKEN,
-  isSilentReplyPayloadText,
-  SILENT_REPLY_TOKEN,
-} from "../../../auto-reply/tokens.js";
-import { formatToolAggregate } from "../../../auto-reply/tool-meta.js";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 import { readAgentAssistantSource } from "../../../infra/agent-events.js";
 import { hasMeaningfulAutomationResult } from "../../../infra/agent-run-registry.automation.js";
@@ -65,7 +54,7 @@ import { isTimeoutErrorMessage } from "../../failover/classify.js";
 import type { PreparedProviderFailoverOwner } from "../../failover/provider-patterns.js";
 import { renderRateLimitRetryExhaustion } from "../../failover/user-copy.js";
 import type { ReplyDeliveryState } from "../../reply-completion.js";
-import type { ToolErrorSummary, ToolRecoverySummary } from "../../tool-error-summary.js";
+import type { ToolErrorSummary } from "../../tool-error-summary.js";
 import {
   hasCompletedMessagingToolDeliveryEvidence,
   hasVisibleCommittedMessagingToolDeliveryEvidence,
@@ -73,7 +62,6 @@ import {
 import { buildSourceReplyPayloadState } from "./source-reply-payloads.js";
 import { buildFailureWarning } from "./tool-error-warning.js";
 import type { EmbeddedRunAttemptResult } from "./types.js";
-import { hasExplicitMutatingToolFailureAcknowledgement } from "./tool-failure-acknowledgement.js";
 
 function renderNativeAssistantReply(
   assistant: AssistantHistoryMessage,
@@ -137,8 +125,6 @@ export function buildEmbeddedRunPayloads(params: {
   currentAssistant?: AssistantHistoryMessage | null;
   agentTerminal?: EmbeddedRunAttemptResult["agentTerminal"];
   lastToolError?: ToolErrorSummary;
-  lastToolRecovery?: ToolRecoverySummary;
-  suppressToolErrorWarnings?: boolean | (() => boolean | undefined);
   config?: OpenClawConfig;
   sandboxRuntime?: EmbeddedRunAttemptResult["sandboxRuntime"];
   isCronTrigger?: boolean;
@@ -167,17 +153,6 @@ export function buildEmbeddedRunPayloads(params: {
   didSendDeterministicApprovalPrompt?: boolean;
 }): ReplyPayload[] {
   const sourceReplyPending = params.sourceReplyDeliveryState === "pending";
-  const heartbeatToolResponse = sourceReplyPending ? undefined : params.heartbeatToolResponse;
-  const heartbeatTerminalToolFailure =
-    !sourceReplyPending &&
-    params.isHeartbeatTrigger === true &&
-    params.lastToolError &&
-    params.lastToolError.mutatingAction === true
-      ? { toolName: params.lastToolError.toolName }
-      : undefined;
-  if (heartbeatToolResponse && !heartbeatTerminalToolFailure && !params.lastToolRecovery) {
-    return [createHeartbeatToolResponsePayload(heartbeatToolResponse)];
-  }
   // Internal source replies always need transcript/UI mirrors. A committed
   // tool-authored batch replaces the model answer in either delivery mode.
   const sourceReplyStateFor = (payloads: MessagingToolSourceReplyPayload[]) =>
@@ -196,12 +171,6 @@ export function buildEmbeddedRunPayloads(params: {
   const useMarkdown = params.toolResultFormat === "markdown";
   let suppressFailureArtifacts = false;
   let hasUserFacingReply = false;
-  let hasUserFacingFailureAcknowledgement =
-    heartbeatToolResponse?.notify === true &&
-    (heartbeatToolResponse.outcome === "blocked" ||
-      hasExplicitMutatingToolFailureAcknowledgement(
-        getHeartbeatToolNotificationText(heartbeatToolResponse),
-      ));
   let hasIntentionalSilentFinal = false;
   const appendSegmentAnswer = ({
     assistantTexts,
@@ -499,9 +468,6 @@ export function buildEmbeddedRunPayloads(params: {
           ttsFacts ? setReplyPayloadMetadata(replyPayload, { tts: ttsFacts }) : replyPayload,
         );
         hasUserFacingReply = true;
-        if (cleanedText && hasExplicitMutatingToolFailureAcknowledgement(cleanedText)) {
-          hasUserFacingFailureAcknowledgement = true;
-        }
       }
     }
   };
@@ -524,12 +490,6 @@ export function buildEmbeddedRunPayloads(params: {
   appendSegmentAnswer({ ...params, assistantTexts: params.assistantTexts.slice(textStart) });
   // Native projections with no assistant text still deliver their committed reply.
   replyItems.push(...sourceReplyStateFor([...pendingAuthoredReplies]).replyItems);
-  if (params.lastToolRecovery) {
-    const toolLabel = formatToolAggregate(params.lastToolRecovery.toolName, undefined, {
-      markdown: useMarkdown,
-    });
-    replyItems.push({ text: `✅ ${toolLabel} succeeded after retry.` });
-  }
   // A conversational NO_REPLY is an authored outcome, not a missing answer.
   // Native shell calls are conservatively classified as mutating even when
   // they only search files. That replay-safety classification must not replace
@@ -543,28 +503,20 @@ export function buildEmbeddedRunPayloads(params: {
         hasCompletedMessagingToolDeliveryEvidence(params))) &&
     !params.runAborted;
   if (params.lastToolError && !respectIntentionalSilence && !sourceReplyPending) {
-    // Surface mutating failures unless the assistant explicitly acknowledged the failed action.
-    // Otherwise, keep the previous behavior and only surface non-recoverable failures when no
-    // reply exists.
     // A restart intentionally aborts the active tool while the Gateway takes over.
     // Report the lifecycle status instead of a tool failure.
     const isRestartStatus = params.runStopReason === "restart";
-    const hasUserFacingErrorReply = replyItems.some((item) => item.isError === true);
-    const failureWarning = isRestartStatus
-      ? { text: "Gateway restarting…", nonTerminalToolErrorWarning: false }
+    const warningText = isRestartStatus
+      ? "Gateway restarting…"
       : buildFailureWarning({
           lastToolError: params.lastToolError,
           // A recorded progress/done/blocked summary already reports the scheduled run.
           hasUserFacingReply: hasUserFacingReply || hasMeaningfulAutomationResult(params.runId),
-          hasUserFacingReply,
-          hasUserFacingErrorReply,
-          hasUserFacingFailureAcknowledgement,
-          suppressToolErrorWarnings: params.suppressToolErrorWarnings,
           verboseLevel: params.verboseLevel,
           useMarkdown,
         });
-    if (failureWarning) {
-      const normalizedWarning = normalizeTextForComparison(failureWarning.text);
+    if (warningText) {
+      const normalizedWarning = normalizeTextForComparison(warningText);
       const duplicateWarning = normalizedWarning
         ? replyItems.some(
             (item) => item.text && normalizeTextForComparison(item.text) === normalizedWarning,
@@ -572,18 +524,15 @@ export function buildEmbeddedRunPayloads(params: {
         : false;
       if (!duplicateWarning) {
         const warning = {
-          text: failureWarning.text,
-          ...(!isRestartStatus
-            ? {
-                isError: true,
-                nonTerminalToolErrorWarning:
-                  hasUserFacingReply && failureWarning.nonTerminalToolErrorWarning,
-              }
-            : {}),
+          text: warningText,
+          ...(!isRestartStatus ? { isError: true } : {}),
         };
-        if (isRestartStatus) {
-          setReplyPayloadMetadata(warning, { hostNotice: true });
-        }
+        setReplyPayloadMetadata(
+          warning,
+          isRestartStatus
+            ? { hostNotice: true }
+            : { toolErrorWarning: { toolName: params.lastToolError.toolName } },
+        );
         replyItems.push(warning);
       }
     }

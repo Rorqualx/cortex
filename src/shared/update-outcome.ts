@@ -1,6 +1,6 @@
 import type { UpdateRecovery } from "../infra/update-recovery.js";
 import type { NodeVersionManager } from "./version-manager-path.js";
-
+import { SKIPPED_UPDATE_OUTCOMES } from "./update-outcome-classification.js";
 
 export type UpdateRecoveryStep =
   | { kind: "preserve-context" | "select-runtime" | "continue-update"; command: string }

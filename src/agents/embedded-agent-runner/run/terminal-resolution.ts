@@ -93,6 +93,7 @@ import {
 } from "./terminal-retry-state.js";
 import type { EmbeddedRunAttemptResult } from "./types.js";
 
+
 const MAX_MISSING_ASSISTANT_RETRIES = 1;
 const COMPACTION_CONTINUATION_RETRY_INSTRUCTION =
   "The previous attempt compacted the conversation context before producing a final user-visible answer. Continue from the compacted transcript and produce the final answer now. Do not restart from scratch, do not repeat completed work, and do not rerun tools unless the transcript clearly lacks required evidence.";
@@ -793,9 +794,6 @@ async function completeEmbeddedRun(
     }),
   };
 }
-
-
-// --- symbols restored (sandbox v5) ---
 
 export function createTerminalToolPresentationTracker() {
   let latestOrdinal = -1;

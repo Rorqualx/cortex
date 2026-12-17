@@ -2,7 +2,6 @@
 import fs from "node:fs";
 import { parseJsonWithJson5Fallback } from "../utils/parse-json-compat.js";
 import { decodeUtf8Input } from "./utf8-input.js";
-import { safeStatSync } from "@openclaw/fs-safe/path";
 
 /** Minimal session-store entry shape needed by state migration ordering and repair logic. */
 export type SessionEntryLike = {
@@ -38,11 +37,4 @@ export function parseSessionStoreJson5(raw: string): {
     // ignore
   }
   return { store: {}, ok: false };
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function migrationFileExists(p: string): boolean {
-  return safeStatSync(p)?.isFile() ?? false;
 }

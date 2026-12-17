@@ -3,6 +3,7 @@ import type { CronEvent } from "../cron/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { notifyListeners } from "../shared/listeners.js";
 
+
 type HeartbeatIndicatorType = "ok" | "alert" | "error";
 
 const TARGET_NONE_MESSAGE = "Heartbeat delivery is disabled by configuration (target: none).";
@@ -97,8 +98,6 @@ export function resetHeartbeatEventsForTest(): void {
   state.notifications.onEvent = () => {};
 }
 
-
-// --- symbol restored (sandbox r177) ---
 export function resolveIndicatorType(
   status: HeartbeatEventPayload["status"],
 ): HeartbeatIndicatorType | undefined {

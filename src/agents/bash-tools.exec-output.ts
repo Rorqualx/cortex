@@ -7,6 +7,9 @@ import type { RunExit, TerminationReason } from "../process/supervisor/types.js"
 import { isOneShotRunSessionKey } from "../sessions/session-key-utils.js";
 import type { PrivateTempFileStream } from "./sessions/tools/private-temp-file.js";
 import { formatFullOutputFooter } from "./sessions/tools/tool-contracts.js";
+import { truncateUtf16Safe, sliceUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
+import type { CompressorOutput } from "../compression/types.js";
+import { compressLogOutput } from "../compression/log-compressor.js";
 
 export type ExecProcessFailureKind =
   | "shell-command-not-found"
@@ -119,7 +122,7 @@ export const EXEC_TIMEOUT_RETRY_GUIDANCE =
   "The command was terminated, but external side effects may already have completed. Verify the resulting state before retrying. Do not automatically rerun commands unless repeating them is safe. Use a higher timeout only when the command is known to be safe to retry.";
 
 // Irreversible loss leads model-visible output so later head-preserving caps retain it.
-const EXEC_RETENTION_CAP_NOTE =
+export const EXEC_RETENTION_CAP_NOTE =
   "[earlier output was discarded at the retention cap and cannot be recovered]\n\n";
 
 /** Hard limit for one exec output file. Later output is discarded and the file says so. */
@@ -313,4 +316,60 @@ export function buildExecRuntimeErrorOutcome(params: {
     message,
     reason: joinExecFailureOutput(params.aggregated, message),
   };
+}
+
+export const DEFAULT_EXEC_OUTPUT_BUDGET = 12_000;
+
+export function resolveExecOutputBudget(): number {
+  const raw = Number.parseInt(process.env.OPENCLAW_EXEC_OUTPUT_BUDGET_CHARS ?? "", 10);
+  if (!Number.isFinite(raw)) {
+    return DEFAULT_EXEC_OUTPUT_BUDGET;
+  }
+  return Math.min(200_000, Math.max(2_000, raw));
+}
+
+function containmentNote(before: number, after: number, how: string): string {
+  return `[exec output contained — ${how} ${before.toLocaleString("en-US")} → ${after.toLocaleString("en-US")} chars; the full text is preserved in this tool result's details]\n`;
+}
+
+export function containExecOutputForModel(
+  text: string,
+  budget: number = resolveExecOutputBudget(),
+): string {
+  if (text.length <= budget) {
+    return text;
+  }
+  const targetRatio = Math.min(0.5, Math.max(0.02, budget / text.length));
+  let digest: CompressorOutput | null = null;
+  try {
+    digest = compressLogOutput(text, targetRatio);
+  } catch {
+    digest = null;
+  }
+  if (digest?.compressed && digest.content.length <= budget) {
+    return containmentNote(text.length, digest.content.length, "log digest,") + digest.content;
+  }
+  const headBudget = Math.floor(budget * 0.6);
+  const tailBudget = Math.max(0, budget - headBudget);
+  const head = truncateUtf16Safe(text, headBudget);
+  const tail = tailBudget > 0 ? sliceUtf16Safe(text, text.length - tailBudget) : "";
+  const omitted = Math.max(0, text.length - head.length - tail.length);
+  const body = tail
+    ? `${head}\n[… ${omitted.toLocaleString("en-US")} chars omitted …]\n${tail}`
+    : head;
+  return containmentNote(text.length, body.length, "head/tail excerpt,") + body;
+}
+
+const DEFAULT_NOTIFY_SNIPPET_CHARS = 180;
+
+export function compactNotifyOutput(value: string, maxChars = DEFAULT_NOTIFY_SNIPPET_CHARS) {
+  const normalized = normalizeNotifyOutput(value);
+  if (!normalized) {
+    return "";
+  }
+  if (normalized.length <= maxChars) {
+    return normalized;
+  }
+  const safe = Math.max(1, maxChars - 1);
+  return `${truncateUtf16Safe(normalized, safe)}…`;
 }

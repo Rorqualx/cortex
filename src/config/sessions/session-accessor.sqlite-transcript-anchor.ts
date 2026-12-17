@@ -32,8 +32,8 @@ import {
 import { readMessageIdempotencyKey } from "./transcript-message-identity.js";
 import { TRANSCRIPT_INSERT_BATCH_SIZE } from "./transcript-payload.js";
 import type { InternalSessionEntry } from "./types.js";
-import { openOpenClawAgentDatabase } from "../../state/openclaw-agent-db.js";
 import { resolveSqliteTranscriptScope, toDatabaseOptions } from "./session-accessor.sqlite-scope.js";
+import { openOpenClawAgentDatabase } from "../../state/openclaw-agent-db.js";
 
 export type TranscriptSourceAuthority = Pick<
   InternalSessionEntry,
@@ -423,8 +423,6 @@ export function createTranscriptEntryAnchor(params: {
   });
 }
 
-
-// --- base-era symbol restored (sandbox, balanced) ---
 export function readActiveTranscriptEntryAnchor(params: {
   agentId?: string;
   sessionId: string;
@@ -439,17 +437,4 @@ export function readActiveTranscriptEntryAnchor(params: {
     resolved,
     entryId: params.entryId,
   });
-}
-
-
-// --- base-era symbols restored (sandbox auto-port v2) ---
-
-export function readActivePathEntryRelationFromProjection(
-  projection: CurrentTranscriptProjection,
-  entryId: string | null,
-): "exact" | "ancestor" | "off-path" {
-  if (projection.state.leafEventId === entryId || entryId === null) {
-    return projection.state.leafEventId === entryId ? "exact" : "off-path";
-  }
-  return readActiveTranscriptEntryIdentityInSnapshot(projection, entryId) ? "ancestor" : "off-path";
 }

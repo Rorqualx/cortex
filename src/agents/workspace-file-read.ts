@@ -34,6 +34,7 @@ import type {
   WorkspaceGuardedReadResult,
 } from "./workspace-filesystem.types.js";
 
+
 const workspaceLogger = createSubsystemLogger("workspace");
 
 const TRANSIENT_WORKSPACE_READ_CODES = new Set(["EAGAIN", "EWOULDBLOCK", "EINTR"]);
@@ -218,7 +219,7 @@ function projectForPrompt(filePath: string, content: string): string {
     : content;
 }
 
-export function isTransientWorkspaceReadError(error: unknown): boolean {
+function isTransientWorkspaceReadError(error: unknown): boolean {
   if (error && typeof error === "object") {
     if (
       "code" in error &&
@@ -309,9 +310,6 @@ export async function loadWorkspaceBootstrapFiles(
   }
   return result;
 }
-
-
-// --- symbols restored (sandbox v5) ---
 
 export function workspaceFileSourceIdentitiesMatch(left: object, right: object): boolean {
   const leftIdentity = workspaceFileSourceIdentities.get(left);

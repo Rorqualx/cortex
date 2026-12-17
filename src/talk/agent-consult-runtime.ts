@@ -12,7 +12,6 @@ import type { EmbeddedAgentRunMeta } from "../agents/embedded-agent-runner/types
 import { resolveIngressWorkspaceOverrideForSessionRun } from "../agents/spawned-context.js";
 import { getReplyPayloadMetadata } from "../auto-reply/reply-payload.js";
 import { resolveLoadedSessionThreadInfo } from "../channels/plugins/session-thread-info-loaded.js";
-import { resolveSessionFilePathCore } from "../config/sessions/paths.js";
 import { buildSpawnAuthorityReceipt } from "../config/sessions/session-entry-lineage.js";
 import {
   buildSessionCreationStamp,

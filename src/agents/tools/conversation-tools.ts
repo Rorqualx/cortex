@@ -27,7 +27,6 @@ import {
 } from "./in-process-gateway.js";
 import { createSessionsSendTool } from "./sessions-send-tool.js";
 
-
 const CONVERSATION_REF_PATTERN = /^conv_[a-f0-9]{32}$/u;
 
 const ConversationsListSchema = Type.Object(
@@ -194,60 +193,4 @@ export function createHostedConversationTools(
       config: sessionConfig,
     }),
   ];
-}
-
-export function createConversationsListTool(options: ConversationToolOptions = {}): AnyAgentTool {
-  return {
-    label: "Conversations",
-    name: "conversations_list",
-    displaySummary: "List exact external conversation addresses.",
-    description:
-      "List external conversations as stable conversationRef values. Sessions hold local model context; conversationRef selects an exact external channel destination.",
-    parameters: ConversationsListSchema,
-    outputSchema: ConversationListResultSchema,
-    execute: async (_toolCallId, args) => {
-      requireOwner(options);
-      const params = args as Record<string, unknown>;
-      const limit = Math.min(readPositiveIntegerParam(params, "limit") ?? 50, 100);
-      const channel = readToolStringParam(params, "channel");
-      const query = readToolStringParam(params, "query");
-      const result = await callAgentToolGatewayRequest<ConversationListResult>({
-        method: "conversations.list",
-        params: {
-          agentId: resolveToolAgentId(options),
-          limit,
-          ...(channel ? { channel } : {}),
-          ...(query ? { query } : {}),
-        },
-        ...(options.config ? { config: options.config } : {}),
-      });
-      return jsonResult(result);
-    },
-  };
-}
-
-export function createConversationsSendTool(options: ConversationToolOptions = {}): AnyAgentTool {
-  return {
-    label: "Conversation Send",
-    name: "conversations_send",
-    displaySummary: "Send to an exact external conversation.",
-    description:
-      "Send directly through a conversationRef. This performs channel delivery; it does not run the local agent in the backing session.",
-    parameters: ConversationsSendSchema,
-    outputSchema: ConversationSendResultSchema,
-    execute: conversationMessageExecutor("send", options),
-  };
-}
-
-export function createConversationsTurnTool(options: ConversationToolOptions = {}): AnyAgentTool {
-  return {
-    label: "Conversation Turn",
-    name: "conversations_turn",
-    displaySummary: "Send and wait for the correlated peer reply.",
-    description:
-      "Send through a conversationRef and wait for its correlated inbound reply. The reply returns here instead of starting a second local agent turn; unsolicited messages still start normal turns.",
-    parameters: ConversationsTurnSchema,
-    outputSchema: ConversationTurnResultSchema,
-    execute: conversationMessageExecutor("turn", options),
-  };
 }

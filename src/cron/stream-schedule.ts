@@ -4,7 +4,6 @@ import {
   type CronStreamSandboxTarget,
 } from "./stream-sandbox-target.js";
 import type { CronPayload, CronSchedule, CronStoredJob } from "./types.js";
-import { randomUUID } from "node:crypto";
 
 // Default, minimum, and maximum are shared by normalization and runtime reads.
 const CRON_STREAM_BATCHING_BOUNDS = {
@@ -129,11 +128,4 @@ export function appendCronPayloadText(payload: CronPayload, text: string): CronP
     return { ...payload, message: `${payload.message}\n\n${text}` };
   }
   return payload;
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function createCronStreamSourceIdentity(): string {
-  return randomUUID();
 }

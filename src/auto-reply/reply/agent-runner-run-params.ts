@@ -22,7 +22,6 @@ import type { FollowupRun } from "./queue.js";
 import { resolveReplyRunTrigger } from "./reply-turn-kind.js";
 import { resolveFollowupReplyExpectation } from "./source-reply-delivery-mode.js";
 
-
 export function resolveReplyScheduledToolPolicy(
   run: Pick<FollowupRun["run"], "scheduledAutomation" | "scheduledToolPolicy">,
 ) {
@@ -238,28 +237,5 @@ export function buildReplyRunStateParams(run: FollowupRun["run"]) {
     sessionUserProfileId: run.sessionUserProfileId,
     gatewayUiCommandTarget: run.gatewayUiCommandTarget,
     taskSuggestionDeliveryMode: run.taskSuggestionDeliveryMode,
-  };
-}
-
-export function buildReplyMediaContextParams(
-  { run, originatingAccountId }: FollowupRun,
-  sessionKey: string | undefined,
-  cfg: FollowupRun["run"]["config"],
-) {
-  return {
-    cfg,
-    agentId: run.agentId,
-    sessionKey,
-    workspaceDir: run.workspaceDir,
-    mediaNormalizationOwner: run.mediaNormalizationOwner,
-    messageProvider: run.messageProvider,
-    accountId: originatingAccountId ?? run.agentAccountId,
-    groupId: run.groupId,
-    groupChannel: run.groupChannel,
-    groupSpace: run.groupSpace,
-    requesterSenderId: run.senderId,
-    requesterSenderName: run.senderName,
-    requesterSenderUsername: run.senderUsername,
-    requesterSenderE164: run.senderE164,
   };
 }

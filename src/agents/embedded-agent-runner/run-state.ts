@@ -30,11 +30,9 @@ import {
 } from "../../sessions/session-controller.state.js";
 import type { SessionTarget } from "../../sessions/session-controller.target.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import {
-  clearActiveRunSessionIndex,
-  normalizeSessionFileRegistryKey,
-} from "./runs.session-index.js";
 import type { OperationalRunInstanceRef } from "../admitted-run-context.js";
+import type { ReplyBackendQueueMessageOptions } from "../../auto-reply/reply/reply-run-registry.contracts.js";
+
 export {
   embeddedRunCleanupAttachment,
   type EmbeddedAgentQueueHandle,
@@ -72,81 +70,11 @@ export type AbandonedEmbeddedRun = {
   reason: "timeout";
 };
 
-
-export type EmbeddedAgentQueueFailureReason =
-  | "input_visibility_mismatch"
-  | "no_active_run"
-  | "not_streaming"
-  | "stale_run"
-  | "compacting"
-  | "tool_authority_mismatch"
-  | "image_input_unsupported"
-  | "source_reply_delivery_mode_mismatch"
-  | "task_suggestion_delivery_mode_mismatch"
-  | "reply_expectation_mismatch"
-  | "transcript_commit_wait_unsupported"
-  | "guarded_injection_unsupported"
-  | "runtime_rejected";
-
-export type EmbeddedAgentQueueMessageOutcome =
-  | {
-      queued: true;
-      sessionId: string;
-      runId?: string;
-      target: "embedded_run" | "reply_run";
-      gatewayHealth: "live";
-      transcriptCommit?: "unconfirmed";
-      errorMessage?: string;
-      deliveredAtMs?: number;
-      enqueuedAtMs?: number;
-    }
-  | {
-      queued: false;
-      sessionId: string;
-      reason: EmbeddedAgentQueueFailureReason;
-      gatewayHealth: "live";
-      errorMessage?: string;
-    };
-
-export type PreparedEmbeddedAgentQueueMessage =
-  | {
-      kind: "complete";
-      outcome: EmbeddedAgentQueueMessageOutcome;
-      pendingInput?: Pick<
-        EmbeddedAgentQueueHandle,
-        "claimPendingUserInputAnswer" | "cancelPendingUserInput"
-      >;
-    }
-  | {
-      kind: "embedded_run";
-      runId?: string;
-      queueMessage: EmbeddedAgentQueueHandle["queueMessage"];
-      prepareQueueMessage?: () => Promise<void>;
-      options: import("../../sessions/session-controller.contracts.js").EmbeddedAgentQueueMessageOptions;
-    };
-
-export type EmbeddedRunWaiter = {
-  resolve: (ended: boolean) => void;
-  handle?: EmbeddedAgentQueueHandle;
-  timer?: NodeJS.Timeout;
-  settleOnAbort?: boolean;
-};
-
 const EMBEDDED_RUN_STATE_KEY = Symbol.for("openclaw.embeddedRunState");
 
 // Lazy imports and reloads in one Gateway process must retain the same run owners.
 const embeddedRunState = resolveGlobalSingleton(EMBEDDED_RUN_STATE_KEY, () => ({
   detachedAttempts: new Set<DetachedEmbeddedRunAttachment>(),
-  activeRuns: new Map<string, EmbeddedAgentQueueHandle>(),
-  activeRunRegistrations: new WeakMap<EmbeddedAgentQueueHandle, EmbeddedRunRegistration>(),
-  activeRunLifecycleGenerations: new WeakMap<EmbeddedAgentQueueHandle, string>(),
-  retainedAbortabilityRunIds: new Set<string>(),
-  sessionIdsByKey: new Map<string, string>(),
-  sessionIdsByFile: new Map<string, string>(),
-  abandonedRunsBySessionId: new Map<string, AbandonedEmbeddedRun>(),
-  abandonedRunSessionIdsByKey: new Map<string, string>(),
-  abandonedRunSessionIdsByFile: new Map<string, string>(),
-  waiters: new Map<string, Set<EmbeddedRunWaiter>>(),
   activeRunsByRunId: new Map<string, ActiveEmbeddedRunAttachment>(),
   // Talk prepares before registration; only the matching live run promotes this
   // one-shot final-delivery claim. Replacement or lifecycle rotation revokes it.
@@ -537,53 +465,73 @@ function evictPriorLifecycleEmbeddedRuns(): void {
 
 registerAgentEventLifecycleRotationHandler("embedded-agent-runs", evictPriorLifecycleEmbeddedRuns);
 
+export type EmbeddedAgentQueueFailureReason =
+  | "input_visibility_mismatch"
+  | "no_active_run"
+  | "not_streaming"
+  | "stale_run"
+  | "compacting"
+  | "tool_authority_mismatch"
+  | "image_input_unsupported"
+  | "source_reply_delivery_mode_mismatch"
+  | "task_suggestion_delivery_mode_mismatch"
+  | "reply_expectation_mismatch"
+  | "transcript_commit_wait_unsupported"
+  | "guarded_injection_unsupported"
+  | "runtime_rejected";
 
-// --- symbol restored (sandbox auto-final2) ---
+export type EmbeddedAgentQueueMessageOutcome =
+  | {
+      queued: true;
+      sessionId: string;
+      runId?: string;
+      target: "embedded_run" | "reply_run";
+      gatewayHealth: "live";
+      transcriptCommit?: "unconfirmed";
+      errorMessage?: string;
+      deliveredAtMs?: number;
+      enqueuedAtMs?: number;
+    }
+  | {
+      queued: false;
+      sessionId: string;
+      reason: EmbeddedAgentQueueFailureReason;
+      gatewayHealth: "live";
+      errorMessage?: string;
+    };
+
+export type EmbeddedRunWaiter = {
+  resolve: (ended: boolean) => void;
+  handle?: EmbeddedAgentQueueHandle;
+  timer?: NodeJS.Timeout;
+  settleOnAbort?: boolean;
+};
+
 export const ACTIVE_EMBEDDED_RUNS = embeddedRunState.activeRuns;
 
-
-// --- symbol restored (sandbox auto-final2) ---
 export const ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY = embeddedRunState.sessionIdsByKey;
 
-
-// --- symbol restored (sandbox auto-final2) ---
 export const ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_FILE = embeddedRunState.sessionIdsByFile;
 
-
-// --- symbol restored (sandbox auto-final2) ---
 export const EMBEDDED_RUN_WAITERS = embeddedRunState.waiters;
 
-
-// --- symbol restored (sandbox r150) ---
 export const ACTIVE_EMBEDDED_RUN_REGISTRATIONS = embeddedRunState.activeRunRegistrations;
 
-export const RETAINED_EMBEDDED_RUN_ABORTABILITY_RUN_IDS =
-  embeddedRunState.retainedAbortabilityRunIds;
+export type EmbeddedAgentQueueMessageOptions = ReplyBackendQueueMessageOptions;
 
-export function setActiveEmbeddedRunSessionIndexes(
-  sessionId: string,
-  sessionKey?: string,
-  sessionFile?: string,
-): void {
-  for (const [index, key] of [
-    [ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY, sessionKey?.trim()],
-    [ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_FILE, normalizeSessionFileRegistryKey(sessionFile)],
-  ] as const) {
-    clearActiveRunSessionIndex(index, sessionId);
-    if (key) {
-      index.set(key, sessionId);
+export type PreparedEmbeddedAgentQueueMessage =
+  | {
+      kind: "complete";
+      outcome: EmbeddedAgentQueueMessageOutcome;
+      pendingInput?: Pick<
+        EmbeddedAgentQueueHandle,
+        "claimPendingUserInputAnswer" | "cancelPendingUserInput"
+      >;
     }
-  }
-}
-
-export function setActiveEmbeddedRunLifecycleGeneration(
-  handle: EmbeddedAgentQueueHandle,
-  lifecycleGeneration: string,
-): string {
-  const existing = embeddedRunState.activeRunLifecycleGenerations.get(handle);
-  if (existing !== undefined) {
-    return existing;
-  }
-  embeddedRunState.activeRunLifecycleGenerations.set(handle, lifecycleGeneration);
-  return lifecycleGeneration;
-}
+  | {
+      kind: "embedded_run";
+      runId?: string;
+      queueMessage: EmbeddedAgentQueueHandle["queueMessage"];
+      prepareQueueMessage?: () => Promise<void>;
+      options: EmbeddedAgentQueueMessageOptions;
+    };

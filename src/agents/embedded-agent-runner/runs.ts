@@ -78,8 +78,21 @@ import {
 import { isEmbeddedRunHandleAbortable, isEmbeddedRunHandleInProgress } from "./runs.probes.js";
 import { normalizeSessionFileRegistryKey } from "./runs.session-index.js";
 import { createEmbeddedRunsTestApi } from "./runs.test-cleanup.js";
-import { ACTIVE_EMBEDDED_RUNS, ACTIVE_EMBEDDED_RUN_REGISTRATIONS } from "./run-state.js";
-import { hasReplyOperationExecutionStarted } from "../../auto-reply/reply/reply-run-registry.js";
+import type { EmbeddedAgentQueueMessageOutcome, PreparedEmbeddedAgentQueueMessage, EmbeddedAgentQueueFailureReason } from "./run-state.js";
+import type { ReplyMessageInjectionOptions } from "../../auto-reply/reply/reply-run-registry.contracts.js";
+import { createEmbeddedMessageInjectionQueue, prepareEmbeddedInjectionAuthority, resolveEmbeddedInjection } from "./message-injection-target.js";
+import type { EmbeddedInjectionPreparation } from "./message-injection-target.js";
+import { ACTIVE_EMBEDDED_RUNS, ACTIVE_EMBEDDED_RUN_REGISTRATIONS, resolveActiveEmbeddedRunRecoveryBlocker, ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY } from "./run-state.js";
+import { isReplyRunEvidenceStaleBySessionId, resolveReplyBackendQueueMessageMismatch, hasReplyOperationExecutionStarted } from "../../auto-reply/reply/reply-run-registry.js";
+import { getDiagnosticSessionActivitySnapshot, resolveRunStaleThresholdMs } from "../../logging/diagnostic-run-activity.js";
+import { canSteerEmbeddedRunDuringCompaction } from "./runs.probes.js";
+import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
+import { MessageInjectionAuthorityError, MessageInjectionAcceptedUnconfirmedError, MessageInjectionWithdrawnError } from "../../auto-reply/reply/message-injection-authority.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { logMessageQueuedWithBacklogPolicy } from "../../logging/diagnostic-runtime.js";
+import { collectErrorGraphCandidates, readErrorCauses } from "@openclaw/normalization-core/error-coercion";
+import { QuestionAnswerUnconfirmedError } from "../harness/gateway-question-dispatch.js";
+import { hasPromptImageInput } from "../../media/prompt-image-input.js";
 
 export type { EmbeddedAgentQueueHandle, EmbeddedAgentQueueMessageOptions } from "./run-state.js";
 export { claimPendingEmbeddedAgentQuestionAnswer } from "./runs.question-answer.js";
@@ -1129,3 +1142,324 @@ function matchesSessionProgressOwner(
     normalizeAgentId(requestedAgentId) === normalizeAgentId(recordedAgentId),
   );
 }
+
+function createQueueFailureOutcome(
+  sessionId: string,
+  reason: EmbeddedAgentQueueFailureReason,
+  errorMessage?: string,
+): EmbeddedAgentQueueMessageOutcome {
+  return {
+    queued: false,
+    sessionId,
+    reason,
+    gatewayHealth: "live",
+    ...(errorMessage ? { errorMessage } : {}),
+  };
+}
+
+export function formatEmbeddedAgentQueueFailureSummary(
+  outcome: EmbeddedAgentQueueMessageOutcome,
+): string | undefined {
+  if (outcome.queued) {
+    return undefined;
+  }
+  const errorPart = outcome.errorMessage ? ` error=${outcome.errorMessage}` : "";
+  return `queue_message_failed reason=${outcome.reason} sessionId=${outcome.sessionId} gatewayHealth=${outcome.gatewayHealth}${errorPart}`;
+}
+
+function logActiveRunMessageAccepted(sessionId: string): void {
+  // Active-run steering is consumed by the current turn, not queued as another
+  // turn for the single idle transition to drain. Keep the event and activity.
+  logMessageQueuedWithBacklogPolicy(
+    {
+      sessionId,
+      source: "embedded-agent-runner",
+    },
+    false,
+  );
+}
+
+export async function queueEmbeddedAgentMessageWithOutcomeAsync(
+  sessionId: string,
+  text: string,
+  options?: ReplyMessageInjectionOptions,
+): Promise<EmbeddedAgentQueueMessageOutcome> {
+  return queueEmbeddedAgentMessageAsync(sessionId, text, options);
+}
+
+const queueEmbeddedAgentMessageAsync = createEmbeddedMessageInjectionQueue(async (...args) => {
+  const [sessionId, input, options, canInject, sourcePreparation, release, assertCurrent] = args;
+  let text = input;
+  let prepared: PreparedEmbeddedAgentQueueMessage;
+  try {
+    assertCurrent();
+    text = (await sourcePreparation?.prepareMessage?.()) ?? text;
+    assertCurrent();
+    const authority =
+      options?.toolAuthorityOverlay || sourcePreparation
+        ? await prepareEmbeddedInjectionAuthority(sessionId, options, canInject, sourcePreparation)
+        : undefined;
+    assertCurrent();
+    prepared = prepareEmbeddedAgentQueueMessage(
+      sessionId,
+      options,
+      canInject,
+      authority,
+      sourcePreparation,
+    );
+  } catch (error) {
+    if (error instanceof MessageInjectionAuthorityError) {
+      return createQueueFailureOutcome(sessionId, "tool_authority_mismatch");
+    }
+    return createQueueFailureOutcome(sessionId, "runtime_rejected", formatErrorMessage(error));
+  }
+  const enqueuedAtMs = Date.now();
+  const queuedOutcome = {
+    queued: true,
+    sessionId,
+    target: "embedded_run",
+    gatewayHealth: "live",
+  } satisfies EmbeddedAgentQueueMessageOutcome;
+  let queueAccepted = false;
+  const unconfirmed = (errorMessage: string): EmbeddedAgentQueueMessageOutcome => {
+    diag.warn(
+      `queue message accepted without confirmation: sessionId=${sessionId} err=${errorMessage}`,
+    );
+    logActiveRunMessageAccepted(sessionId);
+    return {
+      ...queuedOutcome,
+      ...(prepared.kind === "embedded_run" && prepared.runId ? { runId: prepared.runId } : {}),
+      transcriptCommit: "unconfirmed",
+      errorMessage,
+      enqueuedAtMs,
+    };
+  };
+  const failed = (error: unknown): EmbeddedAgentQueueMessageOutcome => {
+    const candidates = collectErrorGraphCandidates(error, readErrorCauses);
+    const accepted = candidates.findLast(
+      (candidate) => candidate instanceof MessageInjectionAcceptedUnconfirmedError,
+    );
+    const questionUnconfirmed = candidates.findLast(
+      (candidate) => candidate instanceof QuestionAnswerUnconfirmedError,
+    );
+    const withdrawn = candidates.some(
+      (candidate) => candidate instanceof MessageInjectionWithdrawnError,
+    );
+    if (accepted || (queueAccepted && (!withdrawn || questionUnconfirmed))) {
+      return unconfirmed(accepted?.message ?? formatErrorMessage(error));
+    }
+    if (questionUnconfirmed) {
+      throw questionUnconfirmed;
+    }
+    const errorMessage = formatErrorMessage(error);
+    diag.debug(`queue message rejected: sessionId=${sessionId} err=${errorMessage}`);
+    return createQueueFailureOutcome(sessionId, "runtime_rejected", errorMessage);
+  };
+  if (prepared.kind === "complete") {
+    const { outcome, pendingInput } = prepared;
+    if (!outcome.queued && options?.isInboundUserMessage === true && pendingInput) {
+      const authorityMismatch =
+        outcome.reason === "tool_authority_mismatch" ||
+        outcome.reason === "input_visibility_mismatch";
+      if (hasPromptImageInput(options)) {
+        if (authorityMismatch || outcome.reason === "image_input_unsupported") {
+          try {
+            const cancellation = pendingInput.cancelPendingUserInput?.("image-reply");
+            release();
+            await cancellation;
+          } catch (err) {
+            diag.warn(
+              `failed to cancel pending user input before queued image fallback: sessionId=${sessionId} err=${formatErrorMessage(err)}`,
+            );
+          }
+        }
+      } else if (authorityMismatch && pendingInput.claimPendingUserInputAnswer) {
+        const claimPendingUserInputAnswer = pendingInput.claimPendingUserInputAnswer;
+        try {
+          const claim = claimPendingUserInputAnswer(text, options);
+          release();
+          if (await claim) {
+            queueAccepted = true;
+            options.onQueueAccepted?.(true);
+            options.onQueueSettled?.();
+            logActiveRunMessageAccepted(sessionId);
+            return {
+              ...queuedOutcome,
+              enqueuedAtMs: Date.now(),
+            };
+          }
+        } catch (err) {
+          return failed(err);
+        }
+      }
+    }
+    return outcome;
+  }
+  try {
+    if (prepared.prepareQueueMessage) {
+      await prepared.prepareQueueMessage();
+    }
+    const delivery = prepared.queueMessage(text, {
+      ...prepared.options,
+      onQueueAccepted: (accepted) => {
+        // Once the backend owns input, observer failures cannot release it for replay.
+        queueAccepted ||= accepted;
+        prepared.options.onQueueAccepted?.(accepted);
+      },
+    });
+    release();
+    const queueResult = await delivery;
+    queueAccepted = true;
+    if (queueResult?.transcriptCommit === "unconfirmed") {
+      return unconfirmed(queueResult.errorMessage);
+    }
+    const deliveredAtMs = options?.waitForTranscriptCommit ? Date.now() : undefined;
+    logActiveRunMessageAccepted(sessionId);
+    return {
+      ...queuedOutcome,
+      ...(prepared.runId ? { runId: prepared.runId } : {}),
+      ...(deliveredAtMs !== undefined ? { deliveredAtMs } : {}),
+      enqueuedAtMs,
+    };
+  } catch (err) {
+    return failed(err);
+  }
+});
+
+function prepareEmbeddedAgentQueueMessage(
+  sessionId: string,
+  options?: ReplyMessageInjectionOptions,
+  sourceCanInject?: () => boolean,
+  prepared?: { fingerprint?: string; preparation: EmbeddedInjectionPreparation },
+  sourcePreparation?: EmbeddedInjectionPreparation,
+): PreparedEmbeddedAgentQueueMessage {
+  const preparation = prepared?.preparation ?? sourcePreparation;
+  preparation?.assertCurrent();
+  const reject = (
+    reason: EmbeddedAgentQueueFailureReason,
+    logFailure = false,
+  ): PreparedEmbeddedAgentQueueMessage => {
+    if (logFailure) {
+      diag.debug(`queue message failed: sessionId=${sessionId} reason=${reason}`);
+    }
+    return { kind: "complete", outcome: createQueueFailureOutcome(sessionId, reason) };
+  };
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (!handle) {
+    // A stale reply-backed run must produce the same closed reason as the
+    // embedded gate so announce delivery falls through to direct instead of
+    // reading the wedged op as active and dropping the handoff.
+    if (isReplyRunEvidenceStaleBySessionId(sessionId)) {
+      return reject("stale_run", true);
+    }
+    if (options?.waitForTranscriptCommit === true) {
+      return reject("transcript_commit_wait_unsupported", true);
+    }
+    return reject("no_active_run");
+  }
+  const registration = ACTIVE_EMBEDDED_RUN_REGISTRATIONS.get(handle);
+  if (sourceCanInject && handle.messageInjectionV2?.version !== 2) {
+    return reject("guarded_injection_unsupported");
+  }
+  const injection = resolveEmbeddedInjection(
+    sessionId,
+    handle,
+    sourceCanInject,
+    preparation,
+    options,
+  );
+  if (!injection) {
+    return reject("not_streaming", true);
+  }
+  const recoveryBlocker = resolveActiveEmbeddedRunRecoveryBlocker(sessionId, handle);
+  if (ACTIVE_EMBEDDED_RUNS.get(sessionId) !== handle) {
+    return reject("no_active_run");
+  }
+  const activity = getDiagnosticSessionActivitySnapshot({ sessionId });
+  if (
+    typeof activity.lastProgressAgeMs === "number" &&
+    activity.lastProgressAgeMs > resolveRunStaleThresholdMs(activity) &&
+    !recoveryBlocker
+  ) {
+    return reject("stale_run", true);
+  }
+  if (!canSteerEmbeddedRunDuringCompaction(sessionId, handle)) {
+    return reject("compacting", true);
+  }
+  if (options?.waitForTranscriptCommit === true && handle.supportsTranscriptCommitWait !== true) {
+    return reject("transcript_commit_wait_unsupported", true);
+  }
+  const operation = resolveActiveReplyOperationForSessionId(sessionId);
+  const ownedOperation =
+    operation && getAttachedBackend(operation) === handle ? operation : undefined;
+  const { toolAuthorityOverlay, ...backendOptions } = options ?? { steeringMode: "all" as const };
+  if (toolAuthorityOverlay) {
+    // An overlay is caller evidence; a supplied raw hash cannot override it.
+    try {
+      backendOptions.toolAuthorityFingerprint = prepared
+        ? prepared.fingerprint
+        : registration?.toolAuthority
+          ? registration.toolAuthority.project(toolAuthorityOverlay)
+          : ownedOperation?.projectToolAuthorityFingerprint(toolAuthorityOverlay);
+    } catch {
+      backendOptions.toolAuthorityFingerprint = undefined;
+    }
+    if (!backendOptions.toolAuthorityFingerprint) {
+      return reject("tool_authority_mismatch");
+    }
+  }
+  const deliveryModeMismatch = resolveReplyBackendQueueMessageMismatch(
+    handle,
+    backendOptions,
+    ownedOperation,
+  );
+  if (deliveryModeMismatch) {
+    const activeFingerprint = normalizeOptionalString(handle.toolAuthorityFingerprint);
+    // Projected caller authority takes precedence over raw route-mismatch proof.
+    const pendingInputAuthorityProven =
+      (!toolAuthorityOverlay || deliveryModeMismatch === "input_visibility_mismatch") &&
+      (deliveryModeMismatch !== "input_visibility_mismatch" ||
+        handle.messageInjectionV2?.version === 2) &&
+      activeFingerprint &&
+      (normalizeOptionalString(backendOptions.toolAuthorityFingerprint) === activeFingerprint ||
+        (!toolAuthorityOverlay &&
+          normalizeOptionalString(options?.pendingInputAuthorityFingerprint) ===
+            activeFingerprint));
+    diag.debug(`queue message failed: sessionId=${sessionId} reason=${deliveryModeMismatch}`);
+    return {
+      kind: "complete",
+      outcome: createQueueFailureOutcome(sessionId, deliveryModeMismatch),
+      ...(pendingInputAuthorityProven ? { pendingInput: injection } : {}),
+    };
+  }
+  try {
+    registration?.toolAuthority?.assertActive();
+  } catch {
+    return reject("tool_authority_mismatch");
+  }
+  if (
+    ACTIVE_EMBEDDED_RUNS.get(sessionId) !== handle ||
+    ACTIVE_EMBEDDED_RUN_REGISTRATIONS.get(handle) !== registration ||
+    (ownedOperation &&
+      (resolveActiveReplyOperationForSessionId(sessionId) !== ownedOperation ||
+        getAttachedBackend(ownedOperation) !== handle))
+  ) {
+    return reject("no_active_run");
+  }
+  return {
+    kind: "embedded_run",
+    runId: handle.runId,
+    queueMessage: injection.queueMessage,
+    prepareQueueMessage: injection.prepareQueueMessage,
+    options: backendOptions,
+  };
+}
+
+export function resolveActiveEmbeddedRunHandleSessionId(sessionKey: string): string | undefined {
+  const normalizedSessionKey = sessionKey.trim();
+  return normalizedSessionKey
+    ? ACTIVE_EMBEDDED_RUN_SESSION_IDS_BY_KEY.get(normalizedSessionKey)
+    : undefined;
+}
+export type { EmbeddedAgentQueueMessageOutcome } from "./run-state.js";
+export { isEmbeddedAgentRunActive } from "./active-run-projections.js";

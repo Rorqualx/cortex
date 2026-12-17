@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolvePathViaExistingAncestorSync as resolvePathViaExistingAncestorSyncRaw } from "@openclaw/fs-safe/advanced";
 import { safeRealpathSync } from "@openclaw/fs-safe/path";
 import { runInDetachedAsyncContext } from "../shared/detached-async-context.js";
+import fs from "node:fs";
 export { safeRealpathSync } from "@openclaw/fs-safe/path";
 
 // Bun follow-up: Remove this stable frame after fs-safe drops its N-API realpath
@@ -20,10 +21,7 @@ export function resolveRealpathOrAbsolute(value: string): string {
 // Boundary path resolution keeps alias expansion and realpath checks in one
 // shared contract before file IO happens.
 export { resolveRootPath, resolveRootPathSync } from "@openclaw/fs-safe/advanced";
-import fs from "node:fs";
 
-
-// --- symbol restored (sandbox r126) ---
 export function resolveIdentityPathViaExistingAncestorSync(targetPath: string): string {
   const fallback = path.resolve(targetPath);
   const missingSegments: string[] = [];

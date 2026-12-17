@@ -5,8 +5,6 @@ import { resolveControlUiSessionLinkBase } from "../../config/control-ui-link-ba
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { runWithQuestionChannelDeliveries } from "../../infra/question-channel-runtime.js";
 import { buildAgentHarnessQuestionPromptPayload } from "../harness/user-input-bridge.js";
-import { durableMessageBatchMayHaveReachedRecipient, sendDurableMessageBatchCore } from "../../channels/message/runtime.js";
-import { isDeliverableMessageChannel, normalizeMessageChannel } from "../../utils/message-channel-normalize.js";
 
 /** Tools whose call opens a question a person must answer before the turn continues. */
 export type QuestionPromptToolName = "ask_user" | "secrets";
@@ -71,52 +69,4 @@ export async function sendQuestionToolPrompt(params: {
       options: { intro: "Question for you:" },
     }),
   );
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function createChannelQuestionPromptDelivery(params: {
-  cfg: OpenClawConfig;
-  channel?: string | null;
-  to?: string | number | null;
-  accountId?: string;
-  threadId?: string | number | null;
-}): QuestionPromptDelivery | undefined {
-  const cfg = params.cfg;
-  const channel = normalizeMessageChannel(params.channel);
-  const to = params.to?.toString().trim();
-  if (!channel || !to || !isDeliverableMessageChannel(channel)) {
-    return undefined;
-  }
-  return {
-    messageChannel: channel,
-    send: async (payload, options) => {
-      const send = await sendDurableMessageBatchCore({
-        cfg,
-        channel,
-        to,
-        accountId: params.accountId,
-        threadId: params.threadId ?? undefined,
-        payloads: [payload],
-        bestEffort: false,
-        durability: "required",
-        deliveryRetryOwner: "caller",
-        signal: options?.signal,
-      });
-      // Fail closed when the durable batch did not reach the chat. ask_user then
-      // cancels instead of waiting on Control UI after a suppressed or failed send.
-      if (durableMessageBatchMayHaveReachedRecipient(send)) {
-        return;
-      }
-      if (send.status === "failed") {
-        throw send.error;
-      }
-      throw new Error(
-        send.status === "suppressed"
-          ? `question prompt delivery was suppressed: ${send.reason}`
-          : "question prompt delivery did not reach the conversation",
-      );
-    },
-  };
 }

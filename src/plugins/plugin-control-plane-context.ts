@@ -5,6 +5,7 @@ import type { InstalledPluginIndex } from "./installed-plugin-index.js";
 import { resolveInstalledManifestRegistryIndexFingerprint } from "./manifest-registry-installed.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 
+
 type ResolvePluginDiscoveryContextParams = {
   config?: OpenClawConfig;
   env?: NodeJS.ProcessEnv;
@@ -45,9 +46,6 @@ export function resolvePluginControlPlaneFingerprint(
       : {}),
   });
 }
-
-
-// --- symbols restored (sandbox v5) ---
 
 export type ResolvePluginControlPlaneContextParams = ResolvePluginDiscoveryContextParams & {
   activationFingerprint?: string;
