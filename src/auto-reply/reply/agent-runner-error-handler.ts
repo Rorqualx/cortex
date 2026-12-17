@@ -1,36 +1,56 @@
+import { sleepWithAbort } from "../../../packages/retry/src/index.js";
 import { sanitizeForLog } from "../../../packages/terminal-core/src/ansi.js";
 import {
   classifyOAuthRefreshFailure,
   classifyOAuthRefreshFailureError,
 } from "../../agents/auth-profiles/oauth-refresh-failure.js";
-import {
-  isCompactionFailureError,
-  isLikelyContextOverflowError,
-  isTransientHttpError,
-} from "../../agents/embedded-agent-helpers.js";
+import { isCompactionFailureError } from "../../agents/embedded-agent-helpers/context-overflow-observation.js";
+import { renderUserFacingText } from "../../agents/embedded-agent-helpers/user-facing-text.js";
+import type { EmbeddedAgentExecutionPhase } from "../../agents/embedded-agent-runner/execution-phase.js";
 import { findCliTimeoutError, isFailoverError } from "../../agents/failover-error.js";
+import {
+  CONTEXT_OVERFLOW_REPLY_CAUSE,
+  SESSION_REPLAY_ADMISSION_CONFLICT_NOTICE,
+} from "../../agents/failover/assistant-request-failure-copy.js";
+import { isClaudeCliAuthError } from "../../agents/failover/classification-rules.js";
+import { isLikelyContextOverflowError } from "../../agents/failover/context-overflow.js";
 import { isCliPartialOutputRejected } from "../../agents/failover/error.js";
+import { findLocalWorkerTaskFailure } from "../../agents/failover/local-preparation-error.js";
 import { resolveReplyFailoverFacts } from "../../agents/failover/request-error-facts.js";
-import { GENERIC_EXTERNAL_RUN_FAILURE_TEXT, renderControlUiAgentFailureCopy, renderFailoverCodeUserCopy } from "../../agents/failover/user-copy.js";
-import { HEARTBEAT_EXTERNAL_RUN_FAILURE_TEXT } from "./agent-runner-failure-copy.js";
-import { isAgentHarnessPreflightError } from "../../agents/harness/errors.js";
+import {
+  AgentHarnessToolPolicyError,
+  isAgentHarnessPreflightError,
+  isAgentHarnessThreadBusyRefusal,
+} from "../../agents/harness/errors.js";
 import { LiveSessionModelSwitchError } from "../../agents/live-model-switch-error.js";
-import { resolveReplyExpectation } from "../../agents/reply-completion.js";
-import { logVerbose } from "../../globals.js";
-import { sleepWithAbort } from "../../infra/backoff.js";
-import { formatErrorMessage, readErrorName } from "../../infra/errors.js";
-import { CommandLaneClearedError, GatewayDrainingError } from "../../process/command-queue.js";
+import {
+  createMissingReplyNotice,
+  resolveReplyCompletion,
+  resolveReplyExpectation,
+} from "../../agents/reply-completion.js";
+import { isChannelRunAuthorizationError } from "../../channels/message-access/run-authorization-error.js";
+import { SessionReplayAdmissionConflictError } from "../../config/sessions/work-start-error.js";
+import { OperatorRefusalError, operatorRefusalText } from "../../gateway/operator-refusal.js";
+import { measureDiagnosticsTimelineSpan } from "../../infra/diagnostics-timeline.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { GatewayDrainingError } from "../../process/command-queue.js";
 import { defaultRuntime } from "../../runtime.js";
-import { markReplyPayloadForSourceSuppressionDelivery } from "../reply-payload.js";
+import { hasReplyOperationExecutionStarted } from "../../sessions/session-controller.state.js";
+import type { RunFailureCause } from "../../shared/run-failure-notice.js";
+import { WorkerNodeLostError } from "../../worker/worker-node-loss.js";
+import { setReplyPayloadMetadata } from "../reply-payload.js";
 import { SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { ReplyPayload } from "../types.js";
 import { createAgentLifecycleTerminalBackstop } from "./agent-lifecycle-terminal.js";
 import { buildContextOverflowRecoveryText } from "./agent-runner-context-recovery.js";
 import type { AgentTurnInternalResult, AgentTurnParams } from "./agent-runner-execution.types.js";
 import {
+  isNonDirectConversationContext,
+  resolveSharedProviderFailureText,
+} from "./agent-runner-failure-audience.js";
+import {
   buildAuthProfileFailoverFailureText,
   buildExternalRunFailureReply,
-  isNonDirectConversationContext,
   isVerboseFailureDetailEnabled,
   markAgentRunFailureReplyPayload,
   resolveAgentRunFailureText,
@@ -39,60 +59,39 @@ import {
 import type { AgentFallbackCycleState } from "./agent-runner-fallback-cycle.types.js";
 import type { AgentTurnTimingTracker } from "./agent-runner-turn-timing.js";
 import {
-  buildRestartLifecycleReplyText,
   resolveReplyOperationAbortReason,
   resolveReplyOperationTerminationFields,
   resolveRestartLifecycleError,
 } from "./reply-operation-abort.js";
-import { hasReplyOperationExecutionStarted } from "./reply-run-registry.state.js";
+import { resolveReplyOperationRunState } from "./reply-operation-run-state.js";
 
-export const MAX_LIVE_SWITCH_RETRIES = 2;
-const TRANSIENT_HTTP_RETRY_DELAY_MS = 2_500;
-// Overload recovery stays inside one turn: bounded backoff absorbs short provider incidents,
-// while the delayed notice prevents a long silent wait without becoming assistant content.
-// This whole-turn bound multiplies the 32..160 per-run budget in
-// agents/embedded-agent-runner/run/helpers.ts; keep their product test aligned.
-const MAX_OVERLOAD_RETRIES = 10;
-const OVERLOAD_RETRY_BASE_DELAY_MS = 2_500;
-const OVERLOAD_RETRY_MAX_DELAY_MS = 30_000;
-const OVERLOAD_RETRY_NOTICE_AFTER_MS = 30_000;
-const OVERLOAD_RETRY_NOTICE_DELIVERY_TIMEOUT_MS = 5_000;
-const OVERLOAD_RETRY_NOTICE_TEXT =
-  "The AI service is temporarily overloaded. I’m still retrying; this may take a few minutes.";
+const MAX_LIVE_SWITCH_RETRIES = 2;
+const THREAD_BUSY_RETRY_BASE_DELAY_MS = 2_000;
+const THREAD_BUSY_RETRY_MAX_DELAY_MS = 60_000;
+const THREAD_BUSY_RETRY_BUDGET_MS = 10 * 60_000;
+const THREAD_BUSY_EXHAUSTED_TEXT =
+  "⚠️ The agent was still busy with earlier work, so this message was not processed. Send it again once that work finishes.";
 
-export type OverloadRetryState = {
-  retryCount: number;
-  turnStartedAtMs: number;
-  unsafeToReplay: boolean;
-  noticeSent: boolean;
-  noticeTimer?: ReturnType<typeof setTimeout>;
-  noticeDelivery?: Promise<void>;
-  noticeAbortController?: AbortController;
-  noticeAbortCleanup?: () => void;
-  completed: boolean;
-};
+export type ThreadBusyRetryState = { attempts: number; firstRefusedAtMs?: number };
 
-function stopOverloadRetryNotice(state: OverloadRetryState, reason: Error) {
-  if (state.noticeTimer) {
-    clearTimeout(state.noticeTimer);
-    state.noticeTimer = undefined;
-  }
-  state.noticeAbortCleanup?.();
-  state.noticeAbortCleanup = undefined;
-  state.noticeAbortController?.abort(reason);
+export function isNativeWorkExecutionPhase(phase: EmbeddedAgentExecutionPhase): boolean {
+  return (
+    phase === "before_agent_reply" ||
+    phase === "turn_accepted" ||
+    phase === "process_spawned" ||
+    phase === "model_call_started" ||
+    phase === "tool_execution_started" ||
+    phase === "assistant_output_started"
+  );
 }
 
-/** Prevents a full-turn replay or stale retry notice after observable work begins. */
-export function markOverloadRetryUnsafeToReplay(state: OverloadRetryState): void {
-  state.unsafeToReplay = true;
-  stopOverloadRetryNotice(state, new Error("overload retry became unsafe to replay"));
-}
-
-/** Stops the turn-owned overload notice once no retry can still be running. */
-export async function cancelOverloadRetryNotice(state: OverloadRetryState): Promise<void> {
-  state.completed = true;
-  stopOverloadRetryNotice(state, new Error("overload retry finished"));
-  await state.noticeDelivery;
+function resolveThreadBusyRetryDelayMs(state: ThreadBusyRetryState, nowMs: number) {
+  const firstRefusedAtMs = (state.firstRefusedAtMs ??= nowMs);
+  const delayMs = Math.min(
+    THREAD_BUSY_RETRY_BASE_DELAY_MS * 2 ** state.attempts,
+    THREAD_BUSY_RETRY_MAX_DELAY_MS,
+  );
+  return nowMs + delayMs - firstRefusedAtMs <= THREAD_BUSY_RETRY_BUDGET_MS ? delayMs : undefined;
 }
 
 type ErrorAction =
@@ -137,10 +136,13 @@ function isSessionLeaseLoss(error: unknown): boolean {
 export async function handleAgentExecutionError(params: {
   turn: AgentTurnParams;
   error: unknown;
+  toolExecutionStarted: boolean;
   runtimeConfig: AgentTurnParams["followupRun"]["run"]["config"];
   runId: string;
   state: AgentFallbackCycleState;
   liveModelSwitchRetries: number;
+  threadBusyRetry: ThreadBusyRetryState;
+  nativeWorkStarted: boolean;
   shouldSurfaceToControlUi: boolean;
   timing: AgentTurnTimingTracker;
   overloadRetryState: OverloadRetryState;
@@ -150,7 +152,17 @@ export async function handleAgentExecutionError(params: {
 }): Promise<ErrorAction> {
   const turn = params.turn;
   const err = params.error;
-  const useHeartbeatFailureCopy = turn.opts?.useHeartbeatFailureCopy;
+  const settlementTrace = {
+    config: params.runtimeConfig,
+    attributes: { runId: params.runId },
+    omitErrorMessage: true,
+  };
+  const failModelPatch = () =>
+    measureDiagnosticsTimelineSpan(
+      "reply.failure_settlement.model_patch",
+      () => params.modelPatch.fail(err),
+      settlementTrace,
+    );
   // A failed candidate leaves its backstop pending; settlement takes it before later work.
   // This keeps session-override failures from being mislabeled as model failures.
   const postCompactionModelFailure =
@@ -163,7 +175,8 @@ export async function handleAgentExecutionError(params: {
       createAgentLifecycleTerminalBackstop({
         runId: params.runId,
         sessionKey: turn.sessionKey,
-        startedAt: params.overloadRetryState.turnStartedAtMs,
+        onTerminalEvent: turn.followupRun.run.internalEventExecution?.onTerminalEvent,
+        startedAt: params.state.turnStartedAtMs,
         getLifecycleGeneration: () => params.state.lifecycleGeneration,
         resolveTerminationFields: (error) =>
           resolveReplyOperationTerminationFields(
@@ -175,21 +188,50 @@ export async function handleAgentExecutionError(params: {
     params.state.pendingLifecycleTerminal = undefined;
     return terminal;
   };
-  const settleFailure = async (
-    payload: ReplyPayload & { text: string },
+  const settleFailure = async ({
     isGenericRunnerFailure = false,
-  ): Promise<Extract<AgentTurnInternalResult, { kind: "final" }>> => {
-    takePendingLifecycleTerminal().emit("error", err);
+    summaryAsTitle,
+    errorObservation,
+    ...payload
+  }: ReplyPayload & {
+    text: string;
+    isGenericRunnerFailure?: boolean;
+    summaryAsTitle?: true;
+    errorObservation?: RunFailureCause;
+  }): Promise<Extract<AgentTurnInternalResult, { kind: "final" }>> => {
+    // History can persist this terminal before the rendered reply is delivered.
+    takePendingLifecycleTerminal().emit(
+      "error",
+      err,
+      isGenericRunnerFailure
+        ? undefined
+        : {
+            errorNotice: payload.text,
+            ...(summaryAsTitle ? { summaryAsTitle: true } : {}),
+            ...(errorObservation ? { errorObservation } : {}),
+            ...(summaryAsTitle && isFailoverError(err) && err.providerAuthoredUserMessage
+              ? { providerAuthoredErrorNotice: true }
+              : {}),
+          },
+    );
     turn.replyOperation?.fail("run_failed", err);
-    await params.modelPatch.fail(err);
-    const replyExpectation = resolveReplyExpectation(turn.followupRun.run);
+    await failModelPatch();
+    const replyExpectation = resolveReplyExpectation({
+      ...turn.followupRun.run,
+      replyOperation: turn.replyOperation,
+      scheduledAutomation: turn.followupRun.run.scheduledAutomation !== undefined,
+    });
     payload.text = resolveAgentRunFailureText({
       text: payload.text,
       replyExpectation,
       isGenericRunnerFailure,
       visibleReplyDelivered:
         replyExpectation === "optional" && isGenericRunnerFailure
-          ? await params.resolveVisibleReplyDelivery()
+          ? await measureDiagnosticsTimelineSpan(
+              "reply.failure_settlement.visible_reply_delivery",
+              params.resolveVisibleReplyDelivery,
+              settlementTrace,
+            )
           : false,
     });
     return {
@@ -208,7 +250,6 @@ export async function handleAgentExecutionError(params: {
       return undefined;
     }
     if (reason === "restart") {
-      // Backend-owned drain aborts must retain reply recovery custody through cleanup.
       turn.replyOperation?.abortForRestart();
     }
     if (isCliPartialOutputRejected(abortError)) {
@@ -248,6 +289,57 @@ export async function handleAgentExecutionError(params: {
   if (replyOperationAbortAction) {
     return replyOperationAbortAction;
   }
+  if (err instanceof SessionReplayAdmissionConflictError) {
+    defaultRuntime.error(`Embedded agent failed before reply: ${err.code}: ${err.message}`);
+    return settleFailure({ text: SESSION_REPLAY_ADMISSION_CONFLICT_NOTICE, summaryAsTitle: true });
+  }
+  if (err instanceof WorkerNodeLostError) {
+    const runState = resolveReplyOperationRunState(turn.opts);
+    if (
+      err.canContinue &&
+      turn.replyOperation &&
+      runState?.continueStalledTurn?.(
+        `${err.message} Continue the interrupted request from the transcript.`,
+        turn.replyOperation,
+      )
+    ) {
+      runState.replyCompletion = resolveReplyCompletion(
+        resolveReplyExpectation({
+          ...turn.followupRun.run,
+          replyOperation: turn.replyOperation,
+          scheduledAutomation: turn.followupRun.run.scheduledAutomation !== undefined,
+        }),
+        "pending",
+      );
+      takePendingLifecycleTerminal().emit("end", undefined, {
+        yielded: true,
+        terminalReply: { disposition: "empty" },
+      });
+      return { kind: "final", payload: { text: "" } };
+    }
+    delete runState?.replyCompletion;
+    return settleFailure({ text: `${err.message} This turn will not be continued automatically.` });
+  }
+  if (err instanceof OperatorRefusalError) {
+    return settleFailure({ text: err.message });
+  }
+  if (isChannelRunAuthorizationError(err)) {
+    if (isChannelRunAuthorizationError(err, "unavailable")) {
+      return settleFailure({
+        text: "⚠️ OpenClaw could not verify current channel access. Please try your request again.",
+      });
+    }
+    takePendingLifecycleTerminal().emit("error", err, {
+      errorNotice: operatorRefusalText("channel-access-ended", "start this request"),
+    });
+    turn.replyOperation?.fail("run_failed", err);
+    await failModelPatch();
+    defaultRuntime.log("Channel request dropped: source authorization is no longer current.");
+    return {
+      kind: "final",
+      payload: setReplyPayloadMetadata({ text: SILENT_REPLY_TOKEN }, { silentReply: true }),
+    };
+  }
   if (err instanceof LiveSessionModelSwitchError) {
     if (params.liveModelSwitchRetries <= MAX_LIVE_SWITCH_RETRIES) {
       params.state.pendingLifecycleTerminal = undefined;
@@ -259,13 +351,13 @@ export async function handleAgentExecutionError(params: {
     );
     takePendingLifecycleTerminal().emit("error", err);
     const switchErrorText = params.shouldSurfaceToControlUi
-      ? "⚠️ Couldn't switch models. Choose another model in the Control UI, then try again."
+      ? "⚠️ Couldn't switch models. Choose another model in the OpenClaw app, then try again."
       : isVerboseFailureDetailEnabled(turn.resolvedVerboseLevel)
         ? "⚠️ Agent failed before reply: model switch could not be completed. " +
           "The requested model may be temporarily unavailable. Please try again shortly."
         : "⚠️ Model switch could not be completed. The requested model may be temporarily unavailable. Please try again shortly.";
     turn.replyOperation?.fail("run_failed", err);
-    await params.modelPatch.fail(err);
+    await failModelPatch();
     return finalFailure(switchErrorText);
   }
   const message = formatErrorMessage(err);
@@ -276,29 +368,61 @@ export async function handleAgentExecutionError(params: {
     outcome: "error",
     error: message,
   });
+  if (isAgentHarnessThreadBusyRefusal(err) && !params.nativeWorkStarted) {
+    const delayMs = resolveThreadBusyRetryDelayMs(params.threadBusyRetry, Date.now());
+    if (delayMs === undefined) {
+      defaultRuntime.error(
+        `Agent thread stayed busy; giving up run ${params.runId} after ${params.threadBusyRetry.attempts} retries: ${message}`,
+      );
+      return await settleFailure({ text: THREAD_BUSY_EXHAUSTED_TEXT });
+    }
+    params.threadBusyRetry.attempts += 1;
+    defaultRuntime.log(
+      `Agent thread busy before any native turn; retrying run ${params.runId} in ${delayMs}ms (retry ${params.threadBusyRetry.attempts}): ${message}`,
+    );
+    try {
+      await sleepWithAbort(delayMs, turn.replyOperation?.abortSignal ?? turn.opts?.abortSignal);
+    } catch (abortError) {
+      return (
+        resolveReplyOperationAbortAction(abortError) ??
+        (await settleFailure({ text: THREAD_BUSY_EXHAUSTED_TEXT }))
+      );
+    }
+    params.state.pendingLifecycleTerminal = undefined;
+    return { kind: "retry" };
+  }
   // The exhausted preflight is deliberate, even if its diagnostic cause looks
   // like HTTP/overload. Settle delivery and normal diagnostic policy without replay.
   if (isAgentHarnessPreflightError(err)) {
-    const externalReply = buildExternalRunFailureReply(
-      { message, error: err },
-      {
-        includeDetails: isVerboseFailureDetailEnabled(turn.resolvedVerboseLevel),
-        isHeartbeat: turn.isHeartbeat,
-        useHeartbeatFailureCopy,
-      },
+    if (turn.followupRun.strandedReplyRetry && err instanceof AgentHarnessToolPolicyError) {
+      const text = renderUserFacingText(
+        `${err.runtimeLabel ?? "The selected model"} couldn't send this reply with the tools allowed in this chat. Use /model to choose a model from another provider, then ask again. To keep this model, ask an admin to review the chat's reply settings.`,
+        { errorContext: true },
+      );
+      const failure = await settleFailure({ text, summaryAsTitle: true });
+      return {
+        ...failure,
+        payload: markAgentRunFailureReplyPayload(createMissingReplyNotice(text)),
+      };
+    }
+    return await settleFailure(
+      buildExternalRunFailureReply(
+        { message, error: err },
+        {
+          includeDetails: isVerboseFailureDetailEnabled(turn.resolvedVerboseLevel),
+          shouldSurfaceToControlUi: params.shouldSurfaceToControlUi,
+        },
+      ),
     );
-    const text =
-      params.shouldSurfaceToControlUi && err.userMessage === undefined
-        ? renderControlUiAgentFailureCopy()
-        : externalReply.text;
-    return await settleFailure({ text }, externalReply.isGenericRunnerFailure);
   }
-  const failoverFacts = resolveReplyFailoverFacts(err, message);
+  const failoverFacts = resolveReplyFailoverFacts(err, message, params.runtimeConfig);
+  const attempts = isFailoverError(err) ? err.attempts : undefined;
   const failureSummary = resolveReplyFailureSummary({
     error: err,
     message,
-    reason: failoverFacts.reason,
-    attempts: isFailoverError(err) ? err.attempts : undefined,
+    facts: failoverFacts,
+    attempts,
+    config: params.runtimeConfig,
   });
   const failoverReason = failoverFacts.reason;
   const isBilling = failureSummary?.kind === "billing";
@@ -333,18 +457,17 @@ export async function handleAgentExecutionError(params: {
     return { kind: "final", payload: { text: SILENT_REPLY_TOKEN } };
   }
   const restartLifecycleError = resolveRestartLifecycleError(err);
-  if (
-    restartLifecycleError instanceof GatewayDrainingError ||
-    restartLifecycleError instanceof CommandLaneClearedError
-  ) {
-    takePendingLifecycleTerminal().emit("error", restartLifecycleError);
-    turn.replyOperation?.fail(
-      restartLifecycleError instanceof GatewayDrainingError
-        ? "gateway_draining"
-        : "command_lane_cleared",
-      restartLifecycleError,
-    );
-    return finalFailure(buildRestartLifecycleReplyText());
+  if (restartLifecycleError instanceof GatewayDrainingError) {
+    turn.replyOperation?.abortForRestart();
+    takePendingLifecycleTerminal().emit("end", undefined, {
+      aborted: true,
+      stopReason: "restart",
+    });
+    return { kind: "aborted", reason: "restart" };
+  }
+  if (findLocalWorkerTaskFailure(err)) {
+    // A provider-shaped wrapper does not change the work status of a local worker failure.
+    return await settleFailure(buildExternalRunFailureReply({ message, error: err }));
   }
   if (isCompactionFailure) {
     takePendingLifecycleTerminal().emit("error", err);
@@ -352,215 +475,58 @@ export async function handleAgentExecutionError(params: {
       `Auto-compaction failed (${message}). Preserving existing session mapping for ${turn.sessionKey ?? turn.followupRun.run.sessionId}.`,
     );
     turn.replyOperation?.fail("run_failed", err);
-    return finalFailure(
-      buildContextOverflowRecoveryText({
-        cfg: params.runtimeConfig,
-        agentId: turn.followupRun.run.agentId,
-        primaryProvider: turn.followupRun.run.provider,
-        primaryModel: turn.followupRun.run.model,
-        runtimeProvider: params.state.attemptedRuntimeProvider,
-        runtimeModel: params.state.attemptedRuntimeModel,
-        activeSessionEntry: turn.getActiveSessionEntry(),
-      }),
-    );
+    return finalFailure(buildContextOverflowRecoveryText());
   }
-  // The CLI boundary records this fact even when phase callbacks do not arrive.
-  // Replaying an observed turn may duplicate already-started side effects.
-  if (findCliTimeoutError(err)?.cliTimeout.observedActivity === true) {
-    markOverloadRetryUnsafeToReplay(params.overloadRetryState);
-  }
-  if (
-    isOverloaded &&
-    !params.overloadRetryState.unsafeToReplay &&
-    params.overloadRetryState.retryCount < MAX_OVERLOAD_RETRIES
-  ) {
-    params.overloadRetryState.retryCount += 1;
-    const retryCount = params.overloadRetryState.retryCount;
-    const retryDelayMs = Math.min(
-      OVERLOAD_RETRY_BASE_DELAY_MS * 2 ** (retryCount - 1),
-      OVERLOAD_RETRY_MAX_DELAY_MS,
-    );
-    const retryAbortSignal = turn.replyOperation?.abortSignal ?? turn.opts?.abortSignal;
-    const scheduleRetryNotice = () => {
-      if (
-        params.overloadRetryState.noticeSent ||
-        params.overloadRetryState.noticeTimer ||
-        params.overloadRetryState.completed ||
-        retryAbortSignal?.aborted ||
-        turn.isHeartbeat ||
-        !turn.opts?.onBlockReply
-      ) {
-        return;
-      }
-      const deliver = turn.opts.onBlockReply;
-      if (!deliver) {
-        return;
-      }
-      const sendRetryNotice = () => {
-        params.overloadRetryState.noticeTimer = undefined;
-        if (
-          params.overloadRetryState.noticeSent ||
-          params.overloadRetryState.completed ||
-          params.overloadRetryState.unsafeToReplay ||
-          retryAbortSignal?.aborted
-        ) {
-          return;
-        }
-        params.overloadRetryState.noticeSent = true;
-        turn.replyOperation?.recordActivity();
-        const currentMessageId = turn.sessionCtx.MessageSidFull ?? turn.sessionCtx.MessageSid;
-        const noticePayload = markReplyPayloadForSourceSuppressionDelivery(
-          turn.applyReplyToMode({
-            text: OVERLOAD_RETRY_NOTICE_TEXT,
-            ...(currentMessageId ? { replyToId: currentMessageId } : {}),
-            replyToCurrent: true,
-            isStatusNotice: true,
-          }),
-        );
-        const deliveryAbortController = new AbortController();
-        params.overloadRetryState.noticeAbortController = deliveryAbortController;
-        let deliveryTimeout: ReturnType<typeof setTimeout> | undefined;
-        const deliveryAborted = new Promise<void>((resolve) => {
-          deliveryAbortController.signal.addEventListener("abort", () => resolve(), { once: true });
-        });
-        const deliveryTimedOut = new Promise<void>((resolve) => {
-          deliveryTimeout = setTimeout(() => {
-            deliveryAbortController.abort(new Error("overload retry notice delivery timed out"));
-            resolve();
-          }, OVERLOAD_RETRY_NOTICE_DELIVERY_TIMEOUT_MS);
-        });
-        const deliveryAttempt = Promise.resolve()
-          .then(async () => {
-            if (params.overloadRetryState.completed || deliveryAbortController.signal.aborted) {
-              return;
-            }
-            await deliver(noticePayload, {
-              abortSignal: deliveryAbortController.signal,
-              timeoutMs: OVERLOAD_RETRY_NOTICE_DELIVERY_TIMEOUT_MS,
-            });
-          })
-          .catch((noticeError: unknown) => {
-            logVerbose(`overload retry notice delivery failed (non-fatal): ${String(noticeError)}`);
-          });
-        params.overloadRetryState.noticeDelivery = Promise.race([
-          deliveryAttempt,
-          deliveryAborted,
-          deliveryTimedOut,
-        ]).finally(() => {
-          if (deliveryTimeout) {
-            clearTimeout(deliveryTimeout);
-          }
-          if (params.overloadRetryState.noticeAbortController === deliveryAbortController) {
-            params.overloadRetryState.noticeAbortController = undefined;
-          }
-        });
-      };
-      const noticeDelayMs = Math.max(
-        0,
-        OVERLOAD_RETRY_NOTICE_AFTER_MS - (Date.now() - params.overloadRetryState.turnStartedAtMs),
-      );
-      if (retryAbortSignal) {
-        const abortNotice = () => {
-          if (params.overloadRetryState.noticeTimer) {
-            clearTimeout(params.overloadRetryState.noticeTimer);
-            params.overloadRetryState.noticeTimer = undefined;
-          }
-          params.overloadRetryState.noticeAbortController?.abort(
-            retryAbortSignal.reason ?? new Error("overload retry aborted"),
-          );
-        };
-        retryAbortSignal.addEventListener("abort", abortNotice, { once: true });
-        params.overloadRetryState.noticeAbortCleanup = () => {
-          retryAbortSignal.removeEventListener("abort", abortNotice);
-        };
-      }
-      if (noticeDelayMs === 0) {
-        sendRetryNotice();
-        return;
-      }
-      params.overloadRetryState.noticeTimer = setTimeout(() => {
-        sendRetryNotice();
-      }, noticeDelayMs);
-    };
-    scheduleRetryNotice();
-    turn.replyOperation?.recordActivity();
-    defaultRuntime.error(
-      `Overloaded provider before reply (${sanitizeForLog(message)}). ` +
-        `Retrying ${retryCount}/${MAX_OVERLOAD_RETRIES} in ${retryDelayMs}ms.`,
-    );
-    const abortAction = await waitForRetryBackoff(retryDelayMs, retryAbortSignal);
-    if (abortAction) {
-      return abortAction;
-    }
-    params.state.pendingLifecycleTerminal = undefined;
-    turn.replyOperation?.recordActivity();
-    return { kind: "retry" };
-  }
-  if (
-    isTransientHttp &&
-    (!providerRequestError || providerRequestError.allowTransientHttpRetry) &&
-    !params.overloadRetryState.unsafeToReplay &&
-    params.consumeTransientHttpRetry()
-  ) {
-    params.state.pendingLifecycleTerminal = undefined;
-    defaultRuntime.error(
-      `Transient HTTP provider error before reply (${message}). Retrying once in ${TRANSIENT_HTTP_RETRY_DELAY_MS}ms.`,
-    );
-    const retryAbortSignal = turn.replyOperation?.abortSignal ?? turn.opts?.abortSignal;
-    const abortAction = await waitForRetryBackoff(TRANSIENT_HTTP_RETRY_DELAY_MS, retryAbortSignal);
-    if (abortAction) {
-      return abortAction;
-    }
-    return { kind: "retry" };
+  const replayPrevented = findCliTimeoutError(err)?.cliTimeout.observedActivity === true;
+  const sharedText = resolveSharedProviderFailureText({
+    error: err,
+    facts: failoverFacts,
+    sessionCtx: turn.sessionCtx,
+    attempts,
+    audience: turn.followupRun.providerFailureAudience,
+    toolExecutionStarted: params.toolExecutionStarted,
+    config: params.runtimeConfig,
+  });
+  if (sharedText) {
+    // Keep the cause in the Gateway log; the channel gets only the shared notice.
+    defaultRuntime.error(`Embedded agent failed before reply: ${message}`);
+    return await settleFailure({ text: sharedText });
   }
   if (providerRequestError) {
-    return await settleFailure({
-      // Curated facet copy beats the generic classified summary; see
-      // buildExternalRunFailureReply for the same priority.
-      text: providerRequestError.userMessage,
-    });
+    return await settleFailure(
+      buildExternalRunFailureReply({ message, error: err }, { failoverFacts, failureSummary }),
+    );
   }
   defaultRuntime.error(`Embedded agent failed before reply: ${message}`);
-  const externalRunFailureCandidate =
-    !failureSummary && !isContextOverflow
-      ? buildExternalRunFailureReply(
-          { message, error: err },
-          {
-            includeAuthProfileId: !isNonDirectConversationContext(turn.sessionCtx),
-            includeDetails: isVerboseFailureDetailEnabled(turn.resolvedVerboseLevel),
-            isHeartbeat: turn.isHeartbeat,
-            useHeartbeatFailureCopy,
-            replayPrevented: params.overloadRetryState.unsafeToReplay,
-            failoverFacts,
-          },
-        )
-      : undefined;
-  const externalRunFailureReply =
-    !params.shouldSurfaceToControlUi ||
-    externalRunFailureCandidate?.isGenericRunnerFailure === false ||
-    externalRunFailureCandidate?.presentation ||
-    renderFailoverCodeUserCopy(failoverFacts.code)
-      ? externalRunFailureCandidate
-      : undefined;
-  const fallbackText =
-    failureSummary?.text ??
-    (isContextOverflow
-      ? "⚠️ Context overflow — prompt too large for this model. Try a shorter message or a larger-context model."
-      : (externalRunFailureReply?.text ??
-        (params.shouldSurfaceToControlUi
-          ? renderControlUiAgentFailureCopy()
-          : (useHeartbeatFailureCopy ?? turn.isHeartbeat)
-            ? HEARTBEAT_EXTERNAL_RUN_FAILURE_TEXT
-            : GENERIC_EXTERNAL_RUN_FAILURE_TEXT)));
+  if (isContextOverflow) {
+    return await settleFailure({
+      text: `⚠️ ${CONTEXT_OVERFLOW_REPLY_CAUSE}`,
+    });
+  }
+  if (
+    params.shouldSurfaceToControlUi &&
+    isFailoverError(err) &&
+    err.reason === "auth" &&
+    !err.attempts?.length &&
+    isClaudeCliAuthError(err.rawError ?? message, err.provider)
+  ) {
+    return await settleFailure({
+      text: "Claude needs you to sign in again before it can reply.",
+      summaryAsTitle: true,
+      errorObservation: { provider: "anthropic", failoverReason: "auth" },
+    });
+  }
   return await settleFailure(
-    {
-      text: fallbackText,
-      ...(externalRunFailureReply?.presentation
-        ? { presentation: externalRunFailureReply.presentation }
-        : {}),
-    },
-    !failureSummary &&
-      !isContextOverflow &&
-      (externalRunFailureCandidate?.isGenericRunnerFailure ?? !turn.isHeartbeat),
+    buildExternalRunFailureReply(
+      { message, error: err },
+      {
+        includeAuthProfileId: !isNonDirectConversationContext(turn.sessionCtx),
+        includeDetails: isVerboseFailureDetailEnabled(turn.resolvedVerboseLevel),
+        replayPrevented,
+        failoverFacts,
+        failureSummary,
+        shouldSurfaceToControlUi: params.shouldSurfaceToControlUi,
+      },
+    ),
   );
 }

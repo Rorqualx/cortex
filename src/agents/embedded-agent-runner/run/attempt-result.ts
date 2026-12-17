@@ -9,12 +9,10 @@ import {
 import { findCodeRegions, isInsideCode } from "../../../shared/text/code-regions.js";
 import { readAccessProgramFallback } from "../../access-program-fallback.js";
 import { projectAgentRunAttemptTerminal } from "../../agent-run-terminal-outcome.js";
-import { isCloudCodeAssistFormatError } from "../../embedded-agent-helpers.js";
-import type {
-  CompletedAssistantAnswer,
-  EmbeddedAgentSubscribeState,
-} from "../../embedded-agent-subscribe.handlers.types.js";
-import { extractEmbeddedAssistantText } from "../../embedded-agent-utils.js";
+import { prepareTerminalAssistantReply } from "../../assistant-terminal-reply.js";
+import type { CompletedAssistantAnswer } from "../../embedded-agent-subscribe.handlers.types.js";
+import type { subscribeEmbeddedAgentSession } from "../../embedded-agent-subscribe.js";
+import { isCloudCodeAssistFormatError } from "../../failover/classify-core.js";
 import {
   INCOMPLETE_ASSISTANT_STREAM_RE,
   TERMINATED_TRANSPORT_MESSAGE_RE,

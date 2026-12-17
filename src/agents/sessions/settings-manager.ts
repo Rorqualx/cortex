@@ -110,23 +110,6 @@ export class SettingsManager {
 
   setFollowUpMode(mode: "all" | "one-at-a-time"): void {
     this.setGlobalSettings({ followUpMode: mode });
-    this.setScopedSettings("global", { followUpMode: mode });
-  }
-
-  getPreemptOnSteer(): boolean {
-    return this.settings.preemptOnSteer === true;
-  }
-
-  setPreemptOnSteer(enabled: boolean): void {
-    this.setScopedSettings("global", { preemptOnSteer: enabled });
-  }
-
-  getTheme(): string | undefined {
-    return this.settings.theme;
-  }
-
-  setTheme(theme: string): void {
-    this.setScopedSettings("global", { theme });
   }
 
   getDefaultThinkingLevel(): Settings["defaultThinkingLevel"] {

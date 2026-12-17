@@ -672,45 +672,25 @@ export function startGatewayMaintenanceTimers(params: {
     }
   });
 
-  // Autonomous Workboard dispatch: advance card lifecycle and start worker/
-  // orchestrator subagents for opted-in boards. Lazy-imported so the store and
-  // agent runtime load only when the tick first fires (skipped in test gateways).
-  // Skip a tick if the previous pass is still running so slow passes (context
-  // build + claims + spawns) do not overlap; the claim guard already prevents
-  // double-spawn, this just avoids wasted work.
-  let workboardDispatchInFlight = false;
-  const workboardDispatch = setInterval(() => {
-    if (workboardDispatchInFlight) {
-      return;
-    }
-    workboardDispatchInFlight = true;
-    void (async () => {
-      try {
-        const { runGatewayWorkboardDispatchPass } = await import("./workboard-dispatch.js");
-        await runGatewayWorkboardDispatchPass();
-      } catch (err) {
-        params.logHealth.error(`workboard dispatch failed: ${formatError(err)}`);
-      } finally {
-        workboardDispatchInFlight = false;
-      }
-    })();
-  }, WORKBOARD_DISPATCH_INTERVAL_MS);
-
-  const runManagedOutgoingMediaGc =
-    params.runManagedOutgoingMediaGc ??
-    (async () => {
-      const { cleanupManagedOutgoingMediaRecords } = await import("./managed-image-attachments.js");
-      return await cleanupManagedOutgoingMediaRecords({
-        hasActiveSessionRun: (sessionKey, agentId) => {
-          const cfg = params.getRuntimeConfig();
-          return hasRegisteredChatRunForSessionKey({
-            context: { chatAbortControllers: params.chatAbortControllers },
-            sessionKey,
-            agentId,
-            defaultAgentId: tryResolveSessionCompatibilityOwnerAgentId(cfg, sessionKey),
-          });
-        },
-      });
+  const runManagedOutgoingMediaGc = () =>
+    cleanupManagedOutgoingMediaRecords({
+      scheduledSweep: {
+        intervalMs: DELIVERY_QUEUE_MEDIA_GC_INTERVAL_MS,
+        signal: mediaScheduler.signal,
+      },
+      hasActiveSessionRun: (sessionKey, agentId) => {
+        const cfg = params.getRuntimeConfig();
+        const ownerAgentId = agentId ?? tryResolveSessionCompatibilityOwnerAgentId(cfg, sessionKey);
+        if (!ownerAgentId) {
+          return false;
+        }
+        return hasRegisteredChatRunForSessionKey({
+          storePath: resolveSessionStorePathCore(cfg.session?.store, { agentId: ownerAgentId }),
+          resolveGatewayContext: params.resolveGatewayContext,
+          sessionKey,
+          agentId: ownerAgentId,
+        });
+      },
     });
   let mediaCleanupStarted = false;
   const startMediaCleanup = () => {
