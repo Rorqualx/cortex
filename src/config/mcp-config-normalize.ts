@@ -150,16 +150,3 @@ export function migrateLegacyConfiguredMcpServer(
   }
   return next;
 }
-
-
-// --- symbol restored (sandbox r141) ---
-export function normalizeConfiguredMcpServers(value: unknown): ConfigMcpServers {
-  if (!isRecord(value)) {
-    return {};
-  }
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([name, server]) =>
-      isRecord(server) ? [[name, { ...server }]] : [],
-    ),
-  );
-}

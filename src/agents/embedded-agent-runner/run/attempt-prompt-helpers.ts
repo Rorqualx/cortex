@@ -492,12 +492,3 @@ export function buildAfterTurnRuntimeContextFromUsage(
     currentTokenCount: deriveContextPromptTokens({ lastCallUsage: params.lastCallUsage }),
   });
 }
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function forgetPromptBuildDrainCacheForRun(runId: string | undefined): void {
-  if (runId) {
-    promptBuildDrainCache.delete(runId);
-  }
-}

@@ -119,23 +119,3 @@ export function isVerifiedUpdateRollback(result: { recovery?: UpdateRecovery }):
     result.recovery.service === "healthy"
   );
 }
-
-
-// --- symbol restored (sandbox r142) ---
-export function classifyUpdateOutcome(outcome: {
-  status?: string;
-  reason?: string;
-}): "succeeded" | "pending" | "noop" | "failed" | undefined {
-  if (outcome.status === "ok") {
-    return "succeeded";
-  }
-  if (outcome.status === "error") {
-    return "failed";
-  }
-  if (outcome.status !== "skipped") {
-    return undefined;
-  }
-  return outcome.reason !== undefined && Object.hasOwn(SKIPPED_UPDATE_OUTCOMES, outcome.reason)
-    ? SKIPPED_UPDATE_OUTCOMES[outcome.reason]
-    : "failed";
-}

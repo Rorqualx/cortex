@@ -17,7 +17,6 @@ import { ToolAuthorizationError, ToolInputError } from "../tool-input-error.js";
 export { ToolAuthorizationError, ToolInputError };
 export { asNonArrayRecord as asToolParamsRecord } from "@openclaw/normalization-core/record-coerce";
 export { jsonResult, textResult } from "./tool-results.js";
-import { textResult } from "./tool-results.js";
 
 export type AgentToolWithMeta<TParameters extends TSchema, TResult> = AgentTool<
   TParameters,
@@ -412,21 +411,4 @@ export function parseAvailableTags(raw: unknown): AvailableTag[] | undefined {
     );
   // Return undefined instead of empty array to avoid accidentally clearing all tags
   return result.length ? result : undefined;
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function payloadTextResult<TDetails>(payload: TDetails): AgentToolResult<TDetails> {
-  return textResult(stringifyToolPayload(payload), payload);
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function failedTextResult<TDetails extends { status: "failed" }>(
-  text: string,
-  details: TDetails,
-): AgentToolResult<TDetails> {
-  return textResult(text, details);
 }

@@ -212,26 +212,3 @@ export function resolveManagedStreamMediaUrls(
     mediaUrls.filter((url) => state.pendingToolMediaTrustByUrl.get(url.trim()) === true),
   );
 }
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function mergeReplyDirectiveResults(
-  first: ReplyDirectiveParseResult | null | undefined,
-  second: ReplyDirectiveParseResult | null | undefined,
-): ReplyDirectiveParseResult | null {
-  if (!first) {
-    return second ?? null;
-  }
-  if (!second) {
-    return first;
-  }
-  return {
-    text: `${first.text ?? ""}${second.text ?? ""}`,
-    replyToId: second.replyToId ?? first.replyToId,
-    replyToCurrent: first.replyToCurrent || second.replyToCurrent,
-    replyToTag: first.replyToTag || second.replyToTag,
-    audioAsVoice: first.audioAsVoice || second.audioAsVoice || undefined,
-    isSilent: first.isSilent || second.isSilent,
-  };
-}

@@ -568,9 +568,3 @@ export async function runWithOwnedSessionTranscriptWrite<T>(
   }
   return await context.withTranscriptWrite(run);
 }
-
-
-// --- symbol restored (sandbox r151) ---
-export function runWithoutOwnedSessionTranscriptWrites<T>(run: () => T): T {
-  return ownedTranscriptWriteContext.exit(() => runWithCliHistoryWriter(undefined, run));
-}

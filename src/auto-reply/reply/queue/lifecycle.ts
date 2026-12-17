@@ -291,22 +291,3 @@ export async function refuseCollaborativeSteering(
     }
   }
 }
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function completeFollowupRuns(
-  items: Iterable<FollowupLifecycleRun>,
-  onError?: (error: unknown) => void,
-): void {
-  for (const item of items) {
-    try {
-      completeFollowupRunLifecycle(item);
-    } catch (error) {
-      if (!onError) {
-        throw error;
-      }
-      onError(error);
-    }
-  }
-}

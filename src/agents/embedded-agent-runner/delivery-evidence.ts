@@ -12,7 +12,6 @@ import { hasAnyNonEmptyString as hasNonEmptyStringArray } from "../delivery-evid
 import type { ReplyDeliveryState } from "../reply-completion.js";
 import { hasVisibleAgentPayload } from "./message-visibility.js";
 export { hasVisibleAgentPayload } from "./message-visibility.js";
-import { normalizeSingleOrTrimmedStringList } from "@openclaw/normalization-core/string-normalization";
 
 // Preserve delivery and side-effect evidence so fallback cannot repeat messages,
 // media, cron entries, or accepted child sessions.
@@ -343,27 +342,4 @@ export function getAgentCommandDeliveryFailure(result: AgentDeliveryEvidence): s
     return message;
   }
   return status === "partial_failed" ? "agent delivery partially failed" : "agent delivery failed";
-}
-
-
-// --- symbol restored (sandbox r157) ---
-export function collectDeliveredMediaUrls(result: AgentDeliveryEvidence): string[] {
-  return Array.from(
-    new Set([
-      ...collectPayloadMediaUrls(result.payloads),
-      ...collectMessagingToolDeliveredMediaUrls(result),
-    ]),
-  );
-}
-
-
-// --- symbol restored (sandbox r157) ---
-export function collectMessagingToolDeliveredMediaUrls(
-  result: Pick<AgentDeliveryEvidence, "messagingToolSentMediaUrls" | "messagingToolSentTargets">,
-): string[] {
-  const urls = new Set(normalizeSingleOrTrimmedStringList(result.messagingToolSentMediaUrls));
-  for (const url of collectPayloadMediaUrls(result.messagingToolSentTargets)) {
-    urls.add(url);
-  }
-  return Array.from(urls);
 }

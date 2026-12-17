@@ -19,7 +19,6 @@ import {
   OpenClawStateLeaseAcquisitionError,
   OpenClawStateLeaseError,
 } from "../../state/openclaw-state-lease-error.js";
-import { capturePluginRuntimeApplications, PluginLifecycleRuntimeApply } from "../../plugins/lifecycle.js";
 
 export function pluginLifecycleError(
   caught: unknown,
@@ -96,23 +95,4 @@ export function pluginLifecycleError(
     failure.message,
     details ? { details } : undefined,
   );
-}
-
-
-// --- symbol restored (sandbox r125) ---
-export function captureGatewayPluginRuntimeApplications(
-  applyRuntime: PluginLifecycleRuntimeApply,
-  assertCurrent: () => void,
-) {
-  assertCurrent();
-  return capturePluginRuntimeApplications((change) => {
-    assertCurrent();
-    return applyRuntime({
-      ...change,
-      assertInvokerOwned: () => {
-        assertCurrent();
-        change.assertInvokerOwned?.();
-      },
-    });
-  });
 }

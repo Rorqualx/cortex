@@ -81,33 +81,3 @@ export function resolveToolResultFailureKind(result: unknown): ToolResultFailure
   }
   return timedOut ? "timed_out" : (statusKind ?? "failed");
 }
-
-export { registerTrustedToolNoStartError } from "./tool-effect-receipt.js";
-import { formatErrorMessage } from "@openclaw/normalization-core/error-coercion";
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function formatToolExecutionErrorMessage(error: unknown, fallback: string): string {
-  try {
-    return formatErrorMessage(error) || fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function resolveToolExecutionErrorKind(error: unknown): "failed" | "timed_out" {
-  try {
-    return (typeof error === "object" &&
-      error !== null &&
-      protectedNetworkToolTimeoutErrors.has(error)) ||
-      hasStructuredToolTimeoutIdentity(error)
-      ? "timed_out"
-      : "failed";
-  } catch {
-    return "failed";
-  }
-}

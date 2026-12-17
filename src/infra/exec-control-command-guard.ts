@@ -207,23 +207,3 @@ export async function rejectUnsafeExecControlShellCommand(
     );
   }
 }
-
-
-// --- symbols restored (sandbox v5) ---
-
-export async function rejectUnsafeExecLiveStateSqliteShellCommand(
-  command: string,
-  context: Required<ExecControlShellCommandContext>,
-): Promise<void> {
-  const unsafeKind = await detectUnsafeExecControlShellCommand(command, context);
-  rejectIncompleteCommandAnalysis(unsafeKind);
-  if (unsafeKind !== "live-state-sqlite") {
-    return;
-  }
-  throw new Error(
-    [
-      "external sqlite3 cannot open databases under the active OpenClaw state directory.",
-      "Use OpenClaw commands for live state, or inspect a private backup copy outside `OPENCLAW_STATE_DIR`.",
-    ].join(" "),
-  );
-}

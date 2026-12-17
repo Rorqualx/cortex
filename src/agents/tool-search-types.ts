@@ -148,30 +148,3 @@ export type ToolSearchCatalogCompactionParams = {
   shouldCatalogTool?: (tool: AnyAgentTool) => boolean;
   selection?: Pick<ToolSearchConfig, "include" | "exclude">;
 };
-
-
-// --- symbols restored (sandbox v5) ---
-
-export const TOOL_SCHEMA_DIRECTORY_CONTROL_TOOL_NAMES = new Set([
-  TOOL_SEARCH_RAW_TOOL_NAME,
-  TOOL_DESCRIBE_RAW_TOOL_NAME,
-  TOOL_CALL_RAW_TOOL_NAME,
-]);
-
-
-// --- symbols restored (sandbox v5) ---
-
-export const TOOL_SEARCH_RAW_TOOL_NAME = "tool_search";
-
-
-// --- symbols restored (sandbox v5) ---
-
-export type ToolSearchMode = "tools" | "directory";
-export type ToolSearchRequest =
-  | { kind: "single"; search: { query: string; limit: number } }
-  | { kind: "batch"; searches: Array<{ query: string; limit: number }> };
-export type CatalogSource = "openclaw" | "mcp" | "client";
-export type CatalogVisibilityOptions = {
-  includeMcp?: boolean;
-  allowedIds?: { has(id: string): boolean };
-}

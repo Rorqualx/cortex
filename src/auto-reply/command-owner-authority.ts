@@ -62,22 +62,3 @@ export function transferCommandOwnerAuthorityToSuccessor(
   bindCommandOwnerAuthority(context, authority.successor);
   return "transferred";
 }
-
-
-// --- symbol restored (sandbox r147) ---
-export function captureCommandOwnerAssertion(context: object): CommandOwnerAssertion | undefined {
-  const authority = getCommandOwnerAuthority(context);
-  if (!authority) {
-    return undefined;
-  }
-  return Object.assign(
-    () => {
-      if (!authority.isCurrent()) {
-        throw new CommandOwnerRevokedError(
-          "Channel operator authority changed; send a new request.",
-        );
-      }
-    },
-    { recoveryReference: authority.recoveryReference ?? null },
-  );
-}

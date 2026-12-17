@@ -427,13 +427,3 @@ export async function clearCliSessionInStore(
     onCommitted: clearCachedEntries,
   });
 }
-
-
-// --- symbol restored (sandbox r153) ---
-export async function restoreCliSessionForkInStore(
-  params: CliSessionForkStoreParams,
-): Promise<SessionEntry | undefined> {
-  return await patchCliSessionForkBinding(params, (binding) =>
-    binding.forkNextResume === true ? undefined : { ...binding, forkNextResume: true },
-  );
-}

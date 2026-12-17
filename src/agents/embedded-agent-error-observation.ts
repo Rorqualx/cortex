@@ -9,7 +9,6 @@ import { parseApiErrorInfo } from "../shared/assistant-error-format.js";
 import { classifyProviderRuntimeFailureKind } from "./embedded-agent-helpers/provider-runtime-failure.js";
 import type { PreparedProviderFailoverOwner } from "./failover/provider-patterns.js";
 import { getApiErrorPayloadFingerprint } from "./failover/user-copy.js";
-import { ProviderRuntimeFailureKind } from "./embedded-agent-helpers.js";
 
 const MAX_OBSERVATION_INPUT_CHARS = 64_000;
 const MAX_FINGERPRINT_MESSAGE_CHARS = 8_000;
@@ -141,15 +140,4 @@ export function buildTextObservationFields(
     providerErrorMessagePreview: observed.providerErrorMessagePreview,
     requestIdHash: observed.requestIdHash,
   };
-}
-
-
-// --- symbols restored (sandbox v5) ---
-
-export function shouldSuppressRawErrorConsoleSuffix(
-  providerRuntimeFailureKind?: ProviderRuntimeFailureKind,
-): boolean {
-  return providerRuntimeFailureKind
-    ? RAW_ERROR_CONSOLE_SUPPRESSED_FAILURE_KINDS.has(providerRuntimeFailureKind)
-    : false;
 }
