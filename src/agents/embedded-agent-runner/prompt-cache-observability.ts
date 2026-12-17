@@ -245,6 +245,30 @@ export function collectPromptCacheTools(
   return sorted;
 }
 
+function findHistoryRewrite(
+  previous: PromptCacheTracker,
+  history: PromptHistoryFingerprint[],
+  divergence: number,
+): PromptCacheChange | undefined {
+  for (let index = divergence; index < previous.history.length; index++) {
+    const before = previous.history[index]!;
+    const after = history[index];
+    if (!after || !sameHistoryFingerprint(before, after)) {
+      return {
+        code: "historyRewrite",
+        detail: `message ${index} (${after?.role ?? before.role}) differs from the previous request; history must be append-only; ${describeHistoryChange(before, after)}`,
+      };
+    }
+  }
+  return undefined;
+}
+
+// Every session pins its tool block and system prompt on every route. Within one session the
+// bytes before the newest message change only at an allowed rebuild point: a model, transport or
+// retention change, a declared system-prompt rebuild (compaction, reset, route switch) or a
+// declared tool-pin extension. Tests assert this (OPENCLAW_PROMPT_CACHE_ASSERT=1, the test-suite
+// default); production warns once per session and component.
+
 // Approximate prefix token weight of the tool schemas that reach the provider. Tool
 // definitions sit in the cached prompt prefix by default, so this quantifies the cache
 // tokens tools cost — i.e. the savings available if the surface were deferred behind

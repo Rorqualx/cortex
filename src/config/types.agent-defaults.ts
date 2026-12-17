@@ -31,6 +31,8 @@ export type AgentDefaultsConfig = Omit<SchemaAgentDefaultsConfig, "sandbox"> & {
    * schema); read by the embedded runner's retry budget.
    */
   runRetries?: AgentRunRetriesConfig;
+  /** @deprecated Doctor input only; proactive checks are ordinary automation jobs. */
+  heartbeat?: LegacyHeartbeatConfig;
   sandbox?: AgentSandboxConfig;
 };
 export type AgentCompactionMode = NonNullable<AgentCompactionConfig["mode"]>;

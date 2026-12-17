@@ -29,6 +29,7 @@ import {
 } from "./plugin-cache.js";
 import {
   resolvePluginControlPlaneFingerprint,
+  resolvePluginDiscoveryContext,
   type ResolvePluginControlPlaneContextParams,
 } from "./plugin-control-plane-context.js";
 import {

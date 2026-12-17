@@ -109,6 +109,7 @@ export class SettingsManager {
   }
 
   setFollowUpMode(mode: "all" | "one-at-a-time"): void {
+    this.setGlobalSettings({ followUpMode: mode });
     this.setScopedSettings("global", { followUpMode: mode });
   }
 

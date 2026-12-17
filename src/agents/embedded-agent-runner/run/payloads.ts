@@ -18,6 +18,7 @@ import {
 } from "../../../auto-reply/reply-payload.js";
 import { parseReplyDirectives } from "../../../auto-reply/reply/reply-directives.js";
 import type { ReasoningLevel, ThinkLevel, VerboseLevel } from "../../../auto-reply/thinking.js";
+import { applyAssistantDeliveryDirectives } from "../../../config/sessions/transcript-assistant-delivery.js";
 import {
   HEARTBEAT_TOKEN,
   isSilentReplyPayloadText,
@@ -553,6 +554,8 @@ export function buildEmbeddedRunPayloads(params: {
       ? { text: "Gateway restarting…", nonTerminalToolErrorWarning: false }
       : buildFailureWarning({
           lastToolError: params.lastToolError,
+          // A recorded progress/done/blocked summary already reports the scheduled run.
+          hasUserFacingReply: hasUserFacingReply || hasMeaningfulAutomationResult(params.runId),
           hasUserFacingReply,
           hasUserFacingErrorReply,
           hasUserFacingFailureAcknowledgement,
