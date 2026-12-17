@@ -113,6 +113,7 @@ export type ResolvedAgentConfig = {
   embeddedAgent?: AgentEntry["embeddedAgent"];
   sandbox?: AgentEntry["sandbox"];
   tools?: AgentEntry["tools"];
+  runRetries?: AgentEntry["runRetries"];
 };
 
 /** ACP primaries select the harness; explicit fallback lists still configure native calls. */

@@ -61,6 +61,10 @@ export type AgentFallbackCandidateCommonParams = RunEntryCandidateOptions &
     onLifecycleBackstop: (backstop: AgentLifecycleTerminalBackstop) => void;
     deferredLifecycle: DeferredEmbeddedRunLifecycleManager;
     preparedModelProfile: PreparedCandidateModelProfile;
+    notifyScheduledExecutionStarted: (
+      lifecycleBackstop: AgentLifecycleTerminalBackstop,
+      resolveSessionKey: () => string | undefined,
+    ) => Promise<void>;
 };
 
 export type AgentFallbackCycleState = {

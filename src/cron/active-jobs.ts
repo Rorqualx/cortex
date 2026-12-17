@@ -107,6 +107,7 @@ export type CronActiveJobMarker = {
   onInactive?: Set<() => void>;
   inactiveNotified?: true;
   idleAdmissionWait?: { replyOperation?: ReplyOperationObservation };
+  heartbeatWait?: symbol;
 };
 
 function getCronActiveJobState(): CronActiveJobState {
