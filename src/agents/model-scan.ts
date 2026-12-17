@@ -28,9 +28,15 @@ import { runAbortableTimeout } from "../node-host/with-timeout.js";
 import { inferParamBFromIdOrName } from "../shared/model-param-b.js";
 import { readProviderJsonArrayFieldResponse } from "./provider-http-errors.js";
 
-const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
+const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models?output_modalities=all";
 const DEFAULT_TIMEOUT_MS = 12_000;
 const DEFAULT_CONCURRENCY = 3;
+// The bare /models endpoint defaults to text-output models only (~61% of the
+// catalog, missing e.g. 27 of 38 December newcomers at audit time);
+// output_modalities=all surfaces decision/TTS/STT and other non-text-output
+// models so discovery intelligence sees the full catalog. The chat provider
+// catalog intentionally filters back to text-only downstream
+// (provider-catalog-live-normalize.internal.ts) and stays unchanged by design.
 // The OpenRouter /models catalog is a provider-controlled, runtime-fetched body
 // (already >100 KB and growing). Read it under a byte cap before JSON.parse so a
 // faulty or hostile provider cannot stream an unbounded document and exhaust

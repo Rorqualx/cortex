@@ -22,7 +22,10 @@ import { readProviderJsonArrayFieldResponse } from "../provider-http-errors.js";
 
 const log = createSubsystemLogger("openrouter-model-capabilities");
 
-const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
+const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models?output_modalities=all";
+// output_modalities=all: the bare endpoint defaults to text-output models
+// only (~61% of the catalog); this fetch is discovery-side capability data,
+// so we want every modality, including decision/TTS/STT newcomers.
 const FETCH_TIMEOUT_MS = 10_000;
 const SQLITE_CACHE_OWNER_ID = "core:openrouter-model-capabilities";
 // v3 did not retain effort-selection or mandatory-reasoning capabilities.
