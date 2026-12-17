@@ -139,15 +139,12 @@ export async function dispatchCronDelivery(
     }
     return finish();
   }
-  if (params.skipDelivery && !sentByTool) {
-    deliveryAttempted = true;
-    record("not-delivered", undefined, params.skipDelivery);
-    return finish({ kind: "suppressed" });
-  }
-
   if (params.isAborted()) {
     return finish({ kind: "error", error: params.abortReason() });
   }
+  // A broken delivery target must fail the run even when the reply itself is
+  // intentionally silent; otherwise a silent one-shot is marked succeeded and
+  // its deleteAfterRun retires a job whose announce could never be delivered.
   if (
     !sentByTool &&
     !params.resolvedDelivery.ok &&
@@ -160,6 +157,11 @@ export async function dispatchCronDelivery(
       return finish({ kind: "suppressed" });
     }
     return failTarget(params.resolvedDelivery.error.message);
+  }
+  if (params.skipDelivery && !sentByTool) {
+    deliveryAttempted = true;
+    record("not-delivered", undefined, params.skipDelivery);
+    return finish({ kind: "suppressed" });
   }
   if (!sentByTool && (synthesizedText || params.spawnOnlyHandoff)) {
     const initial = synthesizedText?.trim() ?? "";

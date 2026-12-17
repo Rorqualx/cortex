@@ -238,8 +238,9 @@ export async function finalizeCronRun(params: {
   // instead of resolving ok and silently retiring via deleteAfterRun.
   if (
     prepared.deliveryRequested &&
-    deliveryDisposition.kind === "empty" &&
-    prepared.input.job.schedule.kind === "at"
+    prepared.input.job.schedule.kind === "at" &&
+    (deliveryDisposition.kind === "empty" ||
+      finalRunResult.meta?.terminalReplyKind === "silent-empty")
   ) {
     hasFatalErrorPayload = true;
     embeddedRunError = "cron isolated run produced no visible reply";
