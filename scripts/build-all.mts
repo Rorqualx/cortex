@@ -714,7 +714,6 @@ export async function runBuildAllSteps(
               )
             : buildEnv,
         deferIsolatedAssets,
-        controlUiAssetsPrepared,
       });
       invalidateInputStamps();
       const result = await runStep(invocation);

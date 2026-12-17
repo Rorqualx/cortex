@@ -2627,6 +2627,26 @@ export function isTalkDictationRecoveryParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").TalkDictationRecoveryParamsSchema
 >;
+export function isPluginsRecipesParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsRecipesParamsSchema
+>;
+export function isSystemsHistoryParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemsHistoryParamsSchema
+>;
+export function isFirstRunWelcomeStartParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").FirstRunWelcomeStartParamsSchema
+>;
+export function isFirstRunWelcomeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").FirstRunWelcomeParamsSchema
+>;
 export function isSystemAgentSetupRuntimeStartParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -2689,6 +2709,11 @@ export function isSessionMemberSetAccessParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionMemberSetAccessParamsSchema
+>;
+export function isSessionMemberToolGrantRevokeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionMemberToolGrantRevokeParamsSchema
 >;
 export function isSessionsSteerTargetParams(
   value: unknown,
@@ -2884,6 +2909,16 @@ export function isWorktreesRecoverFileParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").WorktreesRecoverFileParamsSchema
+>;
+export function isTemplatesScriptsReviewParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TemplatesScriptsReviewParamsSchema
+>;
+export function isTemplatesScriptsEnableParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TemplatesScriptsEnableParamsSchema
 >;
 export function isTemplatesAddStatusParams(
   value: unknown,
