@@ -35,6 +35,7 @@ import {
   setCronSessionRuntimeModel,
 } from "./run-session-state.js";
 import { resolveCronRunUsage } from "./run-usage.js";
+import { logWarn } from "./run.runtime.js";
 import {
   DEFAULT_CONTEXT_TOKENS,
   deriveSessionTotalTokens,
@@ -224,6 +225,25 @@ export async function finalizeCronRun(params: {
     hasFatalErrorPayload,
     embeddedRunError,
   } = cronPayloadOutcome;
+  // Persist the terminal facts to the gateway log before deleteAfterRun can
+  // erase the isolated cron session transcript.
+  logWarn(
+    `[cron] run terminal summary job=${prepared.input.job.id} session=${prepared.currentRunSessionId()} ` +
+      `replyKind=${deliveryDisposition.kind} terminalReplyKind=${finalRunResult.meta?.terminalReplyKind ?? "none"} ` +
+      `classification=${finalRunResult.meta?.agentHarnessResultClassification ?? "none"} ` +
+      `errorKind=${finalRunResult.meta?.error?.kind ?? "none"} payloads=${deliveryPayloads.length} ` +
+      `deliveryRequested=${prepared.deliveryRequested} schedule=${prepared.input.job.schedule.kind}`,
+  );
+  // A one-shot action job that produced no visible reply must fail loudly
+  // instead of resolving ok and silently retiring via deleteAfterRun.
+  if (
+    prepared.deliveryRequested &&
+    deliveryDisposition.kind === "empty" &&
+    prepared.input.job.schedule.kind === "at"
+  ) {
+    hasFatalErrorPayload = true;
+    embeddedRunError = "cron isolated run produced no visible reply";
+  }
   const terminalToolFailure = finalRunResult.meta?.terminalToolFailure;
   const hasTerminalToolFailure = isEmbeddedRunTerminalToolFailure(terminalToolFailure);
   if (hasFatalErrorPayload && hasTerminalToolFailure) {
