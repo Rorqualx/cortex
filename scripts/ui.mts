@@ -507,7 +507,13 @@ async function buildAndPublishUi(
     }
     signal.throwIfAborted();
     // A cache hit refreshes identity only in staging; its validated seed is immutable.
-    if (cache && cacheState && inputSignature && !reuseOutput) {
+    if (
+      cache &&
+      cacheState &&
+      inputSignature &&
+      !reuseOutput &&
+      fs.existsSync(path.join(staging, ".build-inputs.json"))
+    ) {
       const consumedInputs: string[] = JSON.parse(
         fs.readFileSync(path.join(staging, ".build-inputs.json"), "utf8"),
       );
