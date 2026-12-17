@@ -4,6 +4,7 @@ import {
   type CronStreamSandboxTarget,
 } from "./stream-sandbox-target.js";
 import type { CronPayload, CronSchedule, CronStoredJob } from "./types.js";
+import { randomUUID } from "node:crypto";
 
 // Default, minimum, and maximum are shared by normalization and runtime reads.
 const CRON_STREAM_BATCHING_BOUNDS = {

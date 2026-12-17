@@ -44,30 +44,16 @@ import {
   resolveCommittedUserTurnTranscript,
   type CommittedUserTurnTranscript,
 } from "./user-turn-transcript.persistence.js";
-import type {
-  CreateUserTurnTranscriptRecorderParams,
-  PersistedUserTurnMessage,
-  UserTurnMessagePersistenceParams,
-  UserTurnTranscriptAdmissionReceipt,
-  UserTurnOriginalInputCommit,
-  UserTurnTranscriptPersistResult,
-  UserTurnTranscriptFileTarget,
-  UserTurnTranscriptRecorder,
-  UserTurnTranscriptTarget,
-  UserTurnTranscriptTargetResolver,
-  UserTurnTranscriptUpdateMode,
-} from "./user-turn-transcript.types.js";
+import type { CreateUserTurnTranscriptRecorderParams, UserTurnMessagePersistenceParams, UserTurnTranscriptAdmissionReceipt, UserTurnOriginalInputCommit, UserTurnTranscriptPersistResult, UserTurnTranscriptFileTarget, UserTurnTranscriptRecorder, UserTurnTranscriptTarget, UserTurnTranscriptTargetResolver, UserTurnTranscriptUpdateMode } from "./user-turn-transcript.types.js";
+import type { PersistedUserTurnMessage } from "./user-turn-input.types.js";
 
 const originalInputCommitNotifiers = new WeakMap<
   UserTurnTranscriptRecorder,
   (anchor: TranscriptEntryAnchor) => void
 >();
 
-export type {
-  PersistedUserTurnMessage,
-  UserTurnInput,
-  UserTurnTranscriptRecorder,
-} from "./user-turn-transcript.types.js";
+export type { PersistedUserTurnMessage, UserTurnInput } from "./user-turn-input.types.js";
+export type { UserTurnTranscriptRecorder } from "./user-turn-transcript.types.js";
 
 export {
   buildLateMediaAttachedProjection,

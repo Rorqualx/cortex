@@ -17,6 +17,7 @@ import type {
   InternalHookHandler,
 } from "./internal-hook-types.js";
 import type { MessageHookMediaFact } from "./message-hook-media.js";
+import { isRecord } from "@openclaw/normalization-core/record-coerce";
 export type { InternalHookEvent, InternalHookEventType, InternalHookHandler };
 
 export type AgentBootstrapHookContext = {

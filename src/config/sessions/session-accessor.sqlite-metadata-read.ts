@@ -43,6 +43,7 @@ export function readSessionTranscriptMetadataInDatabase(
 // --- base-era symbols restored (sandbox experiment) ---
 import type { SessionTranscriptReadScope } from "./session-accessor.sqlite-contract.js";
 import { openOpenClawAgentDatabase } from "../../state/openclaw-agent-db.js";
+import { resolveSqliteTranscriptReadScope, toDatabaseOptions } from "./session-accessor.sqlite-scope.js";
 export function hasSessionTranscriptEventsSync(scope: SessionTranscriptReadScope): boolean {
   const resolved = resolveSqliteTranscriptReadScope(scope);
   const database = openOpenClawAgentDatabase(toDatabaseOptions(resolved));

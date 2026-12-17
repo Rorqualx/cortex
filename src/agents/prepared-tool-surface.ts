@@ -7,6 +7,7 @@ import { resolveExecToolConfig } from "./lazy-exec-tool.js";
 import { participationPermission } from "./participation-ceiling.js";
 import { resolveSessionPermissionCoreToolPolicy } from "./session-permission-exec-mode.js";
 import { resolveToolFsConfig } from "./tool-fs-policy.js";
+import type { AnyAgentTool } from "./agent-tools.types.js";
 
 type CoreToolPolicyOptions = Pick<
   InternalCodingToolsOptions,

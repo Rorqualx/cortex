@@ -10,8 +10,8 @@ export type {
   DeferredPluginToolApproval,
   HookContext,
   ToolOutcomeObservation,
-  ToolOutcomeObserver,
 } from "./agent-tools.before-tool-call.types.js";
+export type { ToolOutcomeObserver } from "./tool-outcome-observation.js";
 export {
   consumeAdjustedParamsForToolCall,
   consumePreExecutionBlockedToolCall,

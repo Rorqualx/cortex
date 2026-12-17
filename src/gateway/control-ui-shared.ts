@@ -4,6 +4,7 @@ import { resolveGatewayPublicOrigin } from "../config/gateway-public-origin.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { isRenderableAvatarImageDataUrl } from "../shared/avatar-limits.js";
 import { isAvatarHttpUrl, looksLikeAvatarPath } from "../shared/avatar-policy.js";
+import { resolveOpenClawIdLinkOrigin } from "./openclaw-id/claw-origin.js";
 
 const CONTROL_UI_AVATAR_PREFIX = "/avatar";
 

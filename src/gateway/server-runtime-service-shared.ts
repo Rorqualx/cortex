@@ -1,3 +1,5 @@
+import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { HeartbeatRunner } from "../infra/heartbeat-runner.js";
 export type GatewayRuntimeServiceLogger = {
   child: (name: string) => {
     info: (message: string) => void;

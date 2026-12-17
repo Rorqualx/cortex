@@ -83,6 +83,7 @@ export function resolveToolResultFailureKind(result: unknown): ToolResultFailure
 }
 
 export { registerTrustedToolNoStartError } from "./tool-effect-receipt.js";
+import { formatErrorMessage } from "@openclaw/normalization-core/error-coercion";
 
 
 // --- symbols restored (sandbox v5) ---

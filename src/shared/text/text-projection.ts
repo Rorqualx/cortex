@@ -1,9 +1,10 @@
 import { expectDefined } from "@openclaw/normalization-core";
 import { escapeRegExp } from "../regexp.js";
 import { findCodeRegions } from "./code-regions.js";
+import type { TextProjectionUpdate } from "./text-projection-types.js";
 
 export type TextProjection = { text: string; delta: string | null };
-type TextProjector = (input: TextProjection) => TextProjection;
+export type TextProjector = (input: TextProjection) => TextProjection;
 // Token absence must prove identity; activated syntax stays with the canonical transform.
 export type TextFilter = { transform: (text: string) => string } & (
   | { activationTokens: readonly string[] }

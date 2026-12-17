@@ -5,6 +5,7 @@ import {
 } from "../../../packages/ai/src/transports/openai-responses-tool-call-id-shape.js";
 import type { AgentMessage } from "../runtime/index.js";
 import { rewriteToolResultIds } from "../tool-call-id.js";
+import { splitOpenAIFunctionCallPairing } from "@openclaw/ai/transports";
 
 type OpenAIToolCallBlock = {
   type?: unknown;

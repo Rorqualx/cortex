@@ -14,6 +14,13 @@ import type { ModelCallUrgency } from "../run-trigger.js";
 import type { AgentRuntimeAuthPlan, AgentRuntimePlan } from "../runtime-plan/types.js";
 import type { ScheduledToolPolicyContext } from "../scheduled-tool-policy.js";
 import type { TrustedSubagentCompletionHandoff } from "../subagents/announce/subagent-announce-handoff.js";
+import type { SessionSourceAssertion } from "../../config/sessions/session-source-authority.js";
+import type { ReplyOperation, SessionControllerSourceAdapter } from "../../sessions/session-controller.contracts.js";
+import type { AgentHarnessCompactionSourceAuthority } from "../harness/host-source-authority.js";
+import type { CompactionRequestConstraints } from "../sessions/compaction/preparation.types.js";
+import type { CompactionAppendPersistenceAsync } from "../sessions/session-compaction-persistence.js";
+import type { AcceptedCompactionSuccessor } from "./compaction-successor.js";
+import type { PreparedCompactionSession } from "./run/compaction-accounting-bridge.js";
 
 export type CompactEmbeddedAgentSessionParams = Pick<
   import("./run/params.js").RunEmbeddedAgentParams,

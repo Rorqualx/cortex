@@ -530,3 +530,6 @@ export function subscribeCronJobsStoreMutations(
   };
 }
 export { resolveCronJobsStorePathAsync as resolveCronStorePathAsync } from "./store/paths.js";
+import type { EngineConnection } from "../infra/sql-connection.js";
+import type { CronJobConfigRevisionResult } from "./config-revision.js";
+import { resolveDefaultCronStorePath } from "./store/paths.js";

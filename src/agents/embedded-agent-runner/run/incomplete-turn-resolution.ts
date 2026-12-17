@@ -45,6 +45,7 @@ import {
   type IncompleteTurnAttempt,
 } from "./incomplete-turn-classification.js";
 import type { EmbeddedRunAttemptResult } from "./types.js";
+import { SILENT_REPLY_TOKEN } from "../../../auto-reply/tokens.js";
 
 type RunLivenessAttempt = Pick<
   EmbeddedRunAttemptResult,

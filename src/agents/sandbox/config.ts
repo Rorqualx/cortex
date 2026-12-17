@@ -76,6 +76,8 @@ export function resolveSandboxBrowserDockerCreateConfig(params: {
 }
 
 export { resolveSandboxScope } from "./config-contract.js";
+import type { AgentSandboxConfig } from "../../config/types.agents-shared.js";
+import { SANDBOX_DEFAULT_TOOL_ALLOW } from "./types.js";
 
 function resolveSandboxDockerConfig(params: {
   scope: SandboxScope;

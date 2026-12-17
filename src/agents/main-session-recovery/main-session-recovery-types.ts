@@ -1,4 +1,5 @@
-import type { MainRestartRecoveryState, RestartRecoveryRun } from "../../config/sessions.js";
+import type { RestartRecoveryRun } from "../../config/sessions.js";
+import type { MainRestartRecoveryState } from "../../config/sessions/main-session-recovery.types.js";
 
 type MainSessionRecoveryExecutionIdentity = NonNullable<
   MainRestartRecoveryState["executionIdentity"]

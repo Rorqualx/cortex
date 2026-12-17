@@ -1,5 +1,7 @@
 import { isMessageActionTurnCurrent } from "../message-action-turn-capability.js";
 import type { GatewayClient } from "./types.js";
+import { ErrorCodes, errorShape } from "../../../packages/gateway-protocol/src/index.js";
+import { composeSessionSourceAssertion } from "../../config/sessions/session-source-authority.js";
 
 /**
  * The caller's message-action turn, checked where its effects happen. Run authority is

@@ -8,11 +8,8 @@ import {
   findCodeRegions,
   isInsideSettledBlockCode,
 } from "./code-regions.js";
-import {
-  createConditionalTextProjector,
-  type TextFilter,
-  type TextProjector,
-} from "./text-projection.js";
+import { createConditionalTextProjector, type TextFilter } from "./text-projection.js";
+import type { TextProjector } from "./text-projection-types.js";
 import {
   isToolCallTagPrefix,
   stripToolCallXmlTagsInternal,

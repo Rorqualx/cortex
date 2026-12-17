@@ -17,6 +17,7 @@ import { ToolAuthorizationError, ToolInputError } from "../tool-input-error.js";
 export { ToolAuthorizationError, ToolInputError };
 export { asNonArrayRecord as asToolParamsRecord } from "@openclaw/normalization-core/record-coerce";
 export { jsonResult, textResult } from "./tool-results.js";
+import { textResult } from "./tool-results.js";
 
 export type AgentToolWithMeta<TParameters extends TSchema, TResult> = AgentTool<
   TParameters,

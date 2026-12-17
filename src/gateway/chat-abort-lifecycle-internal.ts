@@ -11,6 +11,7 @@ import {
   type RpcSourceRef,
 } from "../sessions/session-controller.rpc-sources.js";
 import { settlesWithin } from "../shared/settle-within.js";
+import { isFutureDateTimestampMs } from "@openclaw/normalization-core/number-coercion";
 
 /** Terminal outcome and physical persistence settle independently. */
 export function markChatAbortTerminalOutcome(entry: RpcSourceRef | undefined): void {

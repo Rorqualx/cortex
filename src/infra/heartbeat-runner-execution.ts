@@ -11,7 +11,7 @@ import {
   listActiveReplyRunSessionKeys,
   replyRunRegistry,
 } from "../auto-reply/reply/reply-run-registry.js";
-import type { ChannelHeartbeatDeps } from "../channels/plugins/types.public.js";
+import type { ChannelHeartbeatDeps } from "../channels/plugins/types.core.js";
 import { createReplyPrefixContext } from "../channels/reply-prefix.js";
 import { getRuntimeConfig } from "../config/config.js";
 import { isInternalSessionEffectsKey } from "../config/sessions/internal-session-key.js";

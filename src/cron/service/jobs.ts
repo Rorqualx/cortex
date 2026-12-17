@@ -52,6 +52,10 @@ import {
 } from "./jobs-validation.js";
 import { normalizeOptionalAgentId, normalizeRequiredName } from "./normalize.js";
 import { mergeCronPayload } from "./payload-merge.js";
+import { resolveScheduledPrincipal } from "../execution-context.js";
+import { buildCronScriptSwitchPayload } from "../script-payload.js";
+import { cloneCronJobForMutation } from "./jobs-mutation.js";
+import { describeCronHostExecutionRestriction } from "./state.js";
 
 type DeliveryValidationOptions = { configuredChannels?: readonly string[] };
 

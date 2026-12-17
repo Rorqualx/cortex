@@ -4,13 +4,8 @@ import {
   skipHorizontalWhitespace,
 } from "../../../packages/tool-call-repair/src/grammar.js";
 import { findCodeRegions, isInsideCode } from "./code-regions.js";
-import {
-  createTextProjector,
-  trimTextFilter,
-  type TextProjector,
-  trimTextPreservingCode,
-  type TextFilter,
-} from "./text-projection.js";
+import { createTextProjector, trimTextFilter, trimTextPreservingCode, type TextFilter } from "./text-projection.js";
+import type { TextProjector } from "./text-projection-types.js";
 
 function consumeJsonish(input: string, start: number): number | null {
   let index = start;

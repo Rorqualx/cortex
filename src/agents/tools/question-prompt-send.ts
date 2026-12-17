@@ -5,6 +5,8 @@ import { resolveControlUiSessionLinkBase } from "../../config/control-ui-link-ba
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { runWithQuestionChannelDeliveries } from "../../infra/question-channel-runtime.js";
 import { buildAgentHarnessQuestionPromptPayload } from "../harness/user-input-bridge.js";
+import { durableMessageBatchMayHaveReachedRecipient, sendDurableMessageBatchCore } from "../../channels/message/runtime.js";
+import { isDeliverableMessageChannel, normalizeMessageChannel } from "../../utils/message-channel-normalize.js";
 
 /** Tools whose call opens a question a person must answer before the turn continues. */
 export type QuestionPromptToolName = "ask_user" | "secrets";

@@ -31,6 +31,10 @@ import {
 import { formatSystemTurnPrompt } from "../sessions/system-turn-prompt.js";
 import { stripCliPromptDecorations } from "./cli-session-history.prompt-text.js";
 import { attachOpenClawTranscriptMeta } from "./session-transcript-readers.js";
+import readline from "node:readline";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
+import { bufferClaudeStopHookDraft } from "./cli-session-history.claude-stop-hook.js";
+import type { ClaudeHistoryEntryVisitor } from "./cli-session-history.claude.types.js";
 
 const CLAUDE_CLI_PROVIDER = "claude-cli";
 const CLAUDE_PROJECTS_RELATIVE_DIR = path.join(".claude", "projects");

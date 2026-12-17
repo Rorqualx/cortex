@@ -12,7 +12,7 @@ type ToolDisplaySpec = ToolDisplaySpecBase & {
   icon: string;
 };
 
-type ToolDisplayConfig = {
+export type ToolDisplayConfig = {
   version: number;
   fallback: ToolDisplaySpec;
   tools: Record<string, ToolDisplaySpec>;

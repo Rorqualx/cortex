@@ -15,6 +15,7 @@ import {
 import { readScratchStateFromDatabase } from "./scratch-read.kernel.js";
 import { runCronRuntimeMutation } from "./service/runtime-mutation.js";
 import { resolveCronStoreKeyInDatabase } from "./store/paths.js";
+import { cronStoreKey } from "./store/key.js";
 
 /** Doctor's synchronous transaction reads stay with the maintenance owner. */
 export function readCronJobScratchState(

@@ -75,6 +75,7 @@ export {
   matchesAgentLifecycleBindingAsync,
   type AgentLifecycleBinding,
 } from "./agent-lifecycle-binding.js";
+import type { OpenClawStateDatabase } from "../state/openclaw-state-db-contract.js";
 
 const deletionQueues = resolveGlobalSingleton(
   Symbol.for("openclaw.agentDeletionQueues"),

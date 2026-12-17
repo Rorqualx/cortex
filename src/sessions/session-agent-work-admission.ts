@@ -5,6 +5,7 @@ import { getAgentDeletionDatabaseCleanup } from "../state/agent-deletion-cleanup
 import type { OpenClawAgentDatabaseOptions } from "../state/openclaw-agent-db-contract.js";
 import { openClawStateDatabaseCache } from "../state/openclaw-state-db-cache.js";
 import { resolveDatabasePath } from "../state/openclaw-state-db.paths.js";
+import { collectSessionIdentityTargets } from "./session-lifecycle-identity.js";
 
 export type AgentWorkAdmissionTarget = {
   agentId: string;

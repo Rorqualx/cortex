@@ -437,6 +437,9 @@ export function readSessionTranscriptBoundedMessageTailPage(
 
 // --- base-era symbols restored (sandbox auto-port) ---
 import { readActivePathEntryRelationFromProjection } from "./session-accessor.sqlite-transcript-anchor.js";
+import { iterateSqliteQuerySync } from "../../infra/kysely-sync.js";
+import { transcriptEventNavigationSql, transcriptEventRunIdSql } from "./transcript-payload.js";
+import { assertTranscriptNavigationValid } from "./transcript-predicate-fields.js";
 export function readSessionTranscriptActivePathEntryRelation(
   scope: SessionTranscriptReadScope,
   entryId: string | null,

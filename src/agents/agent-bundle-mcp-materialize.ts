@@ -22,13 +22,8 @@ import {
   runWithSessionMcpRequestSignal,
 } from "./agent-bundle-mcp-request-context.js";
 import { mergeMcpConnectCatalog } from "./agent-bundle-mcp-requester-connect.js";
-import type {
-  BundleMcpToolRuntime,
-  McpCatalogTool,
-  McpAppRequesterIdentity,
-  McpToolCatalog,
-  SessionMcpRuntime,
-} from "./agent-bundle-mcp-types.js";
+import type { BundleMcpToolRuntime, McpCatalogTool, McpAppRequesterIdentity, SessionMcpRuntime } from "./agent-bundle-mcp-types.js";
+import type { McpToolCatalog } from "./agent-bundle-mcp-catalog.types.js";
 import {
   createMcpClientElicitationHandler,
   runWithMcpElicitationHandler,

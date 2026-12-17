@@ -621,3 +621,4 @@ export async function beginCronSessionWorkAdmission(params: {
 
 
 export { CronSessionLifecycleClaimError } from "../run-authority.js";
+import { beginSessionWorkAdmission } from "../../sessions/session-lifecycle-admission.js";

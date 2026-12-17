@@ -535,3 +535,4 @@ export function openSessionEntryReadView(
   };
 }
 export { loadExactSessionEntryCandidatesReadOnlyBatch } from "./session-accessor.sqlite-exact-read.js";
+import { loadExactSessionEntry, loadExactSessionEntryReadOnly } from "./session-accessor.sqlite-entry.js";

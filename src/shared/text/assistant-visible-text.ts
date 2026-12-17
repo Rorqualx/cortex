@@ -23,14 +23,8 @@ import { downgradedToolCallTextFilter } from "./downgraded-tool-call-text.js";
 import { orderInternalScaffoldingStages } from "./internal-scaffolding-stages.js";
 import { modelSpecialTokensTextFilter } from "./model-special-tokens.js";
 import { reasoningTagTextFilter } from "./reasoning-tags.js";
-import {
-  applyTextFilters,
-  createConditionalTextProjector,
-  leadingEmptyLinesTextFilter,
-  trimTextFilter,
-  type TextFilter,
-  type TextProjector,
-} from "./text-projection.js";
+import { applyTextFilters, createConditionalTextProjector, leadingEmptyLinesTextFilter, trimTextFilter, type TextFilter } from "./text-projection.js";
+import type { TextProjector } from "./text-projection-types.js";
 import { toolCallXmlTextFilter } from "./tool-call-xml.js";
 
 export { stripAssistantInternalScaffolding } from "./assistant-internal-scaffolding.js";

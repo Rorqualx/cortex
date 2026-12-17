@@ -16,6 +16,7 @@ import type { SessionControllerWatchdogAttempt } from "../sessions/session-contr
 import type { SkillSnapshot, SkillTelemetrySource, SkillUsagePath } from "../skills/types.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import type { ToolOutcomeObserver } from "./tool-outcome-observation.js";
+import type { AgentTool } from "./runtime/index.js";
 
 export type HookContext = {
   /** Host-owned workspace attribution barrier, captured for this exact run. */

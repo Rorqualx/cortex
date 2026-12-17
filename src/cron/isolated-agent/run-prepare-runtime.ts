@@ -18,6 +18,7 @@ import type {
 import type { CronSessionRowWriter, MutableCronSession } from "./run-session-state.js";
 import { logWarn } from "./run.runtime.js";
 import type { CronLaneWaitCallback, RunCronAgentTurnResult } from "./run.types.js";
+import { SILENT_REPLY_TOKEN } from "../../auto-reply/tokens.js";
 
 export type RunCronAgentTurnParams = {
   manualRun?: boolean;

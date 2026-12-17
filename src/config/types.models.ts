@@ -14,6 +14,7 @@ export {
   type ModelApi,
   type SupportedThinkingFormat,
 } from "./model-config-vocabulary.js";
+import type { ModelInferenceCapabilities } from "@openclaw/model-catalog-core/model-catalog-types";
 
 type ModelsSchemaInput = NonNullable<z.input<typeof ModelsConfigSchema>>;
 

@@ -69,6 +69,7 @@ type ProactiveDeliveryParams = {
 
 export type { OutboundTargetResolution } from "./targets-resolve-shared.js";
 export { resolveSessionDeliveryTarget, type SessionDeliveryTarget } from "./targets-session.js";
+import { hasDeliverableHeartbeatTurnSource, heartbeatExecRouteKey, isPositivelyDirectHeartbeatOwnerTarget } from "./heartbeat-route-context.js";
 
 /** Resolves a user-supplied outbound destination through the channel plugin. */
 export async function resolveOutboundTarget(

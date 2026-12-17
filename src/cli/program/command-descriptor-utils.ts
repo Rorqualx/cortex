@@ -3,6 +3,7 @@ import type { Command } from "commander";
 import { sanitizeForLog } from "../../../packages/terminal-core/src/ansi.js";
 import { dedupeByKey } from "../../shared/dedupe-by-key.js";
 import type { NamedCommandDescriptor } from "./command-group-descriptors.js";
+import { uniqueStrings } from "@openclaw/normalization-core/string-normalization";
 
 /** Minimal descriptor shape used before a command is fully registered. */
 type CommandDescriptorLike = Pick<NamedCommandDescriptor, "name" | "description" | "hidden">;

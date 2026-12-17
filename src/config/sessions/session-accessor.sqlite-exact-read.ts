@@ -468,6 +468,9 @@ export function loadExactSessionEntryFromStoreReadOnly(
 import { readExactSessionEntryCandidatesInDatabase } from "./session-accessor.sqlite-entry-cache.js";
 import { SessionMetadataUnavailableError } from "../../state/session-metadata-unavailable-error.js";
 import { expectDefined } from "@openclaw/normalization-core/expect";
+import { OpenClawAgentDatabaseOptions } from "../../state/openclaw-agent-db.js";
+import { SessionSqliteTargetResolutionCache } from "./session-accessor.sqlite-scope.js";
+import { readWithCanonicalSessionAdmission } from "./session-canonical-key.js";
 export type ExactSessionEntryBatchScope = Omit<
   SessionEntryReadScope,
   "sessionKey" | "projection"

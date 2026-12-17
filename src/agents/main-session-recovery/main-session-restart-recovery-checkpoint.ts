@@ -15,11 +15,8 @@ import {
 } from "../../gateway/session-transcript-readers.js";
 import { buildRunUserTurnIdempotencyKey } from "../../sessions/user-turn-transcript.js";
 import { getOwedHarnessCompletionTask } from "../agent-harness-completion-recovery.js";
-import {
-  getTranscriptMessageRole as getMessageRole,
-  isTerminalSilentAssistantMessage,
-  readTerminalSourceReplyDeliveryMirror,
-} from "../embedded-agent-runner/message-visibility.js";
+import { getTranscriptMessageRole as getMessageRole, isTerminalSilentAssistantMessage } from "../embedded-agent-runner/message-visibility.js";
+import { readTerminalSourceReplyDeliveryMirror } from "../../shared/chat-message-content.js";
 import { buildMainSessionRecoverySettlementPatch } from "./main-session-recovery-clear.js";
 import type { MainSessionRecoveryStoreTarget } from "./main-session-recovery-store.js";
 import { isRestartAbortTailArtifact } from "./main-session-restart-recovery-resume-policy.js";

@@ -146,8 +146,17 @@ export const cliCommandCatalog: readonly CliCommandCatalogEntry[] = [
     exact: true,
     policy: { configGuard: "skip", loadPlugins: "never", networkProxy: "bypass" },
   },
+  {
+    commandPath: ["templates", "add"],
+    exact: true,
+    policy: {
+      configGuard: ({ argv, options }) =>
+        options?.dryRun === true || hasFlag(argv, "--dry-run") ? "validate" : "run",
+      loadPlugins: "never",
+    },
+  },
   ...["create", "validate", "build", "dev"].map((subcommand): CliCommandCatalogEntry => ({
-    commandPath: ["claws", subcommand],
+    commandPath: ["templates", subcommand],
     exact: true,
     policy: { configGuard: "skip", loadPlugins: "never", networkProxy: "bypass" },
   })),

@@ -17,6 +17,9 @@ import {
   SUBAGENT_ENDED_REASON_KILLED,
   type SubagentLifecycleEndedReason,
 } from "./subagent-lifecycle-events.js";
+import { getAgentRunContext } from "../../../infra/agent-run-registry.js";
+import type { SubagentRunRecord } from "./subagent-registry.types.js";
+import { isStaleUnendedSubagentRun } from "./subagent-run-liveness.js";
 
 export type SubagentSessionCompletion = {
   startedAt?: number;

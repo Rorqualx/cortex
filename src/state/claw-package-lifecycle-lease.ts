@@ -10,6 +10,8 @@ import {
   type OpenClawStateAsyncLeaseContext,
 } from "./openclaw-state-lease.js";
 import { captureOpenClawStateWorkerContext } from "./openclaw-state-worker-context.js";
+import type { AgentDeletionWorkerAuthority } from "./agent-deletion-worker.types.js";
+import type { OpenClawStateWorkerLeaseContext } from "./openclaw-state-lease-context.js";
 
 export type ClawPackageLifecycleLeaseIdentity = {
   scope: typeof CLAW_PACKAGE_LIFECYCLE_LEASE_SCOPE;

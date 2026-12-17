@@ -23,6 +23,8 @@ import {
 import { ensureColumn, tableExists, tableHasColumn } from "./openclaw-state-db-schema-helpers.js";
 import { getOpenClawStateFeatureSchemaSql } from "./openclaw-state-feature-schema.js";
 import { OPENCLAW_STATE_SCHEMA_SQL } from "./openclaw-state-schema.js";
+import type { EngineConnection } from "../infra/sql-connection.js";
+import { createSqliteTableContractReader } from "../infra/sqlite-schema-contract.js";
 
 const tableEnsurers = new Map<string, ReturnType<typeof createSqliteSchemaEnsurer>>();
 

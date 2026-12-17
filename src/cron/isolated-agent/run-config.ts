@@ -5,6 +5,7 @@ import { toAgentModelListLike } from "../../config/model-input.js";
 import { selectLiveRuntimeConfig } from "../../config/runtime-snapshot.js";
 import type { AgentDefaultsConfig } from "../../config/types.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
+import { getRuntimeConfigSnapshot, getRuntimeConfigSourceSnapshot, selectApplicableRuntimeConfig } from "../../config/config.js";
 
 type ResolvedAgentConfig = NonNullable<ReturnType<typeof resolveAgentConfig>>;
 

@@ -20,6 +20,7 @@ export function resolveRealpathOrAbsolute(value: string): string {
 // Boundary path resolution keeps alias expansion and realpath checks in one
 // shared contract before file IO happens.
 export { resolveRootPath, resolveRootPathSync } from "@openclaw/fs-safe/advanced";
+import fs from "node:fs";
 
 
 // --- symbol restored (sandbox r126) ---

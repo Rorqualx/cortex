@@ -1,4 +1,5 @@
 import { sha256HexPrefixCore } from "@openclaw/normalization-core/node-crypto";
+import { normalizeAgentId } from "../../../routing/session-key.js";
 
 export function resolveSessionBoundaryPromptCacheKey(params: {
   api: string;

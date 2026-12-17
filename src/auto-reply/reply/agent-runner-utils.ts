@@ -54,6 +54,7 @@ import type { FollowupRun } from "./queue.js";
 import type { InternalFollowupRun } from "./queue/types.js";
 import { readChannelSourceTurnId } from "./source-turn-id.js";
 export { resolveModelFallbackOptions } from "./agent-runner-run-params.js";
+import { getRuntimeConfigSnapshot, getRuntimeConfigSourceSnapshot, selectApplicableRuntimeConfig } from "../../config/config.js";
 
 type EmbeddedReplyRoute = Pick<
   FollowupRun,

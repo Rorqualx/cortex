@@ -3,7 +3,7 @@ import {
   errorShape,
   validateUpdateRunParams,
 } from "../../../packages/gateway-protocol/src/index.js";
-import type { PreparedCommandOwnerAuthority } from "../../auto-reply/command-auth.js";
+import type { PreparedCommandOwnerAuthority } from "../../auto-reply/command-owner-facts.js";
 import { UpdatePreMutationError } from "../../cli/update-cli/shared.js";
 import { isRestartEnabled } from "../../config/commands.flags.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";

@@ -9,6 +9,7 @@ import {
 import { describeFailoverError, hasModelFallbackStop } from "../failover-error.js";
 import { extractFailoverHttpStatus } from "../failover/retry-evidence.js";
 import type { EmbeddedAgentCompactResult } from "./types.js";
+import { sanitizeForLog } from "../../../packages/terminal-core/src/ansi.js";
 
 const COMPACTION_PROVIDER_4XX = new Set([400, 401, 403, 429]);
 const COMPACTION_PROVIDER_5XX = new Set([500, 502, 503, 504]);

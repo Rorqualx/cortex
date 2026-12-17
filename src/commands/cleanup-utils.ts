@@ -22,6 +22,8 @@ import type { RuntimeEnv } from "../runtime.js";
 import { prepareOpenClawStateDatabaseRemoval } from "../state/openclaw-state-db-cache.js";
 import { resolveOpenClawStateSqlitePath } from "../state/openclaw-state-db.paths.js";
 import { resolveHomeDir, shortenHomeInString, shortenHomePath } from "../utils.js";
+import type { IncompatibleOpenClawDatabase } from "../state/openclaw-database-preflight.types.js";
+import { removeAgentSessionStores } from "./cleanup-session-stores.js";
 
 type RemovalResult = {
   ok: boolean;

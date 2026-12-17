@@ -1,4 +1,5 @@
-import type { ChannelHeartbeatDeps, ChannelPlugin } from "../channels/plugins/types.public.js";
+import type { ChannelPlugin } from "../channels/plugins/types.public.js";
+import type { ChannelHeartbeatDeps } from "../channels/plugins/types.core.js";
 import { createTypingCallbacks, type TypingCallbacks } from "../channels/typing.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 

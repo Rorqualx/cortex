@@ -52,6 +52,8 @@ export type {
   AgentDeletionJournalEntry,
   AgentDeletionJournalInput,
 } from "./agent-deletion-journal.types.js";
+import { isMainThread } from "node:worker_threads";
+import { withExistingOpenClawStateDatabaseCurrentReadOnly } from "./openclaw-state-db-readonly.js";
 
 function prepareDeletionDiscovery(database: OpenClawStateDatabase) {
   return (

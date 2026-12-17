@@ -3,6 +3,9 @@ import { publishLaneConfiguration } from "./command-queue.js";
 import { getQueueState } from "./command-queue.state.js";
 import type { CommandLaneSnapshot } from "./command-queue.types.js";
 import { CommandLane } from "./lanes.js";
+import { enqueueCommandInLane } from "./command-queue.js";
+import type { CommandQueueEnqueueOptions } from "./command-queue.types.js";
+import { getGatewayRestartDrainSignal } from "./gateway-work-admission.js";
 
 const BACKGROUND_WORK_GROUP = "background-work";
 const BACKGROUND_WORK_MAX_CONCURRENT = 3;

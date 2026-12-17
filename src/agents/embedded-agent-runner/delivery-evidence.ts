@@ -12,6 +12,7 @@ import { hasAnyNonEmptyString as hasNonEmptyStringArray } from "../delivery-evid
 import type { ReplyDeliveryState } from "../reply-completion.js";
 import { hasVisibleAgentPayload } from "./message-visibility.js";
 export { hasVisibleAgentPayload } from "./message-visibility.js";
+import { normalizeSingleOrTrimmedStringList } from "@openclaw/normalization-core/string-normalization";
 
 // Preserve delivery and side-effect evidence so fallback cannot repeat messages,
 // media, cron entries, or accepted child sessions.

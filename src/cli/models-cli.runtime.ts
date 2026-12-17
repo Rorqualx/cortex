@@ -14,7 +14,7 @@ export function resolveModelAgentOption(command: Command): string | undefined {
 }
 
 /** `models` subcommands that operate on global state only, never per-agent. */
-type GlobalOnlyModelCommandName =
+export type GlobalOnlyModelCommandName =
   | "set"
   | "set-image"
   | "scan"

@@ -21,6 +21,7 @@ import {
 } from "./optional-model-catalog.js";
 import type { GatewayRequestHandlers } from "./types.js";
 import { defineValidatedGatewayHandler } from "./validation.js";
+import { assertValidParams } from "./validation.js";
 
 export const agentListHandlers: GatewayRequestHandlers = {
   "agents.list": defineValidatedGatewayHandler(

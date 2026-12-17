@@ -19,6 +19,7 @@ import {
   OpenClawStateLeaseAcquisitionError,
   OpenClawStateLeaseError,
 } from "../../state/openclaw-state-lease-error.js";
+import { capturePluginRuntimeApplications, PluginLifecycleRuntimeApply } from "../../plugins/lifecycle.js";
 
 export function pluginLifecycleError(
   caught: unknown,

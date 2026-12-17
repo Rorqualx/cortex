@@ -7,7 +7,9 @@ import type { SchemaContract } from "../../packages/gateway-protocol/src/schema-
 import type { TranscriptsGetResult } from "../../packages/gateway-protocol/src/schema/transcripts.js";
 import { sanitizeTerminalText } from "../../packages/terminal-core/src/safe-text.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
-import type { TranscriptSessionDescriptor, TranscriptUtterance } from "./provider-types.js";
+import type { TranscriptUtterance } from "./provider-types.js";
+import type { TranscriptSessionDescriptor } from "./types.js";
+import { formatTranscriptTurn, TranscriptDisplayTurn } from "./speaker-labels.js";
 
 type TranscriptSummaryWire = NonNullable<TranscriptsGetResult["summary"]>;
 

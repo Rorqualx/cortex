@@ -1,6 +1,7 @@
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { notifyListeners } from "../shared/listeners.js";
 import type { SqliteDatabaseAdmissionKey } from "./sqlite-database-admission.js";
+import { registerListener } from "../shared/listeners.js";
 
 export const outboundDeliveryNotifications = resolveGlobalSingleton(
   Symbol.for("openclaw.outboundDeliveryEnqueued"),

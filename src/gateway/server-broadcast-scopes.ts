@@ -18,6 +18,8 @@ import {
 } from "./operator-scopes.js";
 import type { GatewayPluginEventScope } from "./server-broadcast-types.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
+import { GATEWAY_EVENT_CATALOG_ROUTES_CHANGED } from "./events.js";
+import { isPublicationTransportScope } from "./publication-reader.js";
 
 // Pairing scope is for device-pairing handshakes only; chat transcript events
 // require operator-level session access. Pairing-scoped and node-role clients

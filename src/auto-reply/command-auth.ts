@@ -33,6 +33,9 @@ import {
   type AllowFromParams,
 } from "./sender-identity.js";
 import type { MsgContext } from "./templating.js";
+import { prepareChannelOperatorAdmin, ResolvedChannelOperatorIdentity } from "../gateway/channel-operator-authority.js";
+import type { OpenClawStateDatabaseOptions } from "../state/openclaw-state-db-contract.js";
+import { prepareConfiguredCommandOwnerAuthority } from "../state/user-channel-identity-operations.js";
 
 export type CommandAuthorization = {
   providerId?: ChannelId;

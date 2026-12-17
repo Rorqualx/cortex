@@ -462,3 +462,7 @@ export async function replaceSessionWithBranchedTranscript(
 }
 
 export { withTranscriptWriteTransaction } from "./session-accessor.sqlite-transcript-write-snapshot.js";
+import type { SessionTranscriptContextVersion } from "./session-accessor.sqlite-contract.js";
+import { readSessionEntryRow } from "./session-accessor.sqlite-entry-store.js";
+import { prepareSessionIdentityPublication } from "./session-accessor.sqlite-identity.js";
+import type { SessionTranscriptRuntimeTarget } from "./session-accessor.types.js";

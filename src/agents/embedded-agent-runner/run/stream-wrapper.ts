@@ -1,6 +1,7 @@
 import type { AssistantMessageEvent } from "../../../llm/types.js";
 import type { MutableAssistantMessageEventStream } from "../../stream-compat.js";
 import { createStreamIteratorWrapper } from "../../stream-iterator-wrapper.js";
+import type { StreamFn } from "../../runtime/index.js";
 
 type EventTransform = (event: Record<string, unknown>) => void | Promise<void>;
 const eventTransforms = new WeakMap<

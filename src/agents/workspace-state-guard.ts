@@ -9,6 +9,7 @@ import {
   resolveCanonicalWorkspacePathAsync,
   WorkspaceAliasRepointedError,
 } from "./workspace-state-identity.js";
+import { WORKSPACE_BOOTSTRAP_FILENAMES } from "./workspace-bootstrap-policy.js";
 
 type RootFact = { dev: bigint; ino: bigint; mode: bigint; isDirectory: boolean };
 

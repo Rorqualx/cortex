@@ -25,14 +25,8 @@ import {
   stripLinesOutsideCode,
 } from "../../shared/text/code-regions.js";
 import { finalTagTextFilter } from "../../shared/text/final-tags.js";
-import {
-  applyTextFilters,
-  createConditionalTextProjector,
-  duplicateParagraphTextFilter,
-  leadingEmptyLinesTextFilter,
-  type TextFilter,
-  type TextProjector,
-} from "../../shared/text/text-projection.js";
+import { applyTextFilters, createConditionalTextProjector, duplicateParagraphTextFilter, leadingEmptyLinesTextFilter, type TextFilter } from "../../shared/text/text-projection.js";
+import type { TextProjector } from "../../shared/text/text-projection-types.js";
 import { EXEC_NO_OUTPUT_PLACEHOLDER } from "../bash-tools.exec-output.js";
 import {
   INTERNAL_RUNTIME_CONTEXT_BEGIN,

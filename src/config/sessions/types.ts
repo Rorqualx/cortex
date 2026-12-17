@@ -1132,6 +1132,8 @@ export type { SessionSkillPromptRef, SessionSkillSnapshot } from "./session-prom
 // in session-system-prompt-report.ts; re-export it so callers importing from this
 // barrel see the single upstream definition rather than a drifting duplicate.
 export type { SessionSystemPromptReport } from "./session-system-prompt-report.js";
+import type { TelegramPostingRestriction } from "../../channels/telegram-posting-restrictions.types.js";
+import type { SavedSkillPresentation } from "../../skills/library/authoring-presentation.js";
 
 export const DEFAULT_RESET_TRIGGER = "/new";
 export const DEFAULT_RESET_TRIGGERS = ["/new", "/reset"];

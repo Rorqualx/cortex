@@ -1,5 +1,4 @@
 // Core root-command descriptor catalog used for help placeholders and lazy registration.
-import { isExperimentalClawsEnabled } from "../../claws/experimental.js";
 import { isConfigMachineOutput } from "../config-output-mode.js";
 import { isDoctorMachineOutput } from "../doctor-output-mode.js";
 import { hasMachineOutputOption } from "../machine-output-argv.js";
@@ -39,8 +38,8 @@ const coreCliCommandCatalog = defineCommandDescriptorCatalog([
     machineOutput: ({ argv }) => isConfigMachineOutput(argv),
   },
   {
-    name: "claws",
-    description: "Inspect and add experimental OpenClaw Claws",
+    name: "templates",
+    description: "Author and add OpenClaw Templates",
     hasSubcommands: true,
     parentDefaultHelp: true,
   },
@@ -166,15 +165,9 @@ const coreCliCommandCatalog = defineCommandDescriptorCatalog([
 /** Static root-command descriptors for the core CLI surface. */
 export const CORE_CLI_COMMAND_DESCRIPTORS = coreCliCommandCatalog.descriptors;
 
-function visibleCoreCliCommandDescriptors(): ReadonlyArray<CoreCliCommandDescriptor> {
-  return isExperimentalClawsEnabled()
-    ? CORE_CLI_COMMAND_DESCRIPTORS
-    : CORE_CLI_COMMAND_DESCRIPTORS.filter((descriptor) => descriptor.name !== "claws");
-}
-
 /** Return core root-command descriptors in help/registration order. */
 export function getCoreCliCommandDescriptors(): ReadonlyArray<CoreCliCommandDescriptor> {
-  return visibleCoreCliCommandDescriptors();
+  return CORE_CLI_COMMAND_DESCRIPTORS;
 }
 
 /** Return names for all core root commands. */

@@ -47,6 +47,12 @@ export {
   sanitizeTextContent,
   stripToolMessages,
 } from "./chat-history-text.js";
+import { GATEWAY_OWNER_PROFILE_ID } from "../../../packages/gateway-protocol/src/schema/user-profile-constants.js";
+import type { SessionActivityFields } from "../../gateway/session-utils-core.js";
+import { isPrivateSessionAudience, SessionCreatorReads } from "../../plugin-sdk/session-visibility-internal.js";
+import { resolveSessionToolsVisibility } from "../../plugin-sdk/session-visibility.js";
+import { resolveGatewayToolOperatorSelection } from "./gateway-caller-context.js";
+import { callAgentToolGatewayRequest, AgentToolGatewayRequestCaller } from "./in-process-gateway.js";
 
 /** Coarse session category used by session list/status tools. */
 export const SESSION_LIST_KINDS = ["main", "group", "cron", "hook", "node", "other"] as const;

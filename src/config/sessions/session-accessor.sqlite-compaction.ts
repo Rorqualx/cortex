@@ -33,6 +33,10 @@ import {
   withOwnedSessionTranscriptWriterFence,
 } from "./transcript-write-context.js";
 import type { InternalSessionEntry } from "./types.js";
+import type { CommittedCompactionAppend } from "../../agents/sessions/session-compaction-persistence.js";
+import { ensureSessionEntrySync } from "./session-accessor.sqlite-initial-entry.js";
+import { resolveTranscriptAppendRefusal } from "./session-accessor.sqlite-transcript-write-guard.js";
+import { assertOwnedTranscriptWriteCommit } from "./transcript-write-context.js";
 
 type CompactionScope = SessionTranscriptRuntimeTarget &
   Pick<

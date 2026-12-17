@@ -1,6 +1,7 @@
 import type { EmbeddedAgentExecutionPhase } from "../../agents/embedded-agent-runner/execution-phase.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createReplyTimingTracker } from "./reply-timing-tracker.js";
+import type { ChatRunStartupPhase } from "../../../packages/gateway-protocol/src/index.js";
 
 type AgentTurnLogContext = {
   runId: string;

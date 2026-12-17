@@ -32,6 +32,8 @@ import {
 import { readMessageIdempotencyKey } from "./transcript-message-identity.js";
 import { TRANSCRIPT_INSERT_BATCH_SIZE } from "./transcript-payload.js";
 import type { InternalSessionEntry } from "./types.js";
+import { openOpenClawAgentDatabase } from "../../state/openclaw-agent-db.js";
+import { resolveSqliteTranscriptScope, toDatabaseOptions } from "./session-accessor.sqlite-scope.js";
 
 export type TranscriptSourceAuthority = Pick<
   InternalSessionEntry,

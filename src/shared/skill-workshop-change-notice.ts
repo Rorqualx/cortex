@@ -6,9 +6,9 @@ const SKILL_WORKSHOP_CHANGE_NOTICE_TYPE = "skills-changed";
 
 const NOTICE_ACTIONS = ["created", "updated", "archived", "restored"] as const;
 
-type SkillWorkshopNoticeAction = (typeof NOTICE_ACTIONS)[number];
+export type SkillWorkshopNoticeAction = (typeof NOTICE_ACTIONS)[number];
 
-type SkillWorkshopChangeNoticeSkill = {
+export type SkillWorkshopChangeNoticeSkill = {
   name: string;
   action: SkillWorkshopNoticeAction;
   summary?: string;

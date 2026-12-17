@@ -16,12 +16,10 @@ const CORE_GATEWAY_HANDLER_MODULES = {
   "agent-identity": () =>
     import("./agent-identity.js").then((module) => module.agentIdentityHandlers),
   agents: () => import("./agents.js").then((module) => module.agentsHandlers),
-  "claws-monitors": () =>
-    import("./claws-monitors.js").then((module) => module.clawsMonitorHandlers),
-  "claws-packages": () =>
-    import("./claws-packages.js").then((module) => module.clawsPackageHandlers),
-  "claws-removal-journal": () =>
-    import("./claws-removal-journal.js").then((module) => module.clawsRemovalJournalHandlers),
+  templates: () => import("./templates.js").then((module) => module.templatesHandlers),
+  "templates-drafts": () =>
+    import("./templates-drafts.js").then((module) => module.templatesDraftsHandlers),
+  "templates-add": () => import("./templates-add.js").then((module) => module.templatesAddHandlers),
   "agents-workspace": () =>
     import("./agents-workspace.js").then((module) => module.agentsWorkspaceHandlers),
   artifacts: () => import("./artifacts.js").then((module) => module.artifactsHandlers),

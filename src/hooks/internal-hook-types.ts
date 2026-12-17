@@ -1,3 +1,7 @@
+import type { SessionsPatchParams } from "../../packages/gateway-protocol/src/schema/sessions.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { MessageHookMediaFact } from "./message-hook-media.js";
 export type InternalHookEventType = "command" | "session" | "agent" | "gateway" | "message";
 
 const KNOWN_INTERNAL_HOOK_EVENT_FAMILIES = [

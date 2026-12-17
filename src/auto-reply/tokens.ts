@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../shared/regexp.js";
 /** Token that marks a heartbeat response as an acknowledgement with no user notification. */
 export const HEARTBEAT_TOKEN = "HEARTBEAT_OK";
 /** Token that marks an auto-reply response as intentionally silent. */

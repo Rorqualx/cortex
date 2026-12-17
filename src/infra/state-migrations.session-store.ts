@@ -45,6 +45,11 @@ import {
 } from "./state-migrations.session-surfaces.js";
 import type { MigrationMessages, SessionStoreAliasPlan } from "./state-migrations.types.js";
 import { decodeUtf8Input, Utf8InputError } from "./utf8-input.js";
+import { listAgentEntries, toAgentEntriesRecord } from "../agents/agent-scope-config.js";
+import { isPluginDoctorMigrationDeferred, listPluginDoctorSessionStoreAgentIds } from "../plugins/doctor-contract-registry.js";
+import { deferredPluginSessionStoreIds, prepareDeferredPluginSessionImportReader, resolveDeferredPluginSessionStoreSource } from "./deferred-plugin-session-sources.js";
+import { migrationFileExists, readSessionStoreJson5 } from "./state-migrations.fs.js";
+import { resolveLegacyAcpMetadataSessionStoreTargets } from "./state-migrations.session-store-paths.js";
 
 type SessionKeyCanonicalizationOptions = {
   agentId: string;
