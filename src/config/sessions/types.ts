@@ -784,33 +784,6 @@ export type SessionProfileInvolvement = {
 };
 
 export type InternalSessionEntryCore = SessionEntryCore & {
-  /** Personal discovery state, never participation, attribution, or sharing authority. */
-  profileInvolvement?: { key: string; profiles: Record<string, SessionProfileInvolvement> };
-  /** Transcript-wide account provenance; native binding replacement must not replace it. */
-  cliHistoryBoundary?: import("./cli-history-boundary.js").CliHistoryBoundary;
-  /** Explicit world-readable publication, bound to one transcript generation. */
-  publicShare?: { id: string; sessionId: string; createdAt: number };
-  /** Run that owns the current non-terminal Gateway lifecycle projection. */
-  lifecycleRunId?: string;
-  /** Exact run that produced the latest terminal Gateway lifecycle projection. */
-  lastRunId?: string;
-  /** Run admitted by the session lane; overwritten at admission and checked by transcript writes. */
-  activeWriterRunId?: string;
-  /** Canonical remote repository awaiting preparation by this exact session generation. */
-  pendingProjectGitUrl?: string;
-  /** Authorized worktree intent awaiting preparation by an admitted turn. */
-  pendingWorktree?: PendingSessionWorktree;
-  /** Suppresses repeated byte-triggered compaction after an oversized successor was observed. */
-  transcriptByteCompactionLatch?: {
-    activeBytes: number;
-    sessionId: string;
-    maxBytes: number;
-  };
-  /** Private per-generation ownership for the pre-runtime checkout baseline capture. */
-  sessionDiffBaselineCapture?: import("./session-diff-baseline-capture.js").SessionDiffBaselineCapture;
-  /** Original host-admitted operator basis, owned by the exact restart source claim. */
-  restartRecoveryOperatorSource?: import("../../gateway/operator-run-recovery-source.js").RestartRecoveryOperatorSource;
-  mainRestartRecovery?: MainRestartRecoveryState;
   /** A failed naming attempt released the transcript fallback; retries must not hide it. */
   titleFallbackReady?: true;
   /** Last human tool definition, bound to this incarnation and carrying no authoring grant. */
@@ -828,11 +801,6 @@ export type InternalSessionEntryCore = SessionEntryCore & {
     lifecycleRevision: string | null;
     projectionRevision: number;
   };
-    worktreeId: string;
-    fromSessionId: string;
-    toSessionId: string;
-    lifecycleRevision: string | null;
-    projectionRevision: number;
   /** Original unbound files, private to this conversation's adopted workspace. */
   priorWorkspace?: {
     worktreeId: string;
@@ -841,13 +809,34 @@ export type InternalSessionEntryCore = SessionEntryCore & {
     fileRoot: string;
     through: { generation: string | null; maxSeq: number | null };
   };
-    workspaceDir: string;
-    fileRoot: string;
-    through: { generation: string | null; maxSeq: number | null };
+  /** Personal discovery state, never participation, attribution, or sharing authority. */
+  profileInvolvement?: { key: string; profiles: Record<string, SessionProfileInvolvement> };
+  /** Transcript-wide account provenance; native binding replacement must not replace it. */
+  cliHistoryBoundary?: import("./cli-history-boundary.js").CliHistoryBoundary;
+  /** Explicit world-readable publication, bound to one transcript generation. */
+  publicShare?: { id: string; sessionId: string; createdAt: number };
+  /** Run that owns the current non-terminal Gateway lifecycle projection. */
+  lifecycleRunId?: string;
   /** Restart resume scope the latest run started under; see session-restart-resume-scope. */
   lifecycleRestartScope?: string;
+  /** Exact run that produced the latest terminal Gateway lifecycle projection. */
+  lastRunId?: string;
+  /** Run admitted by the session lane; overwritten at admission and checked by transcript writes. */
+  activeWriterRunId?: string;
   /** Admitted native shell calls whose terminal transcript write has not been acknowledged. */
   pendingShellCalls?: import("./session-restart-resume-scope.js").PendingSessionShellCalls;
+  /** Canonical remote repository awaiting preparation by this exact session generation. */
+  pendingProjectGitUrl?: string;
+  /** Authorized worktree intent awaiting preparation by an admitted turn. */
+  pendingWorktree?: PendingSessionWorktree;
+  /** Suppresses repeated byte-triggered compaction after an oversized successor was observed. */
+  transcriptByteCompactionLatch?: {
+    activeBytes: number;
+    sessionId: string;
+    maxBytes: number;
+  };
+  /** Private per-generation ownership for the pre-runtime checkout baseline capture. */
+  sessionDiffBaselineCapture?: import("./session-diff-baseline-capture.js").SessionDiffBaselineCapture;
   /** Running root-session resume only; accepted queued input owns its own durable row. */
   resumeAfterRestart?: {
     /** Backend execution whose tool results belong to the interrupted turn. */
@@ -861,16 +850,6 @@ export type InternalSessionEntryCore = SessionEntryCore & {
     /** Restart resume scope of the Gateway that wrote the marker; see session-restart-resume-scope. */
     scope?: string;
   };
-    /** Backend execution whose tool results belong to the interrupted turn. */
-    sourceRunId?: string;
-    /** A direct chat turn in a visible spawned session, not its original delegated run. */
-    directChat?: true;
-    admittedSource?: QueuedOperatorRecoverySource;
-    memoryImport?: import("../../agents/knowledge-scribe-scope.js").MemoryScribeSelection;
-    /** Interrupted turn requester; revalidated before the replacement turn is admitted. */
-    operatorSource?: QueuedOperatorRecoverySource;
-    /** Restart resume scope of the Gateway that wrote the marker; see session-restart-resume-scope. */
-    scope?: string;
   /**
    * Latest authenticated source per person who sent input here, keyed by profile ID. Restored only
    * through current device, auth, profile and role revalidation; never an executable grant.
@@ -879,6 +858,9 @@ export type InternalSessionEntryCore = SessionEntryCore & {
     string,
     import("../../gateway/operator-run-recovery-source.codec.js").OperatorRunRecoverySnapshot
   >;
+  /** Original host-admitted operator basis, owned by the exact restart source claim. */
+  restartRecoveryOperatorSource?: import("../../gateway/operator-run-recovery-source.js").RestartRecoveryOperatorSource;
+  mainRestartRecovery?: MainRestartRecoveryState;
 };
 
 export interface InternalSessionEntry extends InternalSessionEntryCore {}
