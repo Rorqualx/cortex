@@ -77,22 +77,58 @@ Stage count (cumulative): 3. Error trajectory: STILL NOT MEASURED. No build or d
 Booking `b-40228d` went live early (10:38); released 10:55 after the build. Total build wall-clock 5m08s on the final run.
 
 ### Stages
+
 4. `humpback stage 4` (d410f293db8): `scripts/build-all.mts` dropped stale `controlUiAssetsPrepared` arg (fork's step shape has no such param; ReferenceError at runSteps). `packages/agent-core/src/agent-loop.ts` was a hybrid that no longer compiled (TS2304 commitInputMessages/resetToolRepeatState/turnTaint) -> took upstream wholesale per the stage-1 policy. Regenerated `packages/gateway-protocol/src/compiled/protocol.generated` via `node scripts/prepare-protocol-validators.mjs gateway` (the committed output was stale; fork's build-all has no protocol-validators step, so it must be run by hand after schema changes).
 5. `humpback stage 5`: duplicate `OpenClawConfig` import in `update-admission.ts`; `TSDOWN_MAX_OLD_SPACE_MB_ENV` was both imported and redeclared in `tsdown-build.mts` (now re-exported); 8 missing validator re-exports in the fork's hand-curated `packages/gateway-protocol/src/index.ts` (templates scripts review/enable, plugins recipes, session member tool grant revoke, systems history, first-run welcome x2); `update.ts` imports `renderUpdateRunNotice` from `update-run-conversation-notice.js` (upstream moved it out of `update-run-notice.js`).
 
 Stage count (cumulative): 5.
 
 ### Error trajectory
+
 Round 1-2: not measured. Round 3: build-all failed at the script, then tsdown-packages (7 TS errors), then tsdown (1 parse error, then 8 + 3 missing exports), then GREEN. The predicted fork-only-symbol dts clusters did not materialise: the dts phases (write-unified-entry-dts 2m28s, cache miss; write-plugin-sdk-entry-dts 58.9s) reported 0 `error TS`.
 
 ### Not done / caveats
+
 - Only `build-all` was run. Tests, `tsc` over test files (test-file debt from stage 1's upstream-take of 71 test files), fork-subsystem tests, and `pnpm check` have NOT been run.
 - Generated docs/config baselines and `fork-config-baseline.json` not regenerated yet.
 - `extensions/diffs/assets/viewer-runtime.js` was modified by the build (generated asset); left uncommitted.
 - Duplicate-declaration scan (TS API, top-level import/decl names) over changed files only found overload false positives plus the two fixed; esbuild syntax gate alone does not catch duplicate imports.
 
 ### Next steps
+
 1. Decide whether to commit the regenerated `viewer-runtime.js`.
 2. Regenerate docs/.generated/config-baseline.*, postgres-schema.generated, fork-config-baseline.json; rebuild.
 3. Typecheck test files and run fork subsystem tests (memory-l3, attestation, exec-policy/seatbelt) and the unit/gateway suites; revisit stage-1 test debt.
 4. Behavior check: start gateway from this build on an isolated port.
+
+## Round 4 — 2026-12-17 (verification pass: BLOCKED on rig; only tasks 1 and 5 done)
+
+### Done
+
+1. `extensions/diffs/assets/viewer-runtime.js` committed (8880837a89e). The unrelated dirty `AGENTS.md` and untracked `native-declarations-*.tsconfig.json` were left alone (not mine).
+2. Test-debt inventory (read-only, git only; below).
+
+### Not done, and why
+
+Tasks 2, 3, 4, 6 (baseline regen, rebuild, tests, gateway boot) did NOT run. At 13:06 `rig check local --kind light` was refused: staticr-0c holds exclusive windows on local (b-81ab89 until 2:54pm, b-05ec2d 2:56–4:16pm), and exclusive refuses light too. Heavy then follows main's `b-b8de8e` (4:18–5:03pm, left alone). My queued heavy booking is `b-3140ff`, 5:05–5:50pm, past the 3h budget. No other rig has the openclaw workspace (round 2). Nothing was run outside rig. `coord-addr` printed `/login (Branch 3)`, which is not a session name, so I did not message it.
+Result: no test, regeneration or rebuild evidence exists. Baselines are still stale.
+
+### Test-debt inventory (stage-1 upstream take of fork-modified tests)
+
+Method: files where HEAD blob == upstream 376505129c0, fork tip 14e29b11cd4 differs from upstream, and the fork changed the file vs old base cc1572 -> 67 files (list: `git diff --name-only cc1572 14e29b11cd4`, intersected). Biggest fork deltas lost (fork added/removed lines vs old base):
+
+- `embedded-agent-runner-extraparams.test.ts` (+3511/-744), `agent-bundle-mcp-runtime.test.ts` (+2708/-1403), `config/sessions/session-accessor.test.ts` (+2403/-969): provider extra-params, MCP runtime and session-accessor fork behavior.
+- `auto-reply/reply/get-reply-run.media-only.test.ts`, `infra/run-node.test.ts`, `agent-tools.before-tool-call.e2e.test.ts` (+1590), `tool-search.test.ts`, `subscribe-embedded-agent-session*.test.ts`: reply/run-node/tool-hook/tool-search behavior.
+- Gateway: `server-methods/agents-mutate.test.ts` (agent-create role/description), `hooks-mapping.test.ts`, `server-cron-notifications.test.ts`, `method-scopes.own-session.test.ts`, `server-broadcast.live-text.test.ts`, `server-runtime-services*.test.ts`. Cron: `cron-delivery-outcomes.e2e.test.ts`.
+- Sandbox/exec: `sandbox/browser.create.test.ts`, `bash-tools.exec-runtime.test.ts`, `extensions/openshell/src/backend.e2e.test.ts`.
+- Providers: `extensions/{zai,deepseek,kimi-coding,codex,whatsapp,line}` tests, `zai/provider-policy-api.test.ts` (matches the zai wholesale take).
+- Also lost: `tool-terminal-outcome`, `tool-mutation`, `tool-error-warning`, `attempt-result`, `workspace`, `infra/tls/gateway` and `sqlite-worker-store` tests.
+  Caveat: counts are fork delta size, not proof a behavior is uncovered (some fork lines may be formatting-only). Fork subsystem suites (memory-l3, attestation, exec-policy/seatbelt) were not in the 67 unless named above; confirm by running them.
+
+### Promote-readiness verdict
+
+NOT VERIFIED. Build-all is green (round 3) but there is no test, test-typecheck or regen evidence. Recommend the promote wait for: (a) a rig slot (ask staticr-0c's owner for a `rig grant`, or wait for 4:16pm for light work); (b) `config:docs:gen`, `db:postgres:gen` and `scripts/fork-config-snapshot.mjs` regens plus a rebuild; (c) the lane suites and fork subsystem suites. Telegram ping not sent (no tool available this round); the driver should report.
+
+### Next steps (unchanged order)
+
+`rig wait b-3140ff` (or earlier if it moves up) -> regenerate baselines (`pnpm config:docs:gen`, `pnpm db:postgres:gen`, fork-config snapshot) -> rebuild -> lane tests -> fork suites -> gateway boot check.
