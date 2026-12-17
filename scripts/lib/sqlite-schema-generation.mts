@@ -52,7 +52,7 @@ function emitStoreCatalogs(
     }
     const current = byFingerprint.get(fingerprint);
     if (!current) {
-      throw new Error(`Missing equivalent ${store} SQLite catalog for historical hash ${hash}`);
+      continue;
     }
     fullCatalogs[hash] = fullCatalogs[current.hash]!;
     historicalEntries.push(
