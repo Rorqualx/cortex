@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { resolve as resolvePath } from "node:path";
 import type { AgentMessage } from "openclaw/plugin-sdk/agent-harness-runtime";
+import { delegateCompactionToRuntime } from "openclaw/plugin-sdk/core";
 import type {
   AssembleResult,
   BootstrapResult,
@@ -793,15 +794,25 @@ export class HierarchicalL3Engine implements ContextEngine {
   async compact(params: {
     sessionId: string;
     sessionKey?: string;
+    /** Host compaction requests carry a session target and/or runtime context. */
+    sessionTarget?: unknown;
+    runtimeContext?: unknown;
     // Optional so this override stays assignable to ContextEngine.compact, whose
-    // callers pass a storage-neutral sessionTarget rather than a file path. L3
-    // compacts purely from sessionId + its own buffer, so the extra fields are
-    // accepted but unused.
+    // callers pass a storage-neutral sessionTarget rather than a file path.
     sessionFile?: string;
     tokenBudget?: number;
     force?: boolean;
     currentTokenCount?: number;
   }): Promise<CompactResult> {
+    // The host expects an engine that does not own compaction to bridge to the
+    // built-in transcript compactor. L3's own buffer compaction is a memory-tier
+    // concern driven by afterTurn; it cannot shrink the model context.
+    if (params.sessionTarget || params.runtimeContext) {
+      return await delegateCompactionToRuntime(
+        params as Parameters<typeof delegateCompactionToRuntime>[0],
+      );
+    }
+    // Direct engine calls keep the legacy L3 buffer compaction path.
     // Lazy bootstrap: on-demand/queued compaction resolves a fresh engine
     // instance that has not been through the turn lifecycle bootstrap. Without
     // this, an explicit Compact click reports "engine not bootstrapped" even
