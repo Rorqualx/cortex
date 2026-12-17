@@ -34,11 +34,18 @@ export function resolveCronCompletionStatus(params: {
       ? "succeeded"
       : "unknown";
   }
-  // Intentional silence completes execution without claiming recipient delivery.
+  // Only deliberate silence (a silent-reply token or a heartbeat control
+  // reply) completes execution without claiming recipient delivery. An
+  // "empty"/"channel_transform" suppression means the agent produced no
+  // deliverable output for a run whose delivery was required — treating that
+  // as success lets deleteAfterRun retire a one-shot that did nothing.
+  const intentionallySilent =
+    params.deliverySuppressionReason === "silent" ||
+    params.deliverySuppressionReason === "heartbeat";
   if (
     !params.requiredDelivery ||
     params.deliveryStatus === "delivered" ||
-    (params.deliveryStatus === "not-delivered" && params.deliverySuppressionReason !== undefined)
+    (params.deliveryStatus === "not-delivered" && intentionallySilent)
   ) {
     return "succeeded";
   }

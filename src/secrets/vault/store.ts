@@ -526,7 +526,7 @@ export function getVaultSession(
   if (!row || row.expires_at <= now) {
     return undefined;
   }
-  if (row.cred_revision !== null && row.secret_revision !== row.cred_revision) {
+  if (row.cred_revision !== null && (row.secret_revision ?? 0) !== row.cred_revision) {
     return undefined;
   }
   const key = loadOrCreateVaultKey(options.env ?? process.env);

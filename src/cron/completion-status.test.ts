@@ -21,6 +21,33 @@ describe("resolveAdmittedCronCompletionStatus", () => {
     ).toBe("succeeded");
   });
 
+  it("fails empty/channel-transform suppressions so a silent one-shot is not retired as succeeded", () => {
+    expect(
+      resolveAdmittedCronCompletionStatus(
+        { delivery: { mode: "announce" } },
+        "ok",
+        "not-delivered",
+        "empty",
+      ),
+    ).toBe("failed");
+    expect(
+      resolveAdmittedCronCompletionStatus(
+        { delivery: { mode: "announce" } },
+        "ok",
+        "not-delivered",
+        "channel_transform",
+      ),
+    ).toBe("failed");
+    expect(
+      resolveAdmittedCronCompletionStatus(
+        { delivery: { mode: "announce" } },
+        "ok",
+        "not-delivered",
+        "heartbeat",
+      ),
+    ).toBe("succeeded");
+  });
+
   it("keeps delivered and error outcomes unchanged", () => {
     expect(resolveAdmittedCronCompletionStatus({ delivery: {} }, "ok", "delivered")).toBe(
       "succeeded",

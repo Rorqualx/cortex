@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createHierarchicalL3Engine } from "./src/engine.js";
 
 describe("memory-l3 engine factory", () => {
@@ -33,15 +33,21 @@ describe("memory-l3 engine factory", () => {
     expect(result.messages).not.toBe(messages);
   });
 
-  it("compact refuses to run when the engine has not been bootstrapped", async () => {
-    const engine = createHierarchicalL3Engine({});
-    const result = await engine.compact({
-      sessionId: "s1",
-      sessionFile: "/tmp/test.session",
-    } as never);
-    expect(result.ok).toBe(false);
-    expect(result.compacted).toBe(false);
-    expect(result.reason).toContain("not bootstrapped");
+  it("compact lazily bootstraps and reports a missing LlmCaller", async () => {
+    vi.stubEnv("ZAI_API_KEY", "");
+    vi.stubEnv("Z_AI_API_KEY", "");
+    try {
+      const engine = createHierarchicalL3Engine({});
+      const result = await engine.compact({
+        sessionId: "s1",
+        sessionFile: "/tmp/test.session",
+      } as never);
+      expect(result.ok).toBe(false);
+      expect(result.compacted).toBe(false);
+      expect(result.reason).toContain("no LlmCaller available");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

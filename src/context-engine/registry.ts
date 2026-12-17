@@ -20,6 +20,7 @@ import { getAsyncWorkSignal, trackAsyncWork } from "../shared/async-work-scope.j
 import { createDeferredCore } from "../shared/deferred.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { contextEngineAbortSignal, isContextEngineAbortRejection } from "./context-engine-abort.js";
+import { isTransientContextEngineError } from "./error-classification.js";
 import { pluginIdFromContextEngineOwner } from "./registry-adoption.js";
 import {
   describeResolvedContextEngineContractError,
@@ -28,6 +29,7 @@ import {
 import {
   clearContextEngineRuntimeQuarantine,
   getContextEngineQuarantine,
+  logContextEngineQuarantineFallback,
   recordContextEngineQuarantine,
 } from "./registry-quarantine.js";
 import { resolveEffectiveContextEngineId } from "./registry-selection.js";
@@ -259,6 +261,13 @@ function wrapResolvedContextEngine(
           beforeFactory?: Promise<unknown>,
         ) => {
           contextEngineAbortSignal(methodParams);
+          if (getContextEngineQuarantine(metadata.engineId)) {
+            logContextEngineQuarantineFallback({
+              engineId: metadata.engineId,
+              operation: methodName,
+              defaultEngineId: fallback.defaultEngineId,
+            });
+          }
           const fallbackEngine = await legacyForCall(beforeFactory);
           const fallbackMethod = fallbackEngine[methodName] as
             | ((params: unknown) => unknown)
@@ -313,6 +322,22 @@ function wrapResolvedContextEngine(
             ) {
               // Abort is caller intent and lifecycle hooks report to their callers; neither quarantines.
               throw error;
+            }
+            if (isTransientContextEngineError(error)) {
+              // Transient upstream failures (429/quota/timeout) describe the
+              // current request, not engine instability — never latch them
+              // for the lifetime of the process.
+              console.warn(
+                `[context-engine] Context engine "${metadata.engineId}" failed during ${String(methodName)} with a transient error; not quarantining.`,
+              );
+              if (methodName === "compact" || methodName === "prepareSubagentSpawn") {
+                throw error;
+              }
+              try {
+                return await invokeFallback(methodParams);
+              } catch {
+                throw error;
+              }
             }
             const recording = recordContextEngineQuarantine({
               engineId: metadata.engineId,
@@ -782,6 +807,11 @@ export async function resolveContextEngine(
     const quarantine = !isDefaultEngine ? getContextEngineQuarantine(engineId) : undefined;
     if (quarantine) {
       // Previously failed custom engines stay downgraded until explicit quarantine clear/restart.
+      logContextEngineQuarantineFallback({
+        engineId,
+        operation: "resolve",
+        defaultEngineId,
+      });
       return await resolveDefaultContextEngine(defaultEngineId, factoryCtx, preparation);
     }
 

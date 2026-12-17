@@ -36,6 +36,11 @@ import {
   shouldPreferExplicitConfigApiKeyAuth,
 } from "./model-auth-provider-config.js";
 import {
+  extractModelResetTimestamp,
+  hydrateModelAvailabilityFromAuthStore,
+  orderModelFallbackCandidatesByAvailability,
+} from "./model-availability.js";
+import {
   appendFailedCandidateAttempt,
   hasDifferentLiveSessionAuthProfileSelection,
   hasDifferentLiveSessionRuntimeSelection,
@@ -169,6 +174,45 @@ async function runWithModelFallbackInternal<T>(
         }),
       })
     : null;
+  if (authRuntime && authStore && !userLockedAuthProfileId) {
+    const availabilityNow = Date.now();
+    candidates = orderModelFallbackCandidatesByAvailability(candidates, {
+      now: availabilityNow,
+      unavailableUntil: (candidate) => {
+        const profileIds = authRuntime.resolveAuthProfileOrder({
+          cfg: params.cfg,
+          store: authStore,
+          provider: candidate.provider,
+          forModel: candidate.model,
+          includePendingOAuthRefresh: true,
+        });
+        if (profileIds.length === 0) {
+          return undefined;
+        }
+        // Only explicit provider-reset benches reorder the chain. Generic
+        // cooldowns/disabled windows keep their existing probe semantics.
+        let blockedUntil = 0;
+        for (const id of profileIds) {
+          const stats = authStore.usageStats?.[id];
+          if (!stats || stats.blockedSource !== "provider_reset") {
+            return undefined;
+          }
+          const until = stats.blockedUntil;
+          if (typeof until !== "number" || until <= availabilityNow) {
+            return undefined;
+          }
+          if (stats.blockedModel && stats.blockedModel !== candidate.model) {
+            return undefined;
+          }
+          blockedUntil = Math.max(blockedUntil, until);
+        }
+        return blockedUntil > 0 ? blockedUntil : undefined;
+      },
+    });
+  }
+  if (authStore) {
+    hydrateModelAvailabilityFromAuthStore(authStore);
+  }
   const rateLimit = prepareModelFallbackRateLimit(candidates, { ...params, authStore });
   candidates = rateLimit.candidates;
   const attempts: FallbackAttempt[] = [...(stickyFallback?.attempts ?? []), ...rateLimit.attempts];
@@ -643,6 +687,24 @@ async function runWithModelFallbackInternal<T>(
     const isKnownFailover = isFailoverError(normalized);
     if (!isKnownFailover && !hasRemainingCandidate) {
       throw err;
+    }
+    if (isKnownFailover && authRuntime && authStore && normalized.reason !== "context_overflow") {
+      const reset = extractModelResetTimestamp(normalized);
+      const resetProfileId = normalized.profileId?.trim() || candidateAuthProfileIds?.[0];
+      if (reset && resetProfileId) {
+        await authRuntime.markAuthProfileBlockedUntil({
+          store: authStore,
+          profileId: resetProfileId,
+          blockedUntil: reset.untilMs,
+          source: "provider_reset",
+          agentDir: params.agentDir,
+          runId: params.runId,
+        });
+        hydrateModelAvailabilityFromAuthStore(authStore);
+        log.warn(
+          `Model availability reset recorded: provider=${candidate.provider} model=${candidate.model} profile=${resetProfileId} blockedUntil=${new Date(reset.untilMs).toISOString()} source=${reset.source} tzAssumed=${reset.tzAssumed}${reset.tzUncertain ? " tzUncertain=true" : ""} evidence="${reset.evidence}"`,
+        );
+      }
     }
 
     if (
