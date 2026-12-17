@@ -16,7 +16,7 @@ import type { InternalGetReplyOptions } from "./get-reply.types.js";
 import type { FollowupRun } from "./queue.js";
 import type { DirectBlockDelivery } from "./reply-delivery.js";
 import type { ReplyMediaContext } from "./reply-media-paths.js";
-import type { ReplyOperation } from "./reply-run-registry.js";
+import type { ReplyOperation } from "../../sessions/session-controller.contracts.js";
 import type { TypingSignaler } from "./typing-mode.js";
 import type { AutomationResult } from "../../infra/agent-run-registry.types.js";
 

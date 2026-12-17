@@ -122,3 +122,4 @@ export function renderTranscriptsMarkdown(summary: TranscriptsSummary): string {
     `Transcript utterances: ${summary.utteranceCount}`,
   ].join("\n");
 }
+export type { TranscriptsSummary } from "./types.js";

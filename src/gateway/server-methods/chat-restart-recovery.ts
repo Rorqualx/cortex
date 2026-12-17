@@ -3,7 +3,7 @@ import type { HumanMention } from "../../../packages/gateway-protocol/src/index.
 import { OPENCLAW_AGENT_RUNTIME_ID } from "../../agents/agent-runtime-id.js";
 import { listActiveEmbeddedRunSessionIds } from "../../agents/embedded-agent-runner/active-run-projections.js";
 import { shouldComputeCommandAuthorized } from "../../auto-reply/command-detection.js";
-import { replyRunRegistry } from "../../auto-reply/reply/reply-run-registry.js";
+import { isSessionRunActiveForKey } from "../../sessions/session-controller.queries.js";
 import {
   resolveChannelResetConfig,
   resolveSessionResetType,
@@ -270,7 +270,7 @@ function hasRestartUnsafeChatWork(params: {
       sessionKeys: [params.sessionKey],
     }) !== undefined ||
     listActiveEmbeddedRunSessionIds().includes(params.sessionId) ||
-    replyRunRegistry.isActive(params.activeRunScopeKey)
+    isSessionRunActiveForKey(params.activeRunScopeKey)
   ) {
     return true;
   }

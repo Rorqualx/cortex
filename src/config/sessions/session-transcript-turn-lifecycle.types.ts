@@ -15,6 +15,8 @@ export type SessionTranscriptTurnExpectedState = {
   status: PersistedSessionRunStatus | undefined;
   /** Fences recovery-only transcript writes against concurrent ownership changes. */
   mainRestartRecoveryCycleId: string | undefined;
+
+  mainRestartRecoveryRevision: number | undefined;
 };
 
 /** Lifecycle fields committed with an accepted transcript turn. */

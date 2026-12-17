@@ -1,5 +1,5 @@
 /** Re-attempts steer injection across the active run's short compaction window. */
-import type { EmbeddedAgentQueueMessageOutcome } from "../../agents/embedded-agent-runner/runs.js";
+import type { EmbeddedAgentQueueMessageOutcome } from "../../agents/embedded-agent-runner/queue-message-outcome.js";
 
 // A follow-up that lands while the active run is mid-compaction is rejected by
 // the runtime ("cannot steer a compact turn"). Compaction is short-lived, so we

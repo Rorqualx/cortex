@@ -8,9 +8,9 @@ import { resolveEmbeddedSessionLane } from "../agents/embedded-agent-runner/lane
 import { transitionMainSessionRecovery } from "../agents/main-session-recovery/main-session-recovery-state.js";
 import { isHeartbeatAcknowledgementText } from "../auto-reply/heartbeat.js";
 import {
-  listActiveReplyRunSessionKeys,
-  replyRunRegistry,
-} from "../auto-reply/reply/reply-run-registry.js";
+  isSessionRunActiveForKey,
+  listActiveSessionRunKeys,
+} from "../sessions/session-controller.queries.js";
 import type { ChannelHeartbeatDeps } from "../channels/plugins/types.core.js";
 import { createReplyPrefixContext } from "../channels/reply-prefix.js";
 import { getRuntimeConfig } from "../config/config.js";
@@ -235,7 +235,7 @@ export async function resolveHeartbeatWakeStage(opts: HeartbeatRunOptions) {
   const shouldHonorActiveReplyRuns =
     !isSessionExecCompletion && opts.intent !== "immediate" && opts.intent !== "manual";
   const listActiveReplyRuns =
-    opts.deps?.listActiveReplyRunSessionKeys ?? listActiveReplyRunSessionKeys;
+    opts.deps?.listActiveReplyRunSessionKeys ?? listActiveSessionRunKeys;
   const listActiveEmbeddedRuns =
     opts.deps?.listActiveEmbeddedRunSessionKeys ?? listActiveEmbeddedRunSessionKeys;
   // Scheduled heartbeats are background work, so defer them when any session on
@@ -315,7 +315,7 @@ export async function resolveHeartbeatWakeStage(opts: HeartbeatRunOptions) {
   }
   const { sessionKey } = preflight.session;
   const isReplyRunActive =
-    opts.deps?.isReplyRunActive ?? ((key: string) => replyRunRegistry.isActive(key));
+    opts.deps?.isReplyRunActive ?? ((key: string) => isSessionRunActiveForKey(key));
   // Keep injected lists authoritative; production checks the current indexed owner at each fence.
   const isEmbeddedRunActive = opts.deps?.listActiveEmbeddedRunSessionKeys
     ? (key: string) => hasActiveRunForSession(key, listActiveEmbeddedRuns)
