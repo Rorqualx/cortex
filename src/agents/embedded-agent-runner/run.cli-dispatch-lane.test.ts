@@ -104,4 +104,50 @@ describe("runEmbeddedAgent CLI dispatch lane admission", () => {
       expectedLifecycleRevision: sessionEntry.lifecycleRevision,
     });
   });
+
+  it("scopes native subagent lane admission to the run identity instead of throwing", async () => {
+    // Regression: the raw "subagent" lane from the native spawn launch request
+    // used to reach resolveGlobalLane without identity context and reject with
+    // "Subagent command lane requires a parent or current session identity"
+    // before any lane admission — the child never ran.
+    const order: string[] = [];
+    runEmbeddedAgentViaCliBackendIfEligible.mockImplementation(async () => {
+      order.push("dispatch-run");
+      return dispatchResult;
+    });
+    const enqueue: CommandQueueEnqueueFn = async (task) => {
+      order.push("global-lane-enter");
+      try {
+        return await task();
+      } finally {
+        order.push("global-lane-exit");
+      }
+    };
+
+    const params = laneRunParams();
+    setRuntimeConfigSnapshot(params.config);
+    onTestFinished(clearRuntimeConfigSnapshot);
+    const sessionEntry: InternalSessionEntry = {
+      sessionId: params.sessionId,
+      updatedAt: 1,
+      lifecycleRevision: "cli-dispatch-lifecycle",
+    };
+    await upsertSessionEntryCore(params.sessionTarget, sessionEntry);
+    const outcome = await runEmbeddedAgent({
+      ...params,
+      enqueue,
+      lane: "subagent",
+      spawnedBy: "agent:main:parent",
+    }).then(
+      () => "resolved",
+      (error: unknown) => `rejected: ${String(error)}`,
+    );
+
+    // Lane admission must happen and unwind — the pre-fix code rejected
+    // before ever entering the enqueue hook — and the subagent identity
+    // guard must not fire for runs carrying a session identity.
+    expect(order[0]).toBe("global-lane-enter");
+    expect(order[order.length - 1]).toBe("global-lane-exit");
+    expect(outcome).not.toContain("requires a parent or current session identity");
+  });
 });

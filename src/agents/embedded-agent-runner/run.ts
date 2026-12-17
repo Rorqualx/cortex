@@ -541,7 +541,10 @@ export async function runEmbeddedAgent(
     params = { ...params, sessionKey: effectiveSessionKey };
   }
   const sessionLane = resolveSessionLane(params.sessionKey?.trim() || params.sessionId);
-  const globalLane = resolveGlobalLane(params.lane);
+  // Resolve with the run's identity context so native subagent lanes scope to
+  // their parent (spawnedBy) or session instead of tripping the identity guard
+  // on the raw "subagent" lane — matching run-orchestrator's resolution.
+  const globalLane = resolveGlobalLane(params.lane, params);
   const sessionQueuePriority = resolveEmbeddedRunSessionQueuePriority(params.trigger);
   const laneTaskTimeoutMs = resolveEmbeddedRunLaneTimeoutMs(params.timeoutMs);
   let laneTaskProgressAtMs = Date.now();
