@@ -1,7 +1,10 @@
 import type { SessionsPatchParams } from "../../packages/gateway-protocol/src/schema/sessions.js";
+import type { WorkspaceBootstrapFile } from "../agents/workspace.js";
+import type { CliDeps } from "../cli/outbound-send-deps.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { MessageHookMediaFact } from "./message-hook-media.js";
+
 export type InternalHookEventType = "command" | "session" | "agent" | "gateway" | "message";
 
 const KNOWN_INTERNAL_HOOK_EVENT_FAMILIES = [
@@ -100,66 +103,4 @@ export const KNOWN_INTERNAL_HOOK_EVENTS: ReadonlySet<string> = new Set([
 /** True when `event` is a hook event key that some dispatch site emits. */
 export function isKnownInternalHookEvent(event: string): boolean {
   return KNOWN_INTERNAL_HOOK_EVENTS.has(event);
-}
-
-// --- Ported from upstream (sandbox experiment) ---
-export type SessionPatchHookContext = {
-  sessionEntry: SessionEntry;
-  patch: SessionsPatchParams;
-  cfg: OpenClawConfig;
-};
-
-export type SessionPatchHookEvent = InternalHookEvent & {
-  type: "session";
-  action: "patch";
-  context: SessionPatchHookContext;
-};
-
-export type MessagePreprocessedHookContext = MessageEnrichedBodyHookContext & {
-  transcript?: string;
-  isGroup?: boolean;
-  groupId?: string;
-};
-
-export type MessageReceivedHookContext = {
-  /** Sender identifier (e.g., phone number, user ID) */
-  from: string;
-  content: string;
-  /** Unix timestamp when the message was received */
-  timestamp?: number;
-  channelId: string;
-  /** Provider account ID for multi-account setups */
-  accountId?: string;
-  conversationId?: string;
-  /** Message ID from the provider */
-  messageId?: string;
-  /** Staged, locally usable attachments in stable source order. */
-  media?: MessageHookMediaFact[];
-  /** Original attachment facts when local staging has not completed yet. */
-  originalMedia?: MessageHookMediaFact[];
-  /** True when originalMedia is present but media is withheld pending staging. */
-  mediaStagingPending?: boolean;
-  /** Additional provider-specific metadata */
-  metadata?: Record<string, unknown>;
-};
-
-export type MessageSentHookContext = Pick<
-  MessageReceivedHookContext,
-  "content" | "channelId" | "accountId" | "conversationId" | "messageId"
-> & {
-  to: string;
-  success: boolean;
-  error?: string;
-  isGroup?: boolean;
-  groupId?: string;
-};
-
-export type MessageTranscribedHookContext = MessageEnrichedBodyHookContext & {
-  transcript: string;
-};
-
-
-// --- symbol restored (sandbox v5, home: src/hooks/internal-hooks.ts) ---
-export function isGatewayStartupEvent(event: InternalHookEvent): event is GatewayStartupHookEvent {
-  return hasHookEventContext(event, "gateway", "startup");
 }

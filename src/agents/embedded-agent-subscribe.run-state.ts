@@ -1,11 +1,33 @@
+import type { AgentRunTimeoutPhase } from "@openclaw/normalization-core/agent-run-terminal-outcome";
+import type { InlineCodeState } from "../../packages/markdown-core/src/code-spans.js";
+import type { FenceScanState } from "../../packages/markdown-core/src/fences.js";
+import type { ReplyMediaAttachment } from "../auto-reply/reply-payload.js";
+import type { ReplyDirectiveParseResult } from "../auto-reply/reply/reply-directives.js";
+import type { ReasoningLevel } from "../auto-reply/thinking.js";
+import type { AgentItemEventData } from "../infra/agent-activity-events.js";
+import type { AssistantHistoryMessage } from "../llm/types.js";
+import type { AcceptedSessionSpawn } from "./accepted-session-spawn.js";
+import type { LiveEditDiffProgressState } from "./embedded-agent-live-edit-diff.js";
+import type {
+  MessagingToolSend,
+  MessagingToolSourceReplyPayload,
+} from "./embedded-agent-messaging.types.js";
+import type { BlockReplyPayload } from "./embedded-agent-payloads.js";
 import { createEmbeddedRunReplayState } from "./embedded-agent-runner/replay-state.js";
-import type { EmbeddedAgentSubscribeState } from "./embedded-agent-subscribe.handlers.types.js";
+import type { EmbeddedRunAttemptResult } from "./embedded-agent-runner/run/types.js";
+import type { EmbeddedRunLivenessState } from "./embedded-agent-runner/types.js";
 import type { SubscribeEmbeddedAgentSessionParams } from "./embedded-agent-subscribe.types.js";
 import {
   createAssistantStreamBlockState,
   createThinkingTagStreamState,
+  type createAssistantVisibleStreamText,
 } from "./embedded-agent-utils.js";
 import { collectAgentInternalEventMedia } from "./internal-events.js";
+import type { McpConnectAction } from "./mcp-connect-action.js";
+import type { McpAppChannelView } from "./mcp-ui-resource.js";
+import type { ReplyDeliveryState } from "./reply-completion.js";
+import { ToolActivityPresentation } from "./tool-activity-presentation.js";
+import type { ToolErrorSummary } from "./tool-error-summary.js";
 
 export function createEmbeddedAgentSubscribeState(
   params: Pick<

@@ -13,10 +13,17 @@ import {
   SessionCreatedActorSchema,
   SessionRowSchema,
 } from "../../../packages/gateway-protocol/src/schema/sessions-row.js";
+import { GATEWAY_OWNER_PROFILE_ID } from "../../../packages/gateway-protocol/src/schema/user-profile-constants.js";
 import { getRuntimeConfig } from "../../config/config.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
+import type { SessionActivityFields } from "../../gateway/session-utils-core.js";
 import type { GatewaySessionRow } from "../../gateway/session-utils.types.js";
 import { stringEnum } from "../schema/typebox.js";
+import { resolveGatewayToolOperatorSelection } from "./gateway-caller-context.js";
+import {
+  callAgentToolGatewayRequest,
+  type AgentToolGatewayRequestCaller,
+} from "./in-process-gateway.js";
 import {
   createAgentToAgentPolicy,
   resolveEffectiveSessionToolsVisibility,
@@ -47,12 +54,6 @@ export {
   sanitizeTextContent,
   stripToolMessages,
 } from "./chat-history-text.js";
-import { GATEWAY_OWNER_PROFILE_ID } from "../../../packages/gateway-protocol/src/schema/user-profile-constants.js";
-import type { SessionActivityFields } from "../../gateway/session-utils-core.js";
-import { isPrivateSessionAudience, SessionCreatorReads } from "../../plugin-sdk/session-visibility-internal.js";
-import { resolveSessionToolsVisibility } from "../../plugin-sdk/session-visibility.js";
-import { resolveGatewayToolOperatorSelection } from "./gateway-caller-context.js";
-import { callAgentToolGatewayRequest, AgentToolGatewayRequestCaller } from "./in-process-gateway.js";
 
 /** Coarse session category used by session list/status tools. */
 export const SESSION_LIST_KINDS = ["main", "group", "cron", "hook", "node", "other"] as const;
@@ -107,17 +108,22 @@ export const SessionListRowSchema = Type.Object(
       "lastMessagePreview",
       "parentSessionKey",
       "sidebarRoot",
+      "hasBoard",
       "model",
       "contextTokens",
       "totalTokens",
       "status",
+      "backgroundProcessCount",
+      "waitingForBackgroundProcess",
+      "yieldWaitReasons",
       "childSessions",
     ]).properties,
+    subagentRunState: Type.Optional(Type.Literal("paused")),
     agentId: Type.String(),
     kind: stringEnum(SESSION_LIST_KINDS),
     channel: Type.String(),
     archived: Type.Boolean(),
-    pinned: Type.Boolean(),
+    pinned: Type.Optional(Type.Boolean()),
     createdActor: Type.Optional(SessionInventoryActorSchema),
     owner: Type.Optional(
       Type.Object({ actor: SessionInventoryActorSchema }, { additionalProperties: false }),
@@ -146,6 +152,18 @@ export type GatewaySessionListRow = Omit<
 };
 
 export type SessionListRow = Static<typeof SessionListRowSchema>;
+
+export function sessionToolActivity(row: SessionActivityFields): SessionActivityFields {
+  return {
+    ...(row.backgroundProcessCount !== undefined
+      ? { backgroundProcessCount: row.backgroundProcessCount }
+      : {}),
+    ...(row.waitingForBackgroundProcess !== undefined
+      ? { waitingForBackgroundProcess: row.waitingForBackgroundProcess }
+      : {}),
+    ...(row.yieldWaitReasons !== undefined ? { yieldWaitReasons: row.yieldWaitReasons } : {}),
+  };
+}
 
 export function resolveSessionToolContext(opts?: {
   agentSessionKey?: string;
@@ -228,52 +246,4 @@ export function deriveChannel(params: {
     parseRawSessionConversationRef(params.key)?.channel ??
     "unknown"
   );
-}
-
-
-// --- symbol restored (sandbox r149) ---
-export async function resolveSessionReadToolContext(
-  opts: Parameters<typeof resolveSessionToolContext>[0],
-  callGateway: AgentToolGatewayRequestCaller = callAgentToolGatewayRequest,
-) {
-  const context = resolveSessionToolContext(opts);
-  let creatorReads: SessionCreatorReads | undefined;
-  const profileId = resolveGatewayToolOperatorSelection().operatorAuthority?.profileId;
-  // The Gateway owner is owner-equivalent on every session, so its sharing role names no creator.
-  if (
-    context.restrictToSpawned &&
-    !opts?.sessionReadScopeKey &&
-    profileId &&
-    profileId !== GATEWAY_OWNER_PROFILE_ID
-  ) {
-    const current = await callGateway<{ session?: { visibility?: string; chatType?: string } }>({
-      method: "sessions.describe",
-      params: { key: context.effectiveRequesterKey },
-    }).catch(() => undefined);
-    creatorReads = {
-      visibility: resolveSessionToolsVisibility(context.cfg),
-      privateAudience: isPrivateSessionAudience(current?.session ?? {}),
-      config: context.cfg,
-    };
-  }
-  // Creator rows are outside the spawn tree; discovery must not pre-drop them.
-  return {
-    ...context,
-    restrictToSpawned: context.restrictToSpawned && !creatorReads,
-    creatorReads,
-  };
-}
-
-
-// --- symbol restored (sandbox r149) ---
-export function sessionToolActivity(row: SessionActivityFields): SessionActivityFields {
-  return {
-    ...(row.backgroundProcessCount !== undefined
-      ? { backgroundProcessCount: row.backgroundProcessCount }
-      : {}),
-    ...(row.waitingForBackgroundProcess !== undefined
-      ? { waitingForBackgroundProcess: row.waitingForBackgroundProcess }
-      : {}),
-    ...(row.yieldWaitReasons !== undefined ? { yieldWaitReasons: row.yieldWaitReasons } : {}),
-  };
 }
