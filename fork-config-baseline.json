@@ -1,10 +1,10 @@
 {
-  "timestamp": "2026-10-18T04:35:55.841Z",
-  "branch": "main",
-  "headSha": "afa76d72dad27e0a55f56e0c78533b1eb4ce7d08",
+  "timestamp": "2026-12-17T23:13:33.831Z",
+  "branch": "sandbox/humpback",
+  "headSha": "c8f9d80e17a6f08f8365d59d2a1801eaa4ed9e1f",
   "files": {
     ".gitattributes": {
-      "hash": "2de566efccdc555dec59ce19658b78a0f207f152eba9694db02cd5cbd0eeed6c",
+      "hash": "93c55f444809fa5ecf9de44e7de3a8cadbd357da7b0e5839d53267570c85c7ae",
       "mergeOursLines": [
         "extensions/memory-l3/**                                              merge=ours",
         "memory/.l3/**                                                        merge=ours",
@@ -267,14 +267,14 @@
       "hash": "996e96ae6e67d310b75490783b2c8d1a8171da3010ccf74903a947502de51370"
     },
     ".crabbox.yaml": {
-      "hash": "1a0bd18292eec794246a4e3ac8d6468401774cf493569d860693bf027471b3d0"
+      "hash": "6256eb0171cd497f66d6d0d53e92a7b59744a6d2a9d218cc7633795c0d42f602"
     },
     ".oxlintrc.json": {
-      "hash": "18261cd396a6b2db06787ef35f19396c7e2cf1de6be28caf85fa6a70e7b952b0",
+      "hash": "650f25feef5d2e3097ff7209beffb640f0e2272cbb39422095b87d1b718598e9",
       "jsonKeys": null
     },
     "tsconfig.json": {
-      "hash": "1f46f23ff55b5544a2081e4372e96626464a7ce787840d6bcbfd29d814f55cc7",
+      "hash": "cc8276888a14d7c92c647f0d4ad8a922bd31fb0864bc50fda3240b4df6ff4c95",
       "jsonKeys": [
         "compilerOptions",
         "include",
@@ -282,7 +282,7 @@
       ]
     },
     "tsconfig.core.json": {
-      "hash": "79b9ed5d075d7640692b0f0de944633ca3fc96c2422c8c0176691f328aa12828",
+      "hash": "ac819272b3d07f2ba02ee8c837c1bf5ceadb9a843bf360db8f85108676ba5f23",
       "jsonKeys": null
     },
     "tsconfig.extensions.json": {
@@ -290,14 +290,14 @@
       "jsonKeys": null
     },
     "package.json": {
-      "hash": "4f07fbb88b9ccfcd086807ddb3b98cae0ab8d3dab4c486a5e88f2337cf70d2bd",
-      "pkgSectionsHash": "22ee1b7bf740c5a27b88a91383b169bdf9553ba88c3fec6bc2bd854642e9497d"
+      "hash": "a8d3a5f9ea3cc9ffedd402af51b74046d826dab1313cb3f37fa6e961521c2a2d",
+      "pkgSectionsHash": "050857f804c22fc86d3ba023e1f1fe81bfb0dd0651caedccf5df9ec81e8d7e1e"
     },
     "src/config/schema.ts": {
-      "hash": "a0b55d0dfd1c3470095a9fe702fbcf0af0a2eabcdcc6e1d3fbd069214b237be3"
+      "hash": "1c4661ce92e0b2f51117610902923a65404564bc8e52e1881e2c98cad7a089b7"
     },
     "src/config/runtime-schema.ts": {
-      "hash": "08a3e6bc96320e79ebc307d34ea34573e35133b1a4f994f26280dc1377c6cf1a"
+      "hash": "dbb9027376a6fb2117b0f41c1c907aca76d35471c081d6c5f5114151e0bf8167"
     }
   }
 }
