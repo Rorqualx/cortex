@@ -439,7 +439,7 @@ describe("cron execution watchdogs", () => {
     await advance(60_100);
     await timer;
     const diagnostic =
-      "cron: isolated agent run stalled before execution start (last phase: runtime-plugins)";
+      "cron: isolated agent run stalled before execution start (last phase: runtime-plugins; provider=fallback-provider model=fallback-model)";
     const result = requireJob(state, job.id);
     expect(signal?.aborted).toBe(true);
     expect(result.state.lastStatus).toBe("error");
