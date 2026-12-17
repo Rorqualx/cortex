@@ -16,6 +16,7 @@ import type { AgentRunRequest } from "./server-methods/agent-request-types.js";
 import type { GatewayClient } from "./server-methods/client-types.js";
 
 
+
 export type GatewayInstanceAgentDispatchOptions = {
   /** Host-issued source authority for independently accepted native work. */
   operatorRunAuthority?: AdmittedRunOperatorAuthority;
@@ -156,3 +157,15 @@ export type GatewayRecoveryRuntime = {
     suppressed: boolean;
   }>;
 }
+
+export type GatewayRecoverySessionMethod = "chat.history" | "chat.abort" | "sessions.delete";
+
+export type GatewayRecoveryTypingParams = {
+  agentId?: string;
+  runId: string;
+  channel: string;
+  to: string;
+  accountId?: string;
+  threadId?: string | number;
+  isCurrent: (cfg: OpenClawConfig) => boolean;
+};

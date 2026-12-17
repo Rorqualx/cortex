@@ -42,7 +42,7 @@ export function createGatewayNodeSessionRuntime(params: {
   sessionMessageSubscribers?: SessionMessageSubscriberRegistry;
 }) {
   const nodeSubscriptions = createNodeSubscriptionManager();
-  const { nodeRegistry, nodeWorkerSupervisorTransport } = createNodeRegistryRuntime(
+  const { nodeRegistry, nodeWorkerSupervisorTransport, closeHostStats } = createNodeRegistryRuntime(
     () =>
       new NodeRegistry({
         listRegisteredNodePluginToolCommands: params.listRegisteredNodePluginToolCommands,
@@ -167,6 +167,7 @@ export function createGatewayNodeSessionRuntime(params: {
   return {
     nodeRegistry,
     nodeWorkerSupervisorTransport,
+    closeHostStats,
     sessionEventSubscribers,
     sessionMessageSubscribers,
     activitySubscribers,

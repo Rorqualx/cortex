@@ -14,7 +14,7 @@ export type ReplyDirectiveParseResult = {
   replyToCurrent?: boolean;
   replyToTag: boolean;
   audioAsVoice?: boolean;
-  isSilent: boolean;
+  isSilent?: boolean;
 };
 
 export function parseReplyDirectives(

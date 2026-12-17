@@ -40,6 +40,7 @@ export type GatewayServerMutableState = {
   maintenance: GatewayMaintenanceHandles | null;
   stopMediaCleanup: () => Promise<MediaCleanupStopResult>;
   heartbeatRunner: HeartbeatRunner;
+  stopScheduledServices: () => Promise<void>;
   stopDeliveryRecovery: () => Promise<void>;
   stopGatewayUpdateCheck: () => Promise<void>;
   tailscaleCleanup: (() => Promise<void>) | null;
@@ -64,6 +65,7 @@ export function createGatewayServerMutableState(): GatewayServerMutableState {
     maintenance: null,
     stopMediaCleanup: () => waitForMediaCleanupDrains({ timeoutMs: MEDIA_CLEANUP_STOP_TIMEOUT_MS }),
     heartbeatRunner: createNoopHeartbeatRunner(),
+    stopScheduledServices: async () => {},
     stopDeliveryRecovery: async () => {},
     stopGatewayUpdateCheck: async () => {},
     tailscaleCleanup: null,

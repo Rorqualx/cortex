@@ -10,4 +10,11 @@ type RequiredDockerConfigKeys =
   | "capDrop";
 
 export type SandboxDockerConfig = Omit<SandboxDockerSettings, RequiredDockerConfigKeys> &
-  Required<Pick<SandboxDockerSettings, RequiredDockerConfigKeys>>;
+  Required<Pick<SandboxDockerSettings, RequiredDockerConfigKeys>> & {
+    agentBindSource?: {
+      agentId: string;
+      startIndex?: number;
+      externalSourcesDisabled: boolean;
+      reservedTargetsDisabled: boolean;
+    };
+  };

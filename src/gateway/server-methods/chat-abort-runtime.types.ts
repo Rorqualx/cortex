@@ -45,7 +45,6 @@ export type ChatSessionAbortParams = {
   requiredSessionId?: string;
   session?: ChatAbortSessionSnapshot;
   defaultAgentId?: string;
-  abortOrigin: ChatAbortOrigin;
   stopReason?: string;
   requester: ChatAbortRequester;
   assertCurrent?: () => void;
