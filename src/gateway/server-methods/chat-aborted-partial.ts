@@ -14,7 +14,6 @@ import { loadGatewaySessionEntryReadOnlyInWorker } from "../session-utils.js";
 import { broadcastChatError } from "./chat-broadcast.js";
 import type { GatewayRequestContext } from "./types.js";
 
-
 export type ChatAbortOrigin = "rpc" | "stop-command" | "placement-abandon";
 
 export type ChatAbortSessionSnapshot = Result<
@@ -266,77 +265,3 @@ export function armAbortedPartialFallback(params: {
 
 export const ABORTED_PARTIAL_PERSISTENCE_WARNING =
   "Stopped, but a reply could not be saved to history. Copy any visible text before leaving this chat.";
-
-export function withAbortedPartialPersistenceWarning(
-  error: ErrorShape,
-  warning: string | undefined,
-): ErrorShape {
-  return warning ? { ...error, message: `${error.message} ${warning}` } : error;
-}
-
-export function withQueuedCollectorWarning(
-  outcome: QueuedCollectorAbortOutcome,
-  warning: string,
-): QueuedCollectorAbortOutcome {
-  return outcome.ok
-    ? { ok: true, value: { ...outcome.value, warning } }
-    : { ok: false, error: withAbortedPartialPersistenceWarning(outcome.error, warning) };
-}
-
-export function deferAbortedPartialPersistence(
-  snapshot: AbortedPartialSnapshot | undefined,
-  context: Pick<
-    GatewayRequestContext,
-    | "trackExecution"
-    | "logGateway"
-    | "broadcast"
-    | "nodeSendToSession"
-    | "agentRunSeq"
-    | "getRuntimeConfig"
-  >,
-): void {
-  if (!snapshot?.ok || snapshot.settlement.deferred || !snapshot.settlement.producer) {
-    return;
-  }
-  try {
-    snapshot.settlement.deferred = snapshot.settlement.producer.handoff((producerCompleted) =>
-      context.trackExecution(async () => {
-        const producerError = await producerCompleted;
-        if (isCliPartialOutputRejected(producerError)) {
-          return;
-        }
-        let warning: string | undefined;
-        try {
-          const { persistAbortedPartial } = await import("./chat-transcript-persistence.js");
-          warning = await persistAbortedPartial({ context, snapshot, producerSettled: true });
-        } catch (error) {
-          context.logGateway.warn(
-            `chat.abort deferred transcript append failed: ${formatErrorMessage(error)}`,
-          );
-          warning = ABORTED_PARTIAL_PERSISTENCE_WARNING;
-        }
-        if (warning) {
-          try {
-            broadcastChatError({
-              terminalEntry: undefined,
-              context,
-              runId: snapshot.runId,
-              sessionKey: snapshot.value.sessionKey,
-              agentId: snapshot.value.agentId,
-              errorMessage: warning,
-              stopReason: "aborted-partial-persistence-failed",
-            });
-          } catch (error) {
-            // Delivery failure cannot retain a finished producer's successor fence.
-            context.logGateway.warn(
-              `chat.abort persistence warning delivery failed: ${formatErrorMessage(error)}`,
-            );
-          }
-        }
-      }),
-    );
-  } catch (error) {
-    // No handoff was accepted; the caller keeps its synchronous persistence path.
-    context.logGateway.warn(`chat.abort producer handoff failed: ${formatErrorMessage(error)}`);
-  }
-}

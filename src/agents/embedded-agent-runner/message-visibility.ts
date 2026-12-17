@@ -13,7 +13,6 @@ import { resolveAssistantMessagePhase } from "../../shared/chat-message-content.
 import { hasAnyNonEmptyString as hasNonEmptyStringArray } from "../delivery-evidence-values.js";
 import { isSilentReplyPayloadText, SILENT_REPLY_TOKEN, isSilentReplyText } from "../../auto-reply/tokens.js";
 
-
 export function collectMediaUrlsFromRecord(
   record: Record<string, unknown>,
   output: Set<string>,

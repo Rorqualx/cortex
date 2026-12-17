@@ -11,7 +11,6 @@ import {
 } from "../sessions/session-controller.rpc-sources.js";
 import { settlesWithin } from "../shared/settle-within.js";
 
-
 /** Terminal outcome and physical persistence settle independently. */
 export function markChatAbortTerminalOutcome(entry: RpcSourceRef | undefined): void {
   if (entry) {
@@ -182,20 +181,4 @@ export async function waitForChatAbortControllerRemoval(params: {
       }
     }
   }
-}
-
-export function isCurrentChatAbortExecution(entry: object): boolean {
-  const current = executionContext.getStore();
-  return current === entry && current.executionSettlement?.status === "pending";
-}
-
-export function isChatAbortTerminalPersistenceSettled(entry: {
-  projectSessionTerminalPending?: boolean;
-  projectSessionTerminalPersistence?: Promise<void>;
-}): boolean {
-  return (
-    entry.projectSessionTerminalPending !== true &&
-    entry.projectSessionTerminalPersistence === undefined &&
-    !terminalPersistenceErrorByEntry.has(entry)
-  );
 }

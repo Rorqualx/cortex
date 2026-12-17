@@ -46,8 +46,6 @@ export type GatewayInstanceAgentDispatchOptions = {
   scopes?: string[];
   signal?: AbortSignal;
   syntheticScopes?: string[];
-  /** Exact source custody to re-admit; the instance reads its private durable record itself. */
-  restartRecoveryOperatorTarget?: import("./operator-run-recovery.js").OperatorRecoveryTarget;
 };
 
 export type GatewayApprovalEventPublisher = {

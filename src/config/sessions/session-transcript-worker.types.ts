@@ -732,5 +732,4 @@ export type SessionHistoryWorkerDatabase = SessionTranscriptInventoryReaders &
     readPendingInputOrphans: SessionHistoryReader<"session-pending-input-orphans", "targets">;
     readPendingInputReceipts: SessionHistoryReader<"session-pending-input-receipts", "receipts">;
     readVoiceSessions: SessionHistoryReader<"voice-sessions">;
-    readHarnessCompletionSource: HarnessCompletionSourceWorker.Reader;
-};
+  };
