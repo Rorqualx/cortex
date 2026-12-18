@@ -1,7 +1,7 @@
 {
-  "timestamp": "2026-12-18T13:15:11.743Z",
-  "branch": "resync-staging/2026-12-18",
-  "headSha": "8b7598df9414796a5efdffb176913b64590578e6",
+  "timestamp": "2026-12-18T15:15:54.810Z",
+  "branch": "main",
+  "headSha": "a945c285acb374a3ec9abf7f10afd9041dfca687",
   "files": {
     ".gitattributes": {
       "hash": "93c55f444809fa5ecf9de44e7de3a8cadbd357da7b0e5839d53267570c85c7ae",
