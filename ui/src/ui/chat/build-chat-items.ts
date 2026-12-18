@@ -987,6 +987,17 @@ function messageKey(message: unknown, index: number): string {
   if (id) {
     return `msg:${id}`;
   }
+  // chat.history projects persisted messages with the stable SessionEntry id
+  // in __openclaw metadata; the top-level message payload carries no id.
+  // Key on it before any position-derived fallback: drainEarlierMessages
+  // prepends older pages one at a time, and an index in the key shifts for
+  // every message on each prepend, so `repeat` remounts the whole transcript
+  // and replays its entrance animation once per page (visible blink while a
+  // long session drains).
+  const entryId = messageEntryId(message);
+  if (entryId) {
+    return `msg:entry:${entryId}`;
+  }
   const messageId = typeof m.messageId === "string" ? m.messageId : "";
   if (messageId) {
     return `msg:${messageId}`;

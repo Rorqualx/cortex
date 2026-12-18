@@ -932,6 +932,31 @@ describe("buildChatItems", () => {
     expect(keyWithLongHistory).toBe(keyWithShortHistory);
   });
 
+  it("keeps a persisted message's key stable when older history pages prepend", () => {
+    // chat.history projects each stored message with __openclaw.id (the
+    // SessionEntry id) and no top-level id. Older pages are prepended one at a
+    // time by the automatic drain, so a position-derived key would move every
+    // message and remount the whole transcript page after page.
+    const persisted = (id: string, text: string) => ({
+      role: "assistant",
+      content: [{ type: "text", text }],
+      __openclaw: { id },
+    });
+    const keysOf = (older: unknown[]) =>
+      messageGroups({
+        messages: [
+          ...older,
+          persisted("entry-late-1", "reply"),
+          persisted("entry-late-2", "reply 2"),
+        ],
+      }).flatMap((group) => group.messages.map((entry) => entry.key));
+
+    const before = keysOf([]);
+    const after = keysOf([persisted("entry-old-1", "older"), persisted("entry-old-2", "older 2")]);
+    expect(before).toEqual(["msg:entry:entry-late-1", "msg:entry:entry-late-2"]);
+    expect(after.slice(2)).toEqual(before);
+  });
+
   function branchPoint(overrides: Partial<SessionBranchPoint>): SessionBranchPoint {
     return {
       entryId: "e1",
