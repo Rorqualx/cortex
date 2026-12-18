@@ -834,6 +834,10 @@ async function syncLocale(
     previousMeta,
     sourceFlat,
     sourceHash,
+    // Upstream's sync plan records the locale file path for translation-memory
+    // rows and prompt disambiguation; the fork has no authored-catalog concept
+    // here, so this is the upstream fallback value.
+    sourcePath: `ui/src/i18n/locales/${entry.fileName}`,
     translationMemory: tm,
   });
   if (options.refreshKeys.size > 0 && !allowTranslate) {
