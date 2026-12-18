@@ -253,5 +253,47 @@ export const OPENCLAW_PROVIDER_INDEX = {
         ],
       },
     },
+    mistral: {
+      id: "mistral",
+      name: "Mistral",
+      plugin: {
+        id: "mistral",
+      },
+      docs: "/providers/mistral",
+      categories: ["cloud", "llm"],
+      previewCatalog: {
+        models: [
+          {
+            // QW-1 (2026-12-18): Mistral 5 Flash + Nano probe candidates —
+            // listed on OpenRouter 2026-12-17 15:51 UTC (research §11, first-
+            // party OpenRouter models-API probe), both multimodal with 1M
+            // context. Direct api.mistral.ai serving is verified by the 1-token
+            // served-model probe after the /models reconcile; pricing is
+            // unpublished for the direct API (OpenRouter route prices
+            // $0.084/$0.24 Flash · $0.042/$0.12 Nano per M are unverified), so
+            // the preview carries no cost until probed. Default model stays
+            // mistral-large-latest (MiniMax M3→M4 convention, a51220fed51).
+            id: "mistral-5-flash",
+            name: "Mistral 5 Flash",
+            input: ["text", "image"],
+            reasoning: true,
+            contextWindow: 1000000,
+          },
+          {
+            id: "mistral-5-nano",
+            name: "Mistral 5 Nano",
+            input: ["text", "image"],
+            reasoning: true,
+            contextWindow: 1000000,
+          },
+          {
+            id: "mistral-large-latest",
+            name: "Mistral Large 3 (latest)",
+            input: ["text", "image"],
+            contextWindow: 262144,
+          },
+        ],
+      },
+    },
   },
 } satisfies OpenClawProviderIndex;

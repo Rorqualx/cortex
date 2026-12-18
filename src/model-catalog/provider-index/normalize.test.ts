@@ -261,6 +261,35 @@ describe("OpenClaw provider index", () => {
       (model) => model.id === "glm-5.3-flash",
     );
     expect(glm53Flash?.input).toEqual(["text", "image"]);
+    // QW-1 (2026-12-18): mistral preview catalog — Mistral 5 Flash + Nano
+    // probe candidates mirror the installed plugin manifest (newest first).
+    expect(
+      index.providers.mistral?.previewCatalog?.models.map(({ id, reasoning, contextWindow }) => ({
+        id,
+        reasoning,
+        contextWindow,
+      })),
+    ).toEqual([
+      { id: "mistral-5-flash", reasoning: true, contextWindow: 1000000 },
+      { id: "mistral-5-nano", reasoning: true, contextWindow: 1000000 },
+      { id: "mistral-large-latest", reasoning: undefined, contextWindow: 262144 },
+    ]);
+    const mistralFlash = index.providers.mistral?.previewCatalog?.models.find(
+      (model) => model.id === "mistral-5-flash",
+    );
+    expect(mistralFlash).toMatchObject({
+      name: "Mistral 5 Flash",
+      input: ["text", "image"],
+      status: "preview",
+    });
+    const mistralNano = index.providers.mistral?.previewCatalog?.models.find(
+      (model) => model.id === "mistral-5-nano",
+    );
+    expect(mistralNano).toMatchObject({
+      name: "Mistral 5 Nano",
+      input: ["text", "image"],
+      status: "preview",
+    });
     // Older deprecations forward-map straight to the consolidation survivor,
     // never onto another deprecated model.
     const chat = index.providers.deepseek?.previewCatalog?.models.find(

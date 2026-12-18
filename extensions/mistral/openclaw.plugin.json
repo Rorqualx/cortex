@@ -35,6 +35,34 @@
         "family": "mistral",
         "models": [
           {
+            "id": "mistral-5-flash",
+            "name": "Mistral 5 Flash",
+            "input": ["text", "image"],
+            "reasoning": true,
+            "contextWindow": 1000000,
+            "maxTokens": 16384,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          },
+          {
+            "id": "mistral-5-nano",
+            "name": "Mistral 5 Nano",
+            "input": ["text", "image"],
+            "reasoning": true,
+            "contextWindow": 1000000,
+            "maxTokens": 16384,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          },
+          {
             "id": "codestral-latest",
             "name": "Codestral (latest)",
             "input": ["text"],
