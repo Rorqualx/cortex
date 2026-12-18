@@ -1,6 +1,11 @@
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { TOOL_REPEAT_LIMIT_CODE } from "../../../../packages/agent-core/src/tool-repeat-guard.js";
 import type { SourceReplyDeliveryMode } from "../../../auto-reply/get-reply-options.types.js";
+import {
+  createHeartbeatToolResponsePayload,
+  getHeartbeatToolNotificationText,
+  type HeartbeatToolResponse,
+} from "../../../auto-reply/heartbeat-tool-response.js";
 import { buildProviderLoginRecovery } from "../../../auto-reply/provider-login-recovery.js";
 import {
   addReplyPayloadMediaFailures,
@@ -13,6 +18,8 @@ import {
 } from "../../../auto-reply/reply-payload.js";
 import { parseReplyDirectives } from "../../../auto-reply/reply/reply-directives.js";
 import type { ReasoningLevel, ThinkLevel, VerboseLevel } from "../../../auto-reply/thinking.js";
+import { HEARTBEAT_TOKEN } from "../../../auto-reply/tokens.js";
+import { formatToolAggregate } from "../../../auto-reply/tool-meta.js";
 import { applyAssistantDeliveryDirectives } from "../../../config/sessions/transcript-assistant-delivery.js";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 import { readAgentAssistantSource } from "../../../infra/agent-events.js";
@@ -55,13 +62,14 @@ import { classifySpecificProviderAccessFailure } from "../../failover/provider-a
 import type { PreparedProviderFailoverOwner } from "../../failover/provider-patterns.js";
 import { renderRateLimitRetryExhaustion } from "../../failover/user-copy.js";
 import type { ReplyDeliveryState } from "../../reply-completion.js";
-import type { ToolErrorSummary } from "../../tool-error-summary.js";
+import type { ToolErrorSummary, ToolRecoverySummary } from "../../tool-error-summary.js";
 import {
   hasCompletedMessagingToolDeliveryEvidence,
   hasVisibleCommittedMessagingToolDeliveryEvidence,
 } from "../delivery-evidence.js";
 import { buildSourceReplyPayloadState } from "./source-reply-payloads.js";
 import { createToolFailureWarningPayload } from "./tool-error-warning.js";
+import { hasExplicitMutatingToolFailureAcknowledgement } from "./tool-failure-acknowledgement.js";
 import type { EmbeddedRunAttemptResult } from "./types.js";
 
 function renderNativeAssistantReply(
@@ -117,9 +125,12 @@ export function buildEmbeddedRunPayloads(params: {
   currentAssistant?: AssistantHistoryMessage | null;
   agentTerminal?: EmbeddedRunAttemptResult["agentTerminal"];
   lastToolError?: ToolErrorSummary;
+  lastToolRecovery?: ToolRecoverySummary;
+  suppressToolErrorWarnings?: boolean | (() => boolean | undefined);
   config?: OpenClawConfig;
   sandboxRuntime?: EmbeddedRunAttemptResult["sandboxRuntime"];
   isCronTrigger?: boolean;
+  isHeartbeatTrigger?: boolean;
   sessionKey: string;
   provider?: string;
   providerOwner?: PreparedProviderFailoverOwner;
@@ -142,8 +153,20 @@ export function buildEmbeddedRunPayloads(params: {
   deferAssistantTimeoutError?: boolean;
   rateLimitRetriesExhausted?: number;
   didSendDeterministicApprovalPrompt?: boolean;
+  heartbeatToolResponse?: HeartbeatToolResponse;
 }): ReplyPayload[] {
   const sourceReplyPending = params.sourceReplyDeliveryState === "pending";
+  const heartbeatToolResponse = sourceReplyPending ? undefined : params.heartbeatToolResponse;
+  const heartbeatTerminalToolFailure =
+    !sourceReplyPending &&
+    params.isHeartbeatTrigger === true &&
+    params.lastToolError &&
+    params.lastToolError.mutatingAction === true
+      ? { toolName: params.lastToolError.toolName }
+      : undefined;
+  if (heartbeatToolResponse && !heartbeatTerminalToolFailure && !params.lastToolRecovery) {
+    return [createHeartbeatToolResponsePayload(heartbeatToolResponse)];
+  }
   const sourceReplyStateFor = (payloads: MessagingToolSourceReplyPayload[]) =>
     buildSourceReplyPayloadState({
       ...params,
@@ -157,9 +180,23 @@ export function buildEmbeddedRunPayloads(params: {
   const replyItems = ordinarySourceReplies.replyItems;
   let selectedProviderErrorPayload: ReplyPayload | undefined;
   const pendingAuthoredReplies = new Set(sourceReplies.filter((payload) => payload.toolAuthored));
+  if (heartbeatToolResponse) {
+    const heartbeatPayload = createHeartbeatToolResponsePayload(heartbeatToolResponse);
+    replyItems.push({
+      text: heartbeatPayload.text ?? "",
+      ...(heartbeatPayload.channelData ? { channelData: heartbeatPayload.channelData } : {}),
+    });
+  }
   const useMarkdown = params.toolResultFormat === "markdown";
   let suppressFailureArtifacts = false;
+  let sourceReplyCompleted = false;
   let hasUserFacingReply = false;
+  let hasUserFacingFailureAcknowledgement =
+    heartbeatToolResponse?.notify === true &&
+    (heartbeatToolResponse.outcome === "blocked" ||
+      hasExplicitMutatingToolFailureAcknowledgement(
+        getHeartbeatToolNotificationText(heartbeatToolResponse),
+      ));
   let hasIntentionalSilentFinal = false;
   const appendSegmentAnswer = ({
     assistantTexts,
@@ -188,16 +225,19 @@ export function buildEmbeddedRunPayloads(params: {
         ? completedSourceReplyViaMessageTool
         : ordinarySourceReplies.deliveredSourceReplyViaMessageTool;
     const suppressAssistantArtifacts =
+      heartbeatToolResponse !== undefined ||
       params.didSendDeterministicApprovalPrompt === true ||
       (params.sourceReplyDeliveryMode === "message_tool_only" &&
         ordinarySourceReplies.hasSourceReplyPayload) ||
       (deliveredSourceReplyViaMessageTool &&
         (params.sourceReplyDeliveryMode === "message_tool_only" ||
           completedSourceReplyViaMessageTool));
+    sourceReplyCompleted = completedSourceReplyViaMessageTool;
     suppressFailureArtifacts =
       params.didSendDeterministicApprovalPrompt === true || completedSourceReplyViaMessageTool;
     hasIntentionalSilentFinal = false;
-    hasUserFacingReply = completedSourceReplyViaMessageTool;
+    hasUserFacingReply =
+      completedSourceReplyViaMessageTool || heartbeatToolResponse?.notify === true;
     const authoredReplies = [...pendingAuthoredReplies].filter((payload) =>
       isToolAuthoredSourceReplyForAssistant(payload, currentAssistant ?? lastAssistant),
     );
@@ -470,6 +510,9 @@ export function buildEmbeddedRunPayloads(params: {
           ttsFacts ? setReplyPayloadMetadata(replyPayload, { tts: ttsFacts }) : replyPayload,
         );
         hasUserFacingReply = true;
+        if (cleanedText && hasExplicitMutatingToolFailureAcknowledgement(cleanedText)) {
+          hasUserFacingFailureAcknowledgement = true;
+        }
       }
     }
   };
@@ -491,16 +534,30 @@ export function buildEmbeddedRunPayloads(params: {
   }
   appendSegmentAnswer({ ...params, assistantTexts: params.assistantTexts.slice(textStart) });
   replyItems.push(...sourceReplyStateFor([...pendingAuthoredReplies]).replyItems);
+  if (params.lastToolRecovery) {
+    const toolLabel = formatToolAggregate(params.lastToolRecovery.toolName, undefined, {
+      markdown: useMarkdown,
+    });
+    replyItems.push({ text: `✅ ${toolLabel} succeeded after retry.` });
+  }
   const respectIntentionalSilence =
     hasIntentionalSilentFinal &&
     (!params.isCronTrigger ||
       (hasVisibleCommittedMessagingToolDeliveryEvidence(params) &&
         hasCompletedMessagingToolDeliveryEvidence(params))) &&
+    !params.isHeartbeatTrigger &&
     !params.runAborted;
   if (params.lastToolError && !respectIntentionalSilence && !sourceReplyPending) {
+    const hasUserFacingErrorReply = replyItems.some((item) => item.isError === true);
     const warning = createToolFailureWarningPayload({
       lastToolError: params.lastToolError,
       hasUserFacingReply,
+      replyState: {
+        hasUserFacingErrorReply,
+        hasUserFacingFailureAcknowledgement:
+          hasUserFacingFailureAcknowledgement || sourceReplyCompleted,
+        suppressToolErrorWarnings: params.suppressToolErrorWarnings,
+      },
       runId: params.runId,
       runStopReason: params.runStopReason,
       verboseLevel: params.verboseLevel,
@@ -518,6 +575,9 @@ export function buildEmbeddedRunPayloads(params: {
       }
     }
   }
+  if (heartbeatTerminalToolFailure && !replyItems.some((item) => item.isReasoning !== true)) {
+    replyItems.push({ text: HEARTBEAT_TOKEN });
+  }
   const hasAudioAsVoiceTag = replyItems.some((item) => item.audioAsVoice);
   return replyItems
     .map((item) => {
@@ -533,6 +593,9 @@ export function buildEmbeddedRunPayloads(params: {
         !suppressFailureArtifacts
       ) {
         markReplyPayloadForSourceSuppressionDelivery(payload);
+      }
+      if (heartbeatTerminalToolFailure) {
+        setReplyPayloadMetadata(payload, { heartbeatTerminalToolFailure });
       }
       if (
         !item.isError &&

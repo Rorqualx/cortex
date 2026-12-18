@@ -648,9 +648,9 @@ describe("buildEmbeddedRunPayloads tool-error warnings", () => {
 
     expect(payloads.map((payload) => payload.text)).toStrictEqual([
       "HEARTBEAT_OK",
-      "✅ ✍️ Write succeeded after retry.",
+      "✅ Write succeeded after retry.",
     ]);
-    expect(resolveHeartbeatToolResponseFromReplyResult(payloads)).toEqual({
+    expect(selectHeartbeatToolResponse(payloads)?.response).toEqual({
       outcome: "no_change",
       notify: false,
       summary: "Nothing needs attention.",

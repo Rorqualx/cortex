@@ -322,6 +322,11 @@ export type ReplyPayloadMetadata = {
   hostNotice?: true;
   modelFallbackNotice?: true;
   queueAdmissionNotice?: true | "queued" | "stuck";
+  heartbeatTerminalToolFailure?: {
+    toolName: string;
+  };
+  heartbeatReply?: true;
+  heartbeatScratchProposal?: string;
 };
 
 const replyPayloadMetadata = resolveGlobalSingleton(
