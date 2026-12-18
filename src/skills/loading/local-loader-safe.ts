@@ -97,17 +97,17 @@ export function readSkillFrontmatterSafe(params: {
   } catch {
     return null;
   }
-  const raw = readSkillFileSync({
+  const file = readSkillFileSync({
     rootRealPath,
     filePath: path.resolve(params.filePath),
     maxBytes: params.maxBytes,
     rejectHardlinks: params.rejectHardlinks,
   });
-  if (raw === null) {
+  if (file === null) {
     return null;
   }
   try {
-    return parseSkillFrontmatter(raw);
+    return parseSkillFrontmatter(file.raw);
   } catch {
     return null;
   }
