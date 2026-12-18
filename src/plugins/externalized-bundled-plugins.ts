@@ -1,10 +1,7 @@
-
 export type ExternalizedBundledPluginPreferredSource = "npm" | "clawhub";
 
 export type ExternalizedBundledPluginBridge = {
-  /** Plugin id used while the plugin was bundled in core. */
   bundledPluginId: string;
-  /** Plugin id declared by the external package. Defaults to bundledPluginId. */
   pluginId?: string;
   /** Preferred install source when both npm and ClawHub specs are known. */
   preferredSource?: ExternalizedBundledPluginPreferredSource;
@@ -14,17 +11,11 @@ export type ExternalizedBundledPluginBridge = {
   packageVersion?: string;
   /** npm package integrity hash pin for the bridge's exact npm spec, when known. */
   expectedIntegrity?: string;
-  /** ClawHub spec OpenClaw can install when migrating the bundled plugin out. */
   clawhubSpec?: string;
-  /** Optional ClawHub base URL for non-default registries. */
   clawhubUrl?: string;
-  /** Previous bundled manifest default enablement from the persisted registry. */
   enabledByDefault?: boolean;
-  /** Legacy ids that should be treated as this plugin during enablement checks. */
   legacyPluginIds?: readonly string[];
-  /** Channel ids that imply this plugin is enabled when configured. */
   channelIds?: readonly string[];
-  /** Plugin ids this external package supersedes for channel selection. */
   preferOver?: readonly string[];
 };
 
