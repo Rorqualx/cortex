@@ -41,7 +41,6 @@ import type { DeliveryContext } from "../../utils/delivery-context.types.js";
 import { normalizeHeartbeatExecRoute, hasDeliverableHeartbeatTurnSource, isPositivelyDirectHeartbeatOwnerTarget, heartbeatExecRouteKey } from "./heartbeat-route-context.js";
 import { mergeDeliveryContext } from "../../utils/delivery-context.shared.js";
 
-/** Resolved outbound delivery destination and routing hints. */
 type OutboundTarget = {
   channel: string;
   to?: string;
@@ -55,7 +54,6 @@ type OutboundTarget = {
   implicitDefaultRoute?: true;
 };
 
-/** Explicit per-send policy; ordinary automations never inherit heartbeat configuration. */
 type ProactiveDeliveryPolicy = {
   target?: string;
   channel?: string;
@@ -74,7 +72,6 @@ type ProactiveDeliveryParams = {
 export type { OutboundTargetResolution } from "./targets-resolve-shared.js";
 export { resolveSessionDeliveryTarget, type SessionDeliveryTarget } from "./targets-session.js";
 
-/** Resolves a user-supplied outbound destination through the channel plugin. */
 export async function resolveOutboundTarget(
   params: ResolveOutboundTargetParams & { plugin?: ChannelPlugin; allowBootstrap?: boolean },
 ): Promise<OutboundTargetResolution> {
@@ -125,9 +122,6 @@ function isPositivelyDirectOwnerTarget(params: {
     : params.to.trim();
   const chatType =
     normalizeChatType(params.chatType) ?? params.plugin?.messaging?.inferTargetChatType?.({ to });
-  // Implicit delivery must prove a direct destination via the channel's own
-  // classifier; syntax alone (even `user:`) never admits, so unclassified
-  // shapes fail closed and operator alerts cannot escape into a shared chat.
   return chatType === "direct";
 }
 
@@ -162,8 +156,6 @@ async function resolveProactiveOwnerRoute(
       return;
     }
     seen.add(key);
-    // Owner discovery also runs in status. Exclude cold accounts before any
-    // credential-dependent accessor; stale owners retain their active values.
     if (!isSecretOwnerAvailable("account", `${plugin.id}:${normalizeAccountId(accountId)}`)) {
       return;
     }
@@ -207,9 +199,6 @@ async function resolveProactiveOwnerRoute(
       ownerIdMatchesRoute(plugin, ownerId, session.to ?? ""),
   });
 
-  // Shipped global-only lists prefer the last session channel. An explicitly
-  // account-qualified list opts into configured owner order across accounts.
-  // Both exhaust configured owners before channel-local allowFrom.
   const configuredOwners = concreteAllowFromEntries(params.cfg.commands?.ownerAllowFrom);
   const candidates = configuredOwners.some((entry) => parseAccountQualifiedCommandOwner(entry))
     ? configuredOwners.flatMap((entry) =>
@@ -249,7 +238,6 @@ async function resolveProactiveOwnerRoute(
   return undefined;
 }
 
-/** Explicit policy shared by automation execution and read-only owner-route diagnostics. */
 export async function resolveProactiveDeliveryTarget(
   params: ProactiveDeliveryParams,
 ): Promise<OutboundTarget> {
@@ -266,16 +254,12 @@ export async function hasResolvableProactiveOwnerRoute(
   return delivery.channel !== "none" && Boolean(delivery.to);
 }
 
-/** Resolves ordinary owner delivery through the channel's existing session route owner. */
 export async function resolveProactiveDeliveryTargetWithSessionRoute(
   params: ProactiveDeliveryParams & { agentId: string; currentSessionKey?: string },
 ): Promise<OutboundTarget> {
   return resolveDeliveryTargetWithPolicyAndSessionRoute(params);
 }
 
-/**
- * Resolves per-send policy. Owner/unset ignores `to`; only explicit channels consume it.
- */
 async function resolveDeliveryTargetWithPolicy(
   params: ProactiveDeliveryParams,
 ): Promise<OutboundTarget> {
@@ -340,7 +324,6 @@ async function resolveDeliveryTargetWithPolicy(
   });
 
   const policyAccountId = policy?.accountId?.trim();
-  // Use explicit accountId from the delivery policy if provided, otherwise fall back to session
   let effectiveAccountId = policyAccountId || ownerRoute?.accountId || resolvedTarget.accountId;
   const rejectDelivery = (reason: string, accountId = effectiveAccountId) =>
     buildNoDeliveryTarget({ ...resolvedTarget, reason, accountId });
@@ -349,8 +332,6 @@ async function resolveDeliveryTargetWithPolicy(
     return rejectDelivery(target === "last" || ownerMode ? "no-route" : "no-target");
   }
 
-  // Bootstrap once after a concrete route exists, then carry the prepared plugin
-  // through account validation, target policy, and allow-from comparison.
   const preparedPlugin = preparedExplicitPlugin ?? ownerRoute?.plugin;
   const plugin =
     resolveOutboundChannelPlugin({
@@ -394,8 +375,6 @@ async function resolveDeliveryTargetWithPolicy(
     return rejectDelivery(ownerMode ? "no-route" : "no-target");
   }
 
-  // Chat type belongs to the stored channel/account/destination.
-  // A dropped reply thread still shares its parent conversation's chat type.
   const sessionChatTypeHint =
     ((target === "last" && !policy?.to) || ownerRoute?.reuseSessionRoute) &&
     channelRouteTargetsMatchExact({
@@ -458,8 +437,6 @@ async function resolveDeliveryTargetWithPolicy(
     chatType: deliveryChatType,
     reason,
     accountId: effectiveAccountId,
-    // Proactive sends normally avoid inheriting session reply-thread IDs, but some
-    // plugins encode thread/topic ids as part of the destination identity.
     threadId: resolvedTarget.threadId ?? inheritedThreadId,
     lastChannel: resolvedTarget.lastChannel,
     lastAccountId: resolvedTarget.lastAccountId,
@@ -482,7 +459,6 @@ function buildNoDeliveryTarget(params: {
   };
 }
 
-/** Refines per-send policy through the channel's outbound session route. */
 async function resolveDeliveryTargetWithPolicyAndSessionRoute(
   params: ProactiveDeliveryParams & { agentId: string; currentSessionKey?: string },
 ): Promise<OutboundTarget> {

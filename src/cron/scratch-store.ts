@@ -1,4 +1,3 @@
-/** Database-backed per-job scratch storage, kept outside public cron job state. */
 import { createHash } from "node:crypto";
 import {
   openOpenClawStateDatabase,
@@ -17,7 +16,6 @@ import { runCronRuntimeMutation } from "./service/runtime-mutation.js";
 import { resolveCronStoreKeyInDatabase } from "./store/paths.js";
 import { cronStoreKey } from "./store/key.js";
 
-/** Doctor's synchronous transaction reads stay with the maintenance owner. */
 export function readCronJobScratchState(
   storePath: string,
   jobId: string,
@@ -47,7 +45,6 @@ type CronScratchWriteAdmission = {
   createdAtMsFallback?: number;
 };
 
-/** Writes an already-selected partition without interpreting the key as a pathname. */
 export async function writeCronJobScratchByKey(
   params: CronScratchWriteParams & { storeKey: string },
   admission?: CronScratchWriteAdmission,
@@ -71,7 +68,6 @@ export async function writeCronJobScratchByKey(
       createdAtMsFallback: admission?.createdAtMsFallback,
     },
     assertCurrent: () => admission?.assertCurrent?.(),
-    // Caller authority may retire after dispatch; the worker checks the captured job revision.
     snapshot: { expectedConfigRevision: admission?.expectedConfigRevision },
     publish(outcome) {
       result = outcome.result;
@@ -86,7 +82,6 @@ export async function writeCronJobScratchByKey(
   return result;
 }
 
-/** Hash used by doctor to prove the file it removes is the file it migrated. */
 export function hashCronScratchSource(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
 }

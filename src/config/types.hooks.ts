@@ -8,7 +8,6 @@ import type { InstallRecordBase } from "./zod-schema.installs.js";
 import type { OpenClawSchemaShape } from "./zod-schema.root-shape.js";
 
 export type HookMappingConfig = Omit<HookMappingConfigInput, "channel"> & {
-  /** Preserve channel-id autocomplete while allowing runtime plugin channels. */
   channel?: "last" | (string & {});
   /** Fork: LLM-based validation for this mapping (spawns a subagent to gate execution). */
   validateViaAgent?: boolean;

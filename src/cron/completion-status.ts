@@ -10,10 +10,8 @@ type CronCompletionJob = {
   };
 };
 
-/** Whole-run completion after execution and its admitted delivery policy settle. */
 export type CronCompletionStatus = "succeeded" | "failed" | "unknown";
 
-/** Resolves authored completion from an admitted job, or legacy completion from stored facts. */
 export function resolveCronCompletionStatus(params: {
   status?: CronCompletionRunStatus;
   delivered?: boolean;
@@ -52,7 +50,6 @@ export function resolveCronCompletionStatus(params: {
   return params.deliveryStatus === "not-delivered" ? "failed" : "unknown";
 }
 
-/** Resolves completion from the immutable delivery contract admitted for this run. */
 export function resolveAdmittedCronCompletionStatus(
   job: CronCompletionJob,
   status: CronCompletionRunStatus,
