@@ -29,6 +29,10 @@ import {
   startControlUiResponsivenessObserver,
   type ControlUiPerformanceHost,
 } from "./control-ui-performance.ts";
+import {
+  startChatBackgroundProcessPolling,
+  stopChatBackgroundProcessPolling,
+} from "./controllers/background-processes.ts";
 import { loadControlUiBootstrapConfig } from "./controllers/control-ui-bootstrap.ts";
 import type { ChatQueueItem } from "./ui-types.ts";
 
@@ -98,6 +102,9 @@ export function handleConnected(host: LifecycleHost) {
   if (host.tab === "debug") {
     startDebugPolling(host);
   }
+  startChatBackgroundProcessPolling(
+    host as unknown as Parameters<typeof startChatBackgroundProcessPolling>[0],
+  );
   host.controlUiResponsivenessObserver ??= startControlUiResponsivenessObserver(host);
 }
 
@@ -169,6 +176,9 @@ export function handleDisconnected(host: LifecycleHost) {
   stopNodesPolling(host);
   stopLogsPolling(host);
   stopDebugPolling(host);
+  stopChatBackgroundProcessPolling(
+    host as unknown as Parameters<typeof stopChatBackgroundProcessPolling>[0],
+  );
   cancelHostAnimationFrame(host.chatScrollFrame);
   host.chatScrollFrame = null;
   cancelHostAnimationFrame(host.logsScrollFrame);

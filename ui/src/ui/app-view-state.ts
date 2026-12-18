@@ -8,6 +8,7 @@ import type {
   FallbackStatus,
   ToolStreamHost,
 } from "./app-tool-stream.ts";
+import type { ChatBackgroundProcess } from "./chat/background-processes.ts";
 import type { ChatInputHistoryKeyInput, ChatInputHistoryKeyResult } from "./chat/input-history.ts";
 import type { RealtimeTalkConversationEntry } from "./chat/realtime-talk-conversation.ts";
 import type { RealtimeTalkStatus } from "./chat/realtime-talk.ts";
@@ -167,6 +168,13 @@ export type AppViewState = ScrollHost &
     fallbackStatus: FallbackStatus | null;
     chatLiveUsage: ChatLiveUsage | null;
     chatRunStatus: ChatRunUiStatus | null;
+    // Composer background-process pill: snapshot of sessions.processes.list
+    // for the active session (null = unknown/no data yet).
+    chatBackgroundProcesses?: ChatBackgroundProcess[] | null;
+    chatBackgroundProcessPollTimer?: number | null;
+    chatBackgroundProcessRefreshTimer?: number | null;
+    chatBackgroundProcessRefreshInFlight?: boolean;
+    chatBackgroundProcessLastRefreshAt?: number;
     chatRunStatusClearTimer?: ReturnType<typeof globalThis.setTimeout> | number | null;
     chatAvatarUrl: string | null;
     chatAvatarSource?: string | null;

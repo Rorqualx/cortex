@@ -61,6 +61,10 @@ import {
   loadAssistantIdentity,
   type AssistantIdentityState,
 } from "./controllers/assistant-identity.ts";
+import {
+  scheduleChatBackgroundProcessRefresh,
+  type BackgroundProcessesHost,
+} from "./controllers/background-processes.ts";
 import { loadChannels, type ChannelsState } from "./controllers/channels.ts";
 import {
   loadChatHistory,
@@ -826,6 +830,9 @@ export function connectGateway(host: GatewayHost, options?: ConnectGatewayOption
       host.chatError = null;
       host.hello = hello;
       applySnapshot(host, hello);
+      // Seed the composer's background-process pill soon after (re)connecting;
+      // the poll chain keeps it fresh afterwards.
+      scheduleChatBackgroundProcessRefresh(host as unknown as BackgroundProcessesHost);
       // Re-subscribe to the cross-agent activity feed on (re)connect; backfill
       // history immediately when the Activity tab is already open.
       resetActivitySubscription(host as unknown as ActivityControllerHost);
@@ -1067,6 +1074,11 @@ function handleChatGatewayEvent(host: GatewayHost, payload: ChatEventPayload | u
   if (payload?.sessionKey) {
     setLastActiveSessionKey(host, payload.sessionKey);
   }
+  if (payload?.sessionKey && areUiSessionKeysEquivalent(payload.sessionKey, host.sessionKey)) {
+    // A live run may have just started (or stopped) a background process; the
+    // composer pill refreshes shortly after stream activity settles.
+    scheduleChatBackgroundProcessRefresh(host as unknown as BackgroundProcessesHost);
+  }
   const sideResultHost = host as GatewayHostWithSideResults;
   const isTrackedSideResultTerminalEvent =
     isTerminalChatState(payload?.state) &&
@@ -1171,6 +1183,11 @@ function handleSessionMessageGatewayEvent(
     return;
   }
   const sessionMatchesHost = sessionMessageMatchesHost(host, sessionKey, payload?.agentId);
+  if (sessionMatchesHost) {
+    // Persisted-message events (final messages, cross-client writes) can mean a
+    // background process started or exited; refresh the composer pill soon.
+    scheduleChatBackgroundProcessRefresh(host as unknown as BackgroundProcessesHost);
+  }
   const runIdBeforeApply = host.chatRunId;
   const result = applySessionsChangedEvent(host, payload);
   if (result.applied && result.clearedChatRun) {

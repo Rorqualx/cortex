@@ -71,6 +71,7 @@ import {
 } from "./app-tool-stream.ts";
 import { normalizeAssistantIdentity } from "./assistant-identity.ts";
 import { AvatarChangeEvent } from "./avatar-lightbox.ts";
+import type { ChatBackgroundProcess } from "./chat/background-processes.ts";
 import { restorePersistedTabs } from "./chat/chat-tab-bar.ts";
 import { restoreChatComposerState } from "./chat/composer-persistence.ts";
 import { exportChatMarkdown } from "./chat/export.ts";
@@ -307,6 +308,13 @@ export class OpenClawApp extends LitElement {
   @state() fallbackStatus: FallbackStatus | null = null;
   @state() chatLiveUsage: ChatLiveUsage | null = null;
   @state() chatRunStatus: ChatRunUiStatus | null = null;
+  @state() chatBackgroundProcesses: ChatBackgroundProcess[] | null = null;
+  // Background-process pill bookkeeping: non-reactive timers/flags; repaints
+  // ride the chat re-renders the state field above triggers.
+  chatBackgroundProcessPollTimer: number | null = null;
+  chatBackgroundProcessRefreshTimer: number | null = null;
+  chatBackgroundProcessRefreshInFlight = false;
+  chatBackgroundProcessLastRefreshAt = 0;
   chatRunStatusClearTimer: ReturnType<typeof globalThis.setTimeout> | number | null = null;
   @state() chatAvatarUrl: string | null = null;
   @state() chatAvatarSource: string | null = null;

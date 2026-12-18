@@ -516,9 +516,9 @@ function renderChannelsNavItems(state: AppViewState, collapsed: boolean) {
     (ch) => html`
       <button
         type="button"
-        class="nav-item ${state.tab === "chat" && state.sessionKey === ch.key
-          ? "nav-item--active"
-          : ""}"
+        class="nav-item ${
+          state.tab === "chat" && state.sessionKey === ch.key ? "nav-item--active" : ""
+        }"
         title=${ch.label}
         @click=${() => {
           if (ch.key !== state.sessionKey) {
@@ -589,19 +589,23 @@ function renderSidebarSessions(state: AppViewState) {
         }}
       >
         <span class="sidebar-new-session__icon" aria-hidden="true">${icons.plus}</span>
-        ${collapsed
-          ? nothing
-          : html`<span class="sidebar-new-session__label"
-              >${t("chat.runControls.newSession")}</span
-            >`}
+        ${
+          collapsed
+            ? nothing
+            : html`<span class="sidebar-new-session__label"
+                >${t("chat.runControls.newSession")}</span
+              >`
+        }
       </button>
-      ${collapsed
-        ? nothing
-        : html`
-            <div class="sidebar-agent-controls">
-              ${renderSidebarAgentSelect(state)} ${renderSidebarModelSelect(state)}
-            </div>
-          `}
+      ${
+        collapsed
+          ? nothing
+          : html`
+              <div class="sidebar-agent-controls">
+                ${renderSidebarAgentSelect(state)} ${renderSidebarModelSelect(state)}
+              </div>
+            `
+      }
     </section>
   `;
 }
@@ -615,9 +619,9 @@ function renderSidebarChatNavControls(state: AppViewState) {
   return html`
     <div class="sidebar-chat-nav-controls">
       <div
-        class="sidebar-session-select ${collapsed
-          ? "sidebar-session-select--collapsed"
-          : ""} ${active ? "sidebar-session-select--active" : ""}"
+        class="sidebar-session-select ${
+          collapsed ? "sidebar-session-select--collapsed" : ""
+        } ${active ? "sidebar-session-select--active" : ""}"
       >
         ${renderChatSessionSelect(state, switchChatSession, {
           compact: collapsed,
@@ -2552,11 +2556,11 @@ export function renderApp(state: AppViewState) {
       },
     })}
     <div
-      class="shell ${isChat ? "shell--chat" : ""} ${navCollapsed
-        ? "shell--nav-collapsed"
-        : ""} ${navDrawerOpen ? "shell--nav-drawer-open" : ""} ${state.onboarding
-        ? "shell--onboarding"
-        : ""}"
+      class="shell ${isChat ? "shell--chat" : ""} ${
+        navCollapsed ? "shell--nav-collapsed" : ""
+      } ${navDrawerOpen ? "shell--nav-drawer-open" : ""} ${
+        state.onboarding ? "shell--onboarding" : ""
+      }"
       style=${styleMap(
         state.chatMessageMaxWidth ? { "--chat-message-max-width": state.chatMessageMaxWidth } : {},
       )}
@@ -2592,11 +2596,13 @@ export function renderApp(state: AppViewState) {
               .tab=${state.tab}
               .basePath=${state.basePath}
               .agentLabel=${dashboardHeaderContext.agentLabel}
-              .breadcrumbSuffix=${state.tab === "chat"
-                ? renderCollapsedChatTab(state, {
-                    onNewSession: () => void createChatSession(state),
-                  })
-                : nothing}
+              .breadcrumbSuffix=${
+                state.tab === "chat"
+                  ? renderCollapsedChatTab(state, {
+                      onNewSession: () => void createChatSession(state),
+                    })
+                  : nothing
+              }
               @navigate=${(event: CustomEvent<Tab>) => {
                 state.setTab(event.detail);
               }}
@@ -2623,21 +2629,23 @@ export function renderApp(state: AppViewState) {
           <div class="sidebar-shell">
             <div class="sidebar-shell__header">
               <div class="sidebar-brand">
-                ${navCollapsed
-                  ? nothing
-                  : html`
-                      <img
-                        class="sidebar-brand__logo"
-                        src="${dashboardHeaderContext.agentAvatarUrl}"
-                        alt="${dashboardHeaderContext.agentLabel}"
-                      />
-                      <span class="sidebar-brand__copy">
-                        <span class="sidebar-brand__eyebrow">${t("nav.control")}</span>
-                        <span class="sidebar-brand__title"
-                          >${dashboardHeaderContext.agentLabel}</span
-                        >
-                      </span>
-                    `}
+                ${
+                  navCollapsed
+                    ? nothing
+                    : html`
+                        <img
+                          class="sidebar-brand__logo"
+                          src="${dashboardHeaderContext.agentAvatarUrl}"
+                          alt="${dashboardHeaderContext.agentLabel}"
+                        />
+                        <span class="sidebar-brand__copy">
+                          <span class="sidebar-brand__eyebrow">${t("nav.control")}</span>
+                          <span class="sidebar-brand__title"
+                            >${dashboardHeaderContext.agentLabel}</span
+                          >
+                        </span>
+                      `
+                }
               </div>
               <button
                 type="button"
@@ -2665,37 +2673,41 @@ export function renderApp(state: AppViewState) {
 
                   return html`
                     <section class="nav-section ${!showItems ? "nav-section--collapsed" : ""}">
-                      ${!navCollapsed
-                        ? html`
-                            <button
-                              class="nav-section__label"
-                              @click=${() => {
-                                const next = { ...state.settings.navGroupsCollapsed };
-                                next[group.label] = !isGroupCollapsed;
-                                state.applySettings({
-                                  ...state.settings,
-                                  navGroupsCollapsed: next,
-                                });
-                              }}
-                              aria-expanded=${showItems}
-                            >
-                              <span class="nav-section__label-text"
-                                >${t(`nav.${group.label}`)}</span
+                      ${
+                        !navCollapsed
+                          ? html`
+                              <button
+                                class="nav-section__label"
+                                @click=${() => {
+                                  const next = { ...state.settings.navGroupsCollapsed };
+                                  next[group.label] = !isGroupCollapsed;
+                                  state.applySettings({
+                                    ...state.settings,
+                                    navGroupsCollapsed: next,
+                                  });
+                                }}
+                                aria-expanded=${showItems}
                               >
-                              <span class="nav-section__chevron"> ${icons.chevronDown} </span>
-                            </button>
-                          `
-                        : nothing}
+                                <span class="nav-section__label-text"
+                                  >${t(`nav.${group.label}`)}</span
+                                >
+                                <span class="nav-section__chevron"> ${icons.chevronDown} </span>
+                              </button>
+                            `
+                          : nothing
+                      }
                       <div class="nav-section__items">
-                        ${isChannelsGroup
-                          ? renderChannelsNavItems(state, navCollapsed)
-                          : group.label === "chat"
-                            ? // The chat session-switcher below is the single Chat
-                              // entry; the plain nav link would duplicate it.
-                              nothing
-                            : group.tabs.map((tab) =>
-                                renderTab(state, tab, { collapsed: navCollapsed }),
-                              )}
+                        ${
+                          isChannelsGroup
+                            ? renderChannelsNavItems(state, navCollapsed)
+                            : group.label === "chat"
+                              ? // The chat session-switcher below is the single Chat
+                                // entry; the plain nav link would duplicate it.
+                                nothing
+                              : group.tabs.map((tab) =>
+                                  renderTab(state, tab, { collapsed: navCollapsed }),
+                                )
+                        }
                         ${group.label === "chat" ? renderSidebarChatNavControls(state) : nothing}
                       </div>
                     </section>
@@ -2713,12 +2725,14 @@ export function renderApp(state: AppViewState) {
                   title=${t("chat.docsOpensInNewTab", { label: t("common.docs") })}
                 >
                   <span class="nav-item__icon" aria-hidden="true">${icons.book}</span>
-                  ${!navCollapsed
-                    ? html`
-                        <span class="nav-item__text">${t("common.docs")}</span>
-                        <span class="nav-item__external-icon">${icons.externalLink}</span>
-                      `
-                    : nothing}
+                  ${
+                    !navCollapsed
+                      ? html`
+                          <span class="nav-item__text">${t("common.docs")}</span>
+                          <span class="nav-item__external-icon">${icons.externalLink}</span>
+                        `
+                      : nothing
+                  }
                 </a>
                 <div class="sidebar-mode-switch">${renderTopbarThemeModeToggle(state)}</div>
                 ${(() => {
@@ -2726,13 +2740,15 @@ export function renderApp(state: AppViewState) {
                   return version
                     ? html`
                         <div class="sidebar-version" title=${`v${version}`}>
-                          ${!navCollapsed
-                            ? html`
-                                <span class="sidebar-version__label">${t("common.version")}</span>
-                                <span class="sidebar-version__text">v${version}</span>
-                                ${renderSidebarConnectionStatus(state)}
-                              `
-                            : html` ${renderSidebarConnectionStatus(state)} `}
+                          ${
+                            !navCollapsed
+                              ? html`
+                                  <span class="sidebar-version__label">${t("common.version")}</span>
+                                  <span class="sidebar-version__text">v${version}</span>
+                                  ${renderSidebarConnectionStatus(state)}
+                                `
+                              : html` ${renderSidebarConnectionStatus(state)} `
+                          }
                         </div>
                       `
                     : nothing;
@@ -2743,1157 +2759,1209 @@ export function renderApp(state: AppViewState) {
         </aside>
       </div>
       <main
-        class="content ${isChat ? "content--chat" : ""} ${state.tab === "logs"
-          ? "content--logs"
-          : ""} ${state.tab === "workboard" ? "content--workboard" : ""} ${state.tab === "rsil"
-          ? "content--rsil"
-          : ""} ${state.tab === "skillForge" ? `content--skill-forge` : ""}"
+        class="content ${isChat ? "content--chat" : ""} ${
+          state.tab === "logs" ? "content--logs" : ""
+        } ${state.tab === "workboard" ? "content--workboard" : ""} ${
+          state.tab === "rsil" ? "content--rsil" : ""
+        } ${state.tab === "skillForge" ? `content--skill-forge` : ""}"
       >
-        ${state.updateStatusBanner
-          ? html`<div class="callout ${state.updateStatusBanner.tone}" role="alert">
-              ${state.updateStatusBanner.text}
-            </div>`
-          : nothing}
-        ${state.updateAvailable &&
-        state.updateAvailable.latestVersion !== state.updateAvailable.currentVersion &&
-        !isUpdateBannerDismissed(state.updateAvailable)
-          ? html`<div class="update-banner callout danger" role="alert">
-              <strong>${t("chat.updateAvailable")}</strong> v${state.updateAvailable.latestVersion}
-              (${t("chat.runningVersion", { version: state.updateAvailable.currentVersion })}).
-              <button
-                class="btn btn--sm update-banner__btn"
-                ?disabled=${state.updateRunning || !state.connected}
-                @click=${() => runUpdate(state)}
+        ${
+          state.updateStatusBanner
+            ? html`<div class="callout ${state.updateStatusBanner.tone}" role="alert">
+                ${state.updateStatusBanner.text}
+              </div>`
+            : nothing
+        }
+        ${
+          state.updateAvailable &&
+          state.updateAvailable.latestVersion !== state.updateAvailable.currentVersion &&
+          !isUpdateBannerDismissed(state.updateAvailable)
+            ? html`<div class="update-banner callout danger" role="alert">
+                <strong>${t("chat.updateAvailable")}</strong>
+                v${state.updateAvailable.latestVersion}
+                (${t("chat.runningVersion", { version: state.updateAvailable.currentVersion })}).
+                <button
+                  class="btn btn--sm update-banner__btn"
+                  ?disabled=${state.updateRunning || !state.connected}
+                  @click=${() => runUpdate(state)}
+                >
+                  ${state.updateRunning ? t("chat.updating") : t("chat.updateNow")}
+                </button>
+                <button
+                  class="update-banner__close"
+                  type="button"
+                  title=${t("common.dismiss")}
+                  aria-label=${t("chat.dismissUpdateBanner")}
+                  @click=${() => {
+                    dismissUpdateBanner(state.updateAvailable);
+                    state.updateAvailable = null;
+                  }}
+                >
+                  ${icons.x}
+                </button>
+              </div>`
+            : nothing
+        }
+        ${
+          state.tab === "config" || isChat
+            ? nothing
+            : html`<section
+                class=${
+                  chatHeaderHidden ? "content-header content-header--chat-hidden" : "content-header"
+                }
+                ?inert=${chatHeaderHidden}
+                aria-hidden=${chatHeaderHidden ? "true" : nothing}
               >
-                ${state.updateRunning ? t("chat.updating") : t("chat.updateNow")}
-              </button>
-              <button
-                class="update-banner__close"
-                type="button"
-                title=${t("common.dismiss")}
-                aria-label=${t("chat.dismissUpdateBanner")}
-                @click=${() => {
-                  dismissUpdateBanner(state.updateAvailable);
-                  state.updateAvailable = null;
-                }}
-              >
-                ${icons.x}
-              </button>
-            </div>`
-          : nothing}
-        ${state.tab === "config" || isChat
-          ? nothing
-          : html`<section
-              class=${chatHeaderHidden
-                ? "content-header content-header--chat-hidden"
-                : "content-header"}
-              ?inert=${chatHeaderHidden}
-              aria-hidden=${chatHeaderHidden ? "true" : nothing}
-            >
-              <div>
-                <div class="page-title">${titleForTab(state.tab)}</div>
-                <div class="page-sub">${subtitleForTab(state.tab)}</div>
-              </div>
-              ${state.tab === "workboard"
-                ? html`<div class="workboard-header-agents">
-                    ${renderPixelAgentsStrip(state.sessionsResult?.sessions ?? [], {
-                      agentsList: state.agentsList,
-                      client: state.client,
-                      connected: state.connected,
-                      canCreate: hasOperatorWriteAccess(
-                        (state.hello as { auth?: { role?: string; scopes?: string[] } } | null)
-                          ?.auth ?? null,
-                      ),
-                      defaultWorkspace: (
-                        state.configSnapshot?.config as
-                          | { agents?: { defaults?: { workspace?: string } } }
-                          | undefined
-                      )?.agents?.defaults?.workspace,
-                      requestUpdate: () => state.requestUpdate?.(),
-                      onAgentsChanged: () => void loadAgents(state),
-                      onOpenAgent: (id: string) => {
-                        state.selectedAgentId = id;
-                        state.setTab("agents");
-                      },
-                    })}
-                  </div>`
-                : nothing}
-              <div class="page-meta">
-                ${state.tab === "dreams"
-                  ? html`
-                      <div class="dreaming-header-controls">
-                        <button
-                          class="btn btn--subtle btn--sm"
-                          ?disabled=${dreamingLoading || state.dreamDiaryLoading}
-                          @click=${refreshDreaming}
-                        >
-                          ${dreamingRefreshLoading
-                            ? t("dreaming.header.refreshing")
-                            : t("dreaming.header.refresh")}
-                        </button>
-                        <button
-                          class="dreams__phase-toggle ${dreamingOn
-                            ? "dreams__phase-toggle--on"
-                            : ""}"
-                          ?disabled=${dreamingLoading}
-                          @click=${() => applyDreamingEnabled(!dreamingOn)}
-                        >
-                          <span class="dreams__phase-toggle-dot"></span>
-                          <span class="dreams__phase-toggle-label">
-                            ${dreamingOn ? t("dreaming.header.on") : t("dreaming.header.off")}
-                          </span>
-                        </button>
-                      </div>
-                    `
-                  : nothing}
-                ${headerError ? html`<div class="pill danger">${headerError}</div>` : nothing}
-              </div>
-            </section>`}
-        ${state.tab === "modelProviders"
-          ? renderModelProvidersTab({
-              state: (state.modelProviders ??= createModelProvidersState()),
-              connected: state.connected,
-              canMutate: state.connected,
-              onSelectProvider: (provider: string) => {
-                const mp = (state.modelProviders ??= createModelProvidersState());
-                mp.selectedProvider = provider;
-                mp.notice = null;
-                state.requestUpdate?.();
-              },
-              onKeyDraftChange: (value: string) => {
-                const mp = (state.modelProviders ??= createModelProvidersState());
-                mp.keyDraft = value;
-                state.requestUpdate?.();
-              },
-              onSave: () => {
-                const mp = (state.modelProviders ??= createModelProvidersState());
-                void saveProviderApiKey(state, mp.selectedProvider, mp.keyDraft, () =>
-                  loadConfig(state),
-                );
-              },
-              onTest: (provider: string) => void probeProvider(state, provider),
-              onRefresh: () => void loadModelProviders(state),
-            })
-          : nothing}
-        ${state.tab === "overview"
-          ? renderOverview({
-              connected: state.connected,
-              hello: state.hello,
-              settings: state.settings,
-              password: state.password,
-              lastError: state.lastError,
-              lastErrorCode: state.lastErrorCode,
-              presenceCount,
-              sessionsCount,
-              cronEnabled: state.cronStatus?.enabled ?? null,
-              cronNext,
-              lastChannelsRefresh: state.channelsLastSuccess,
-              warnQueryToken,
-              modelAuthStatus: state.modelAuthStatusResult,
-              usageResult: state.usageResult,
-              sessionsResult: state.sessionsResult,
-              skillsReport: state.skillsReport,
-              cronJobs: state.cronJobs,
-              cronStatus: state.cronStatus,
-              attentionItems: state.attentionItems,
-              eventLog: state.eventLog,
-              overviewLogLines: state.overviewLogLines,
-              showGatewayToken: state.overviewShowGatewayToken,
-              showGatewayPassword: state.overviewShowGatewayPassword,
-              generatingToken: state.overviewGeneratingToken,
-              gatewayToken: state.overviewGatewayToken,
-              showGatewayTokenValue: state.overviewShowGatewayTokenValue,
-              onSettingsChange: (next) => state.applySettings(next),
-              onPasswordChange: (next) => (state.password = next),
-              onSessionKeyChange: (next) => {
-                switchChatSession(state, next);
-              },
-              onToggleGatewayTokenVisibility: () => {
-                state.overviewShowGatewayToken = !state.overviewShowGatewayToken;
-              },
-              onToggleGatewayPasswordVisibility: () => {
-                state.overviewShowGatewayPassword = !state.overviewShowGatewayPassword;
-              },
-              onConnect: () => state.connect(),
-              onRefresh: () => void state.loadOverview({ refresh: true }),
-              onToggleGatewayTokenValue: () => {
-                state.overviewShowGatewayTokenValue = !state.overviewShowGatewayTokenValue;
-              },
-              onCopyGatewayToken: (token) => {
-                void globalThis.navigator?.clipboard?.writeText(token);
-                state.updateStatusBanner = {
-                  tone: "info",
-                  text: "Gateway token copied to clipboard.",
-                };
-              },
-              onGenerateGatewayToken: () => {
-                void generateAndSaveGatewayToken(state).then((token) => {
-                  if (token) {
-                    // Reveal the fresh token in the field so the operator can copy it;
-                    // the gateway never echoes a token back, so this is the only chance.
-                    state.applySettings({ ...state.settings, token });
-                    state.overviewShowGatewayToken = true;
+                <div>
+                  <div class="page-title">${titleForTab(state.tab)}</div>
+                  <div class="page-sub">${subtitleForTab(state.tab)}</div>
+                </div>
+                ${
+                  state.tab === "workboard"
+                    ? html`<div class="workboard-header-agents">
+                        ${renderPixelAgentsStrip(state.sessionsResult?.sessions ?? [], {
+                          agentsList: state.agentsList,
+                          client: state.client,
+                          connected: state.connected,
+                          canCreate: hasOperatorWriteAccess(
+                            (state.hello as { auth?: { role?: string; scopes?: string[] } } | null)
+                              ?.auth ?? null,
+                          ),
+                          defaultWorkspace: (
+                            state.configSnapshot?.config as
+                              | { agents?: { defaults?: { workspace?: string } } }
+                              | undefined
+                          )?.agents?.defaults?.workspace,
+                          requestUpdate: () => state.requestUpdate?.(),
+                          onAgentsChanged: () => void loadAgents(state),
+                          onOpenAgent: (id: string) => {
+                            state.selectedAgentId = id;
+                            state.setTab("agents");
+                          },
+                        })}
+                      </div>`
+                    : nothing
+                }
+                <div class="page-meta">
+                  ${
+                    state.tab === "dreams"
+                      ? html`
+                          <div class="dreaming-header-controls">
+                            <button
+                              class="btn btn--subtle btn--sm"
+                              ?disabled=${dreamingLoading || state.dreamDiaryLoading}
+                              @click=${refreshDreaming}
+                            >
+                              ${
+                                dreamingRefreshLoading
+                                  ? t("dreaming.header.refreshing")
+                                  : t("dreaming.header.refresh")
+                              }
+                            </button>
+                            <button
+                              class="dreams__phase-toggle ${
+                                dreamingOn ? "dreams__phase-toggle--on" : ""
+                              }"
+                              ?disabled=${dreamingLoading}
+                              @click=${() => applyDreamingEnabled(!dreamingOn)}
+                            >
+                              <span class="dreams__phase-toggle-dot"></span>
+                              <span class="dreams__phase-toggle-label">
+                                ${dreamingOn ? t("dreaming.header.on") : t("dreaming.header.off")}
+                              </span>
+                            </button>
+                          </div>
+                        `
+                      : nothing
                   }
-                });
-              },
-              onNavigate: (tab) => state.setTab(tab as import("./navigation.ts").Tab),
-              onRefreshLogs: () => void state.loadOverview({ refresh: true }),
-            })
-          : nothing}
-        ${state.tab === "activity"
-          ? renderLazyView(lazyActivity, (m) =>
-              m.renderActivity({
-                events: state.activityEvents,
-                loading: state.activityLoading,
-                error: state.activityError,
-                hasMore: state.activityHasMore,
-                filterText: state.activityFilterText,
-                statusFilters: state.activityStatusFilters,
-                kindFilter: state.activityKindFilter,
-                agentFilter: state.activityAgentFilter,
-                expandedIds: state.activityExpandedIds,
-                autoFollow: state.activityAutoFollow,
-                onFilterTextChange: (next) => (state.activityFilterText = next),
-                onKindFilterChange: (next) => (state.activityKindFilter = next),
-                onAgentFilterChange: (next) => (state.activityAgentFilter = next),
-                onStatusToggle: (status, enabled) => {
-                  state.activityStatusFilters = {
-                    ...state.activityStatusFilters,
-                    [status]: enabled,
+                  ${headerError ? html`<div class="pill danger">${headerError}</div>` : nothing}
+                </div>
+              </section>`
+        }
+        ${
+          state.tab === "modelProviders"
+            ? renderModelProvidersTab({
+                state: (state.modelProviders ??= createModelProvidersState()),
+                connected: state.connected,
+                canMutate: state.connected,
+                onSelectProvider: (provider: string) => {
+                  const mp = (state.modelProviders ??= createModelProvidersState());
+                  mp.selectedProvider = provider;
+                  mp.notice = null;
+                  state.requestUpdate?.();
+                },
+                onKeyDraftChange: (value: string) => {
+                  const mp = (state.modelProviders ??= createModelProvidersState());
+                  mp.keyDraft = value;
+                  state.requestUpdate?.();
+                },
+                onSave: () => {
+                  const mp = (state.modelProviders ??= createModelProvidersState());
+                  void saveProviderApiKey(state, mp.selectedProvider, mp.keyDraft, () =>
+                    loadConfig(state),
+                  );
+                },
+                onTest: (provider: string) => void probeProvider(state, provider),
+                onRefresh: () => void loadModelProviders(state),
+              })
+            : nothing
+        }
+        ${
+          state.tab === "overview"
+            ? renderOverview({
+                connected: state.connected,
+                hello: state.hello,
+                settings: state.settings,
+                password: state.password,
+                lastError: state.lastError,
+                lastErrorCode: state.lastErrorCode,
+                presenceCount,
+                sessionsCount,
+                cronEnabled: state.cronStatus?.enabled ?? null,
+                cronNext,
+                lastChannelsRefresh: state.channelsLastSuccess,
+                warnQueryToken,
+                modelAuthStatus: state.modelAuthStatusResult,
+                usageResult: state.usageResult,
+                sessionsResult: state.sessionsResult,
+                skillsReport: state.skillsReport,
+                cronJobs: state.cronJobs,
+                cronStatus: state.cronStatus,
+                attentionItems: state.attentionItems,
+                eventLog: state.eventLog,
+                overviewLogLines: state.overviewLogLines,
+                showGatewayToken: state.overviewShowGatewayToken,
+                showGatewayPassword: state.overviewShowGatewayPassword,
+                generatingToken: state.overviewGeneratingToken,
+                gatewayToken: state.overviewGatewayToken,
+                showGatewayTokenValue: state.overviewShowGatewayTokenValue,
+                onSettingsChange: (next) => state.applySettings(next),
+                onPasswordChange: (next) => (state.password = next),
+                onSessionKeyChange: (next) => {
+                  switchChatSession(state, next);
+                },
+                onToggleGatewayTokenVisibility: () => {
+                  state.overviewShowGatewayToken = !state.overviewShowGatewayToken;
+                },
+                onToggleGatewayPasswordVisibility: () => {
+                  state.overviewShowGatewayPassword = !state.overviewShowGatewayPassword;
+                },
+                onConnect: () => state.connect(),
+                onRefresh: () => void state.loadOverview({ refresh: true }),
+                onToggleGatewayTokenValue: () => {
+                  state.overviewShowGatewayTokenValue = !state.overviewShowGatewayTokenValue;
+                },
+                onCopyGatewayToken: (token) => {
+                  void globalThis.navigator?.clipboard?.writeText(token);
+                  state.updateStatusBanner = {
+                    tone: "info",
+                    text: "Gateway token copied to clipboard.",
                   };
                 },
-                onToggleAutoFollow: (next) => {
-                  state.activityAutoFollow = next;
-                  if (next) {
-                    state.scheduleActivityScroll(true);
-                  }
-                },
-                onClear: () => {
-                  state.activityEvents = [];
-                  state.activityExpandedIds = new Set();
-                  state.activityAtBottom = true;
-                },
-                onRefresh: () => {
-                  void loadActivity(state as unknown as ActivityControllerHost);
-                },
-                onLoadMore: () => {
-                  void loadMoreActivity(state as unknown as ActivityControllerHost);
-                },
-                onExpandAll: (ids) => {
-                  state.activityExpandedIds = new Set(ids);
-                },
-                onCollapseAll: () => {
-                  state.activityExpandedIds = new Set();
-                },
-                onEntryToggle: (id, open) => {
-                  const next = new Set(state.activityExpandedIds);
-                  if (open) {
-                    next.add(id);
-                  } else {
-                    next.delete(id);
-                  }
-                  state.activityExpandedIds = next;
-                },
-                onScroll: (event) => state.handleActivityScroll(event),
-              }),
-            )
-          : nothing}
-        ${state.tab === "instances"
-          ? renderLazyView(lazyInstances, (m) =>
-              m.renderInstances({
-                loading: state.presenceLoading,
-                entries: state.presenceEntries,
-                lastError: state.presenceError,
-                statusMessage: state.presenceStatus,
-                onRefresh: () => void loadPresence(state),
-              }),
-            )
-          : nothing}
-        ${state.tab === "conversations"
-          ? renderLazyView(lazyConversations, (m) =>
-              m.renderConversations({
-                loading: state.sessionsLoading,
-                result: state.sessionsResult,
-                error: state.sessionsError,
-                basePath: state.basePath,
-                searchQuery: state.conversationsSearchQuery,
-                sourceFilter: state.conversationsSourceFilter,
-                agentIdentityById: state.agentIdentityById,
-                onSearchChange: (query) => {
-                  state.conversationsSearchQuery = query;
-                },
-                onSourceFilterChange: (filter) => {
-                  state.conversationsSourceFilter = filter;
-                },
-                onRefresh: () =>
-                  void loadSessions(state, {
-                    activeMinutes: 0,
-                    includeGlobal: true,
-                    includeUnknown: true,
-                    configuredAgentsOnly: false,
-                    showArchived: false,
-                  }),
-                onNavigateToChat: (sessionKey) => {
-                  switchChatSession(state, sessionKey);
-                  state.setTab("chat" as import("./navigation.ts").Tab);
-                },
-                onDelete: (sessionKey) => void deleteSessionsAndRefresh(state, [sessionKey]),
-                mainSessionKey: resolveMainSessionKeyForState(state),
-              }),
-            )
-          : nothing}
-        ${state.tab === "sessions"
-          ? renderLazyView(lazySessions, (m) => {
-              const workboardState = getWorkboardState(state);
-              // Workboard is a core module — enabled by default.
-              const workboardEnabled = isPluginEnabledInConfigSnapshot(
-                state.configSnapshot,
-                "workboard",
-                {
-                  enabledByDefault: true,
-                },
-              );
-              const operatorCanWrite = hasOperatorWriteAccess(
-                (state.hello as { auth?: { role?: string; scopes?: string[] } } | null)?.auth ??
-                  null,
-              );
-              return m.renderSessions({
-                loading: state.sessionsLoading,
-                result: state.sessionsResult,
-                error: state.sessionsError,
-                activeMinutes: state.sessionsFilterActive,
-                limit: state.sessionsFilterLimit,
-                includeGlobal: state.sessionsIncludeGlobal,
-                includeUnknown: state.sessionsIncludeUnknown,
-                showArchived: state.sessionsShowArchived,
-                filtersCollapsed: state.sessionsFiltersCollapsed,
-                basePath: state.basePath,
-                searchQuery: state.sessionsSearchQuery,
-                agentIdentityById: state.agentIdentityById,
-                sortColumn: state.sessionsSortColumn,
-                sortDir: state.sessionsSortDir,
-                page: state.sessionsPage,
-                pageSize: state.sessionsPageSize,
-                selectedKeys: state.sessionsSelectedKeys,
-                workboardSessionKeys: new Set(
-                  workboardState.cards
-                    .flatMap((card) => [card.sessionKey, card.execution?.sessionKey])
-                    .filter((key): key is string => typeof key === "string" && key.length > 0),
-                ),
-                workboardBusySessionKey: [...workboardState.capturingSessionKeys][0] ?? null,
-                expandedCheckpointKey: state.sessionsExpandedCheckpointKey,
-                checkpointItemsByKey: state.sessionsCheckpointItemsByKey,
-                checkpointLoadingKey: state.sessionsCheckpointLoadingKey,
-                checkpointBusyKey: state.sessionsCheckpointBusyKey,
-                checkpointErrorByKey: state.sessionsCheckpointErrorByKey,
-                onFiltersChange: (next) => {
-                  state.sessionsFilterActive = next.activeMinutes;
-                  state.sessionsFilterLimit = next.limit;
-                  state.sessionsIncludeGlobal = next.includeGlobal;
-                  state.sessionsIncludeUnknown = next.includeUnknown;
-                  state.sessionsShowArchived = next.showArchived;
-                  state.sessionsSelectedKeys = new Set();
-                  state.sessionsPage = 0;
-                  void loadSessions(state, {
-                    activeMinutes: parseSessionsFilterInteger(next.activeMinutes),
-                    limit: parseSessionsFilterInteger(next.limit),
-                    includeGlobal: next.includeGlobal,
-                    includeUnknown: next.includeUnknown,
-                    showArchived: next.showArchived,
+                onGenerateGatewayToken: () => {
+                  void generateAndSaveGatewayToken(state).then((token) => {
+                    if (token) {
+                      // Reveal the fresh token in the field so the operator can copy it;
+                      // the gateway never echoes a token back, so this is the only chance.
+                      state.applySettings({ ...state.settings, token });
+                      state.overviewShowGatewayToken = true;
+                    }
                   });
                 },
-                onToggleFiltersCollapsed: () => {
-                  state.sessionsFiltersCollapsed = !state.sessionsFiltersCollapsed;
-                },
-                onClearFilters: () => {
-                  state.sessionsFilterActive = "";
-                  state.sessionsFilterLimit = "";
-                  state.sessionsIncludeGlobal = true;
-                  state.sessionsIncludeUnknown = true;
-                  state.sessionsShowArchived = true;
-                  state.sessionsSearchQuery = "";
-                  state.sessionsSelectedKeys = new Set();
-                  state.sessionsPage = 0;
-                  void loadSessions(state, {
-                    activeMinutes: 0,
-                    limit: 0,
-                    includeGlobal: true,
-                    includeUnknown: true,
-                    showArchived: true,
-                  });
-                },
-                onSearchChange: (q) => {
-                  state.sessionsSearchQuery = q;
-                  state.sessionsPage = 0;
-                },
-                onSortChange: (col, dir) => {
-                  state.sessionsSortColumn = col;
-                  state.sessionsSortDir = dir;
-                  state.sessionsPage = 0;
-                },
-                onPageChange: (p) => {
-                  state.sessionsPage = p;
-                },
-                onPageSizeChange: (s) => {
-                  state.sessionsPageSize = s;
-                  state.sessionsPage = 0;
-                },
-                onRefresh: () => void loadSessions(state),
-                onPatch: (key, patch) => void patchSession(state, key, patch),
-                onToggleSelect: (key) => {
-                  const next = new Set(state.sessionsSelectedKeys);
-                  if (next.has(key)) {
-                    next.delete(key);
-                  } else {
-                    next.add(key);
-                  }
-                  state.sessionsSelectedKeys = next;
-                },
-                onSelectPage: (keys) => {
-                  const next = new Set(state.sessionsSelectedKeys);
-                  for (const k of keys) {
-                    next.add(k);
-                  }
-                  state.sessionsSelectedKeys = next;
-                },
-                onDeselectPage: (keys) => {
-                  const next = new Set(state.sessionsSelectedKeys);
-                  for (const k of keys) {
-                    next.delete(k);
-                  }
-                  state.sessionsSelectedKeys = next;
-                },
-                onDeselectAll: () => {
-                  state.sessionsSelectedKeys = new Set();
-                },
-                onDeleteSelected: runUiTask(async () => {
-                  const keys = [...state.sessionsSelectedKeys];
-                  const deleted = await deleteSessionsAndRefresh(state, keys);
-                  if (deleted.length > 0) {
+                onNavigate: (tab) => state.setTab(tab as import("./navigation.ts").Tab),
+                onRefreshLogs: () => void state.loadOverview({ refresh: true }),
+              })
+            : nothing
+        }
+        ${
+          state.tab === "activity"
+            ? renderLazyView(lazyActivity, (m) =>
+                m.renderActivity({
+                  events: state.activityEvents,
+                  loading: state.activityLoading,
+                  error: state.activityError,
+                  hasMore: state.activityHasMore,
+                  filterText: state.activityFilterText,
+                  statusFilters: state.activityStatusFilters,
+                  kindFilter: state.activityKindFilter,
+                  agentFilter: state.activityAgentFilter,
+                  expandedIds: state.activityExpandedIds,
+                  autoFollow: state.activityAutoFollow,
+                  onFilterTextChange: (next) => (state.activityFilterText = next),
+                  onKindFilterChange: (next) => (state.activityKindFilter = next),
+                  onAgentFilterChange: (next) => (state.activityAgentFilter = next),
+                  onStatusToggle: (status, enabled) => {
+                    state.activityStatusFilters = {
+                      ...state.activityStatusFilters,
+                      [status]: enabled,
+                    };
+                  },
+                  onToggleAutoFollow: (next) => {
+                    state.activityAutoFollow = next;
+                    if (next) {
+                      state.scheduleActivityScroll(true);
+                    }
+                  },
+                  onClear: () => {
+                    state.activityEvents = [];
+                    state.activityExpandedIds = new Set();
+                    state.activityAtBottom = true;
+                  },
+                  onRefresh: () => {
+                    void loadActivity(state as unknown as ActivityControllerHost);
+                  },
+                  onLoadMore: () => {
+                    void loadMoreActivity(state as unknown as ActivityControllerHost);
+                  },
+                  onExpandAll: (ids) => {
+                    state.activityExpandedIds = new Set(ids);
+                  },
+                  onCollapseAll: () => {
+                    state.activityExpandedIds = new Set();
+                  },
+                  onEntryToggle: (id, open) => {
+                    const next = new Set(state.activityExpandedIds);
+                    if (open) {
+                      next.add(id);
+                    } else {
+                      next.delete(id);
+                    }
+                    state.activityExpandedIds = next;
+                  },
+                  onScroll: (event) => state.handleActivityScroll(event),
+                }),
+              )
+            : nothing
+        }
+        ${
+          state.tab === "instances"
+            ? renderLazyView(lazyInstances, (m) =>
+                m.renderInstances({
+                  loading: state.presenceLoading,
+                  entries: state.presenceEntries,
+                  lastError: state.presenceError,
+                  statusMessage: state.presenceStatus,
+                  onRefresh: () => void loadPresence(state),
+                }),
+              )
+            : nothing
+        }
+        ${
+          state.tab === "conversations"
+            ? renderLazyView(lazyConversations, (m) =>
+                m.renderConversations({
+                  loading: state.sessionsLoading,
+                  result: state.sessionsResult,
+                  error: state.sessionsError,
+                  basePath: state.basePath,
+                  searchQuery: state.conversationsSearchQuery,
+                  sourceFilter: state.conversationsSourceFilter,
+                  agentIdentityById: state.agentIdentityById,
+                  onSearchChange: (query) => {
+                    state.conversationsSearchQuery = query;
+                  },
+                  onSourceFilterChange: (filter) => {
+                    state.conversationsSourceFilter = filter;
+                  },
+                  onRefresh: () =>
+                    void loadSessions(state, {
+                      activeMinutes: 0,
+                      includeGlobal: true,
+                      includeUnknown: true,
+                      configuredAgentsOnly: false,
+                      showArchived: false,
+                    }),
+                  onNavigateToChat: (sessionKey) => {
+                    switchChatSession(state, sessionKey);
+                    state.setTab("chat" as import("./navigation.ts").Tab);
+                  },
+                  onDelete: (sessionKey) => void deleteSessionsAndRefresh(state, [sessionKey]),
+                  mainSessionKey: resolveMainSessionKeyForState(state),
+                }),
+              )
+            : nothing
+        }
+        ${
+          state.tab === "sessions"
+            ? renderLazyView(lazySessions, (m) => {
+                const workboardState = getWorkboardState(state);
+                // Workboard is a core module — enabled by default.
+                const workboardEnabled = isPluginEnabledInConfigSnapshot(
+                  state.configSnapshot,
+                  "workboard",
+                  {
+                    enabledByDefault: true,
+                  },
+                );
+                const operatorCanWrite = hasOperatorWriteAccess(
+                  (state.hello as { auth?: { role?: string; scopes?: string[] } } | null)?.auth ??
+                    null,
+                );
+                return m.renderSessions({
+                  loading: state.sessionsLoading,
+                  result: state.sessionsResult,
+                  error: state.sessionsError,
+                  activeMinutes: state.sessionsFilterActive,
+                  limit: state.sessionsFilterLimit,
+                  includeGlobal: state.sessionsIncludeGlobal,
+                  includeUnknown: state.sessionsIncludeUnknown,
+                  showArchived: state.sessionsShowArchived,
+                  filtersCollapsed: state.sessionsFiltersCollapsed,
+                  basePath: state.basePath,
+                  searchQuery: state.sessionsSearchQuery,
+                  agentIdentityById: state.agentIdentityById,
+                  sortColumn: state.sessionsSortColumn,
+                  sortDir: state.sessionsSortDir,
+                  page: state.sessionsPage,
+                  pageSize: state.sessionsPageSize,
+                  selectedKeys: state.sessionsSelectedKeys,
+                  workboardSessionKeys: new Set(
+                    workboardState.cards
+                      .flatMap((card) => [card.sessionKey, card.execution?.sessionKey])
+                      .filter((key): key is string => typeof key === "string" && key.length > 0),
+                  ),
+                  workboardBusySessionKey: [...workboardState.capturingSessionKeys][0] ?? null,
+                  expandedCheckpointKey: state.sessionsExpandedCheckpointKey,
+                  checkpointItemsByKey: state.sessionsCheckpointItemsByKey,
+                  checkpointLoadingKey: state.sessionsCheckpointLoadingKey,
+                  checkpointBusyKey: state.sessionsCheckpointBusyKey,
+                  checkpointErrorByKey: state.sessionsCheckpointErrorByKey,
+                  onFiltersChange: (next) => {
+                    state.sessionsFilterActive = next.activeMinutes;
+                    state.sessionsFilterLimit = next.limit;
+                    state.sessionsIncludeGlobal = next.includeGlobal;
+                    state.sessionsIncludeUnknown = next.includeUnknown;
+                    state.sessionsShowArchived = next.showArchived;
+                    state.sessionsSelectedKeys = new Set();
+                    state.sessionsPage = 0;
+                    void loadSessions(state, {
+                      activeMinutes: parseSessionsFilterInteger(next.activeMinutes),
+                      limit: parseSessionsFilterInteger(next.limit),
+                      includeGlobal: next.includeGlobal,
+                      includeUnknown: next.includeUnknown,
+                      showArchived: next.showArchived,
+                    });
+                  },
+                  onToggleFiltersCollapsed: () => {
+                    state.sessionsFiltersCollapsed = !state.sessionsFiltersCollapsed;
+                  },
+                  onClearFilters: () => {
+                    state.sessionsFilterActive = "";
+                    state.sessionsFilterLimit = "";
+                    state.sessionsIncludeGlobal = true;
+                    state.sessionsIncludeUnknown = true;
+                    state.sessionsShowArchived = true;
+                    state.sessionsSearchQuery = "";
+                    state.sessionsSelectedKeys = new Set();
+                    state.sessionsPage = 0;
+                    void loadSessions(state, {
+                      activeMinutes: 0,
+                      limit: 0,
+                      includeGlobal: true,
+                      includeUnknown: true,
+                      showArchived: true,
+                    });
+                  },
+                  onSearchChange: (q) => {
+                    state.sessionsSearchQuery = q;
+                    state.sessionsPage = 0;
+                  },
+                  onSortChange: (col, dir) => {
+                    state.sessionsSortColumn = col;
+                    state.sessionsSortDir = dir;
+                    state.sessionsPage = 0;
+                  },
+                  onPageChange: (p) => {
+                    state.sessionsPage = p;
+                  },
+                  onPageSizeChange: (s) => {
+                    state.sessionsPageSize = s;
+                    state.sessionsPage = 0;
+                  },
+                  onRefresh: () => void loadSessions(state),
+                  onPatch: (key, patch) => void patchSession(state, key, patch),
+                  onToggleSelect: (key) => {
                     const next = new Set(state.sessionsSelectedKeys);
-                    for (const k of deleted) {
+                    if (next.has(key)) {
+                      next.delete(key);
+                    } else {
+                      next.add(key);
+                    }
+                    state.sessionsSelectedKeys = next;
+                  },
+                  onSelectPage: (keys) => {
+                    const next = new Set(state.sessionsSelectedKeys);
+                    for (const k of keys) {
+                      next.add(k);
+                    }
+                    state.sessionsSelectedKeys = next;
+                  },
+                  onDeselectPage: (keys) => {
+                    const next = new Set(state.sessionsSelectedKeys);
+                    for (const k of keys) {
                       next.delete(k);
                     }
                     state.sessionsSelectedKeys = next;
-                  }
-                }),
-                onNavigateToChat: (sessionKey) => {
-                  switchChatSession(state, sessionKey);
-                  state.setTab("chat" as import("./navigation.ts").Tab);
-                },
-                onAddToWorkboard:
-                  workboardEnabled && operatorCanWrite
-                    ? runUiTask(async (session) => {
-                        await captureSessionToWorkboard({
-                          host: state,
-                          client: state.client,
-                          session,
-                          requestUpdate: requestHostUpdate,
-                        });
-                        state.setTab("workboard" as import("./navigation.ts").Tab);
-                      })
-                    : undefined,
-                onToggleCheckpointDetails: (sessionKey) =>
-                  void toggleSessionCompactionCheckpoints(state, sessionKey),
-                onBranchFromCheckpoint: runUiTask(async (sessionKey, checkpointId) => {
-                  const nextKey = await branchSessionFromCheckpoint(
-                    state,
-                    sessionKey,
-                    checkpointId,
-                  );
-                  if (nextKey) {
-                    switchChatSession(state, nextKey);
+                  },
+                  onDeselectAll: () => {
+                    state.sessionsSelectedKeys = new Set();
+                  },
+                  onDeleteSelected: runUiTask(async () => {
+                    const keys = [...state.sessionsSelectedKeys];
+                    const deleted = await deleteSessionsAndRefresh(state, keys);
+                    if (deleted.length > 0) {
+                      const next = new Set(state.sessionsSelectedKeys);
+                      for (const k of deleted) {
+                        next.delete(k);
+                      }
+                      state.sessionsSelectedKeys = next;
+                    }
+                  }),
+                  onNavigateToChat: (sessionKey) => {
+                    switchChatSession(state, sessionKey);
                     state.setTab("chat" as import("./navigation.ts").Tab);
-                  }
-                }),
-                onRestoreCheckpoint: (sessionKey, checkpointId) =>
-                  void restoreSessionFromCheckpoint(state, sessionKey, checkpointId),
-              });
-            })
-          : nothing}
-        ${state.tab === "workboard"
-          ? renderLazyView(lazyWorkboard, (m) => {
-              const auth =
-                (state.hello as { auth?: { role?: string; scopes?: string[] } } | null)?.auth ??
-                null;
-              return m.renderWorkboard({
-                host: state,
-                client: state.client,
-                connected: state.connected,
-                canWrite: hasOperatorWriteAccess(auth),
-                canModelOverride: hasOperatorAdminAccess(auth),
-                // Workboard is a core module — enabled by default.
-                pluginEnabled: isPluginEnabledInConfigSnapshot(state.configSnapshot, "workboard", {
-                  enabledByDefault: true,
-                }),
-                agentsList: state.agentsList,
-                sessions: state.sessionsResult?.sessions ?? [],
-                onOpenSession: (sessionKey) => {
-                  switchChatSession(state, sessionKey);
-                  state.setTab("chat" as import("./navigation.ts").Tab);
-                },
-                onRequestUpdate: requestHostUpdate,
-              });
-            })
-          : nothing}
+                  },
+                  onAddToWorkboard:
+                    workboardEnabled && operatorCanWrite
+                      ? runUiTask(async (session) => {
+                          await captureSessionToWorkboard({
+                            host: state,
+                            client: state.client,
+                            session,
+                            requestUpdate: requestHostUpdate,
+                          });
+                          state.setTab("workboard" as import("./navigation.ts").Tab);
+                        })
+                      : undefined,
+                  onToggleCheckpointDetails: (sessionKey) =>
+                    void toggleSessionCompactionCheckpoints(state, sessionKey),
+                  onBranchFromCheckpoint: runUiTask(async (sessionKey, checkpointId) => {
+                    const nextKey = await branchSessionFromCheckpoint(
+                      state,
+                      sessionKey,
+                      checkpointId,
+                    );
+                    if (nextKey) {
+                      switchChatSession(state, nextKey);
+                      state.setTab("chat" as import("./navigation.ts").Tab);
+                    }
+                  }),
+                  onRestoreCheckpoint: (sessionKey, checkpointId) =>
+                    void restoreSessionFromCheckpoint(state, sessionKey, checkpointId),
+                });
+              })
+            : nothing
+        }
+        ${
+          state.tab === "workboard"
+            ? renderLazyView(lazyWorkboard, (m) => {
+                const auth =
+                  (state.hello as { auth?: { role?: string; scopes?: string[] } } | null)?.auth ??
+                  null;
+                return m.renderWorkboard({
+                  host: state,
+                  client: state.client,
+                  connected: state.connected,
+                  canWrite: hasOperatorWriteAccess(auth),
+                  canModelOverride: hasOperatorAdminAccess(auth),
+                  // Workboard is a core module — enabled by default.
+                  pluginEnabled: isPluginEnabledInConfigSnapshot(
+                    state.configSnapshot,
+                    "workboard",
+                    {
+                      enabledByDefault: true,
+                    },
+                  ),
+                  agentsList: state.agentsList,
+                  sessions: state.sessionsResult?.sessions ?? [],
+                  onOpenSession: (sessionKey) => {
+                    switchChatSession(state, sessionKey);
+                    state.setTab("chat" as import("./navigation.ts").Tab);
+                  },
+                  onRequestUpdate: requestHostUpdate,
+                });
+              })
+            : nothing
+        }
         ${renderUsageTab(state, lazyUsage)}
-        ${state.tab === "vault"
-          ? renderSettingsWorkspace(
-              state,
-              renderLazyView(
-                lazyVault,
-                () => html`<openclaw-vault-view .client=${state.client}></openclaw-vault-view>`,
-              ),
-            )
-          : nothing}
+        ${
+          state.tab === "vault"
+            ? renderSettingsWorkspace(
+                state,
+                renderLazyView(
+                  lazyVault,
+                  () => html`<openclaw-vault-view .client=${state.client}></openclaw-vault-view>`,
+                ),
+              )
+            : nothing
+        }
         ${state.tab === "cron" ? renderCronQuickCreateForTab(state, requestHostUpdate) : nothing}
-        ${state.tab === "cron"
-          ? renderLazyView(lazyCron, (m) =>
-              m.renderCron({
-                basePath: state.basePath,
-                loading: state.cronLoading,
-                status: state.cronStatus,
-                jobs: visibleCronJobs,
-                jobsLoadingMore: state.cronJobsLoadingMore,
-                jobsTotal: state.cronJobsTotal,
-                jobsHasMore: state.cronJobsHasMore,
-                jobsQuery: state.cronJobsQuery,
-                jobsEnabledFilter: state.cronJobsEnabledFilter,
-                jobsScheduleKindFilter: state.cronJobsScheduleKindFilter,
-                jobsLastStatusFilter: state.cronJobsLastStatusFilter,
-                jobsSortBy: state.cronJobsSortBy,
-                jobsSortDir: state.cronJobsSortDir,
-                editingJobId: state.cronEditingJobId,
-                error: state.cronError,
-                busy: state.cronBusy,
-                form: state.cronForm,
-                cronFormCollapsed: state.cronFormCollapsed,
-                channels: state.channelsSnapshot?.channelMeta?.length
-                  ? state.channelsSnapshot.channelMeta.map((entry) => entry.id)
-                  : (state.channelsSnapshot?.channelOrder ?? []),
-                channelLabels: state.channelsSnapshot?.channelLabels ?? {},
-                channelMeta: state.channelsSnapshot?.channelMeta ?? [],
-                runsJobId: state.cronRunsJobId,
-                runs: state.cronRuns,
-                runsTotal: state.cronRunsTotal,
-                runsHasMore: state.cronRunsHasMore,
-                runsLoadingMore: state.cronRunsLoadingMore,
-                runsScope: state.cronRunsScope,
-                runsStatuses: state.cronRunsStatuses,
-                runsDeliveryStatuses: state.cronRunsDeliveryStatuses,
-                runsStatusFilter: state.cronRunsStatusFilter,
-                runsQuery: state.cronRunsQuery,
-                runsSortDir: state.cronRunsSortDir,
-                fieldErrors: state.cronFieldErrors,
-                canSubmit: !hasCronFormErrors(state.cronFieldErrors),
-                agentSuggestions: cronAgentSuggestions,
-                modelSuggestions: cronModelSuggestions,
-                thinkingSuggestions: CRON_THINKING_SUGGESTIONS,
-                timezoneSuggestions: CRON_TIMEZONE_SUGGESTIONS,
-                deliveryToSuggestions,
-                accountSuggestions,
-                onFormChange: (patch) => {
-                  state.cronForm = normalizeCronFormState({ ...state.cronForm, ...patch });
-                  state.cronFieldErrors = validateCronForm(state.cronForm);
-                },
-                onRefresh: () => void state.loadCron(),
-                onAdd: () => {
-                  void (async () => {
-                    const saved = await addCronJob(state);
-                    if (saved) {
-                      state.cronFormCollapsed = true;
-                    }
-                    requestHostUpdate?.();
-                  })();
-                },
-                onEdit: (job: CronJob) => {
-                  state.cronFormCollapsed = false;
-                  startCronEdit(state, job);
-                },
-                onClone: (job) => {
-                  state.cronFormCollapsed = false;
-                  startCronClone(state, job);
-                },
-                onCancelEdit: () => {
-                  cancelCronEdit(state);
-                  state.cronFormCollapsed = true;
-                  requestHostUpdate?.();
-                },
-                onToggleFormCollapsed: (collapsed: boolean) => {
-                  state.cronFormCollapsed = collapsed;
-                  requestHostUpdate?.();
-                },
-                onToggle: (job, enabled) => void toggleCronJob(state, job, enabled),
-                onRun: (job, mode) => void runCronJob(state, job.id, mode ?? "force"),
-                onRemove: (job) => void removeCronJob(state, job),
-                onQuickCreate: () => {
-                  state.cronQuickCreateOpen = true;
-                  state.cronQuickCreateStep = "what";
-                  state.cronQuickCreateDraft = createDefaultDraft();
-                  requestHostUpdate?.();
-                },
-                onLoadRuns: runUiTask(async (jobId) => {
-                  updateCronRunsFilter(state, { cronRunsScope: "job" });
-                  await loadCronRuns(state, jobId);
-                }),
-                onLoadMoreJobs: () =>
-                  void loadCronJobsPage(state, { append: true, tableFilters: true }),
-                onJobsFiltersChange: runUiTask(async (patch) => {
-                  updateCronJobsFilter(state, patch);
-                  const shouldReload =
-                    typeof patch.cronJobsQuery === "string" ||
-                    Boolean(patch.cronJobsEnabledFilter) ||
-                    Boolean(patch.cronJobsScheduleKindFilter) ||
-                    Boolean(patch.cronJobsLastStatusFilter) ||
-                    Boolean(patch.cronJobsSortBy) ||
-                    Boolean(patch.cronJobsSortDir);
-                  if (shouldReload) {
-                    await loadCronJobsPage(state, { append: false, tableFilters: true });
-                  }
-                }),
-                onJobsFiltersReset: runUiTask(async () => {
-                  updateCronJobsFilter(state, {
-                    cronJobsQuery: "",
-                    cronJobsEnabledFilter: "all",
-                    cronJobsScheduleKindFilter: "all",
-                    cronJobsLastStatusFilter: "all",
-                    cronJobsTriggerFilter: "all",
-                    cronJobsSortBy: "nextRunAtMs",
-                    cronJobsSortDir: "asc",
-                  });
-                  await loadCronJobsPage(state, { append: false, tableFilters: true });
-                }),
-                onLoadMoreRuns: () => void loadMoreCronRuns(state),
-                onRunsFiltersChange: runUiTask(async (patch) => {
-                  updateCronRunsFilter(state, patch);
-                  if (state.cronRunsScope === "all") {
-                    await loadCronRuns(state, null);
-                    return;
-                  }
-                  await loadCronRuns(state, state.cronRunsJobId);
-                }),
-                onNavigateToChat: (sessionKey) => {
-                  switchChatSession(state, sessionKey);
-                  state.setTab("chat" as import("./navigation.ts").Tab);
-                },
-              }),
-            )
-          : nothing}
-        ${state.tab === "agents"
-          ? renderLazyView(lazyAgents, (m) =>
-              m.renderAgents({
-                basePath: state.basePath ?? "",
-                loading: state.agentsLoading,
-                error: state.agentsError,
-                agentsList: state.agentsList,
-                selectedAgentId: resolvedAgentId,
-                activePanel: state.agentsPanel,
-                config: {
-                  form: configValue,
-                  loading: state.configLoading,
-                  saving: state.configSaving,
-                  dirty: state.configFormDirty,
-                },
-                channels: {
-                  snapshot: state.channelsSnapshot,
-                  loading: state.channelsLoading,
-                  error: state.channelsError,
-                  lastSuccess: state.channelsLastSuccess,
-                },
-                cron: {
-                  status: state.cronStatus,
-                  jobs: state.cronJobs,
+        ${
+          state.tab === "cron"
+            ? renderLazyView(lazyCron, (m) =>
+                m.renderCron({
+                  basePath: state.basePath,
                   loading: state.cronLoading,
+                  status: state.cronStatus,
+                  jobs: visibleCronJobs,
+                  jobsLoadingMore: state.cronJobsLoadingMore,
+                  jobsTotal: state.cronJobsTotal,
+                  jobsHasMore: state.cronJobsHasMore,
+                  jobsQuery: state.cronJobsQuery,
+                  jobsEnabledFilter: state.cronJobsEnabledFilter,
+                  jobsScheduleKindFilter: state.cronJobsScheduleKindFilter,
+                  jobsLastStatusFilter: state.cronJobsLastStatusFilter,
+                  jobsSortBy: state.cronJobsSortBy,
+                  jobsSortDir: state.cronJobsSortDir,
+                  editingJobId: state.cronEditingJobId,
                   error: state.cronError,
-                },
-                agentFiles: {
-                  list: state.agentFilesList,
-                  loading: state.agentFilesLoading,
-                  error: state.agentFilesError,
-                  active: state.agentFileActive,
-                  contents: state.agentFileContents,
-                  drafts: state.agentFileDrafts,
-                  saving: state.agentFileSaving,
-                },
-                agentIdentityLoading: state.agentIdentityLoading,
-                agentIdentityError: state.agentIdentityError,
-                agentIdentityById: state.agentIdentityById,
-                agentSkills: {
-                  report: state.agentSkillsReport,
-                  loading: state.agentSkillsLoading,
-                  error: state.agentSkillsError,
-                  agentId: state.agentSkillsAgentId,
-                  filter: state.skillsFilter,
-                },
-                toolsCatalog: {
-                  loading: state.toolsCatalogLoading,
-                  error: state.toolsCatalogError,
-                  result: state.toolsCatalogResult,
-                },
-                toolsEffective: {
-                  loading: state.toolsEffectiveLoading,
-                  error: state.toolsEffectiveError,
-                  result: state.toolsEffectiveResult,
-                },
-                runtimeSessionKey: state.sessionKey,
-                runtimeSessionMatchesSelectedAgent: toolsPanelUsesActiveSession,
-                modelCatalog: state.chatModelCatalog ?? [],
-                onRefresh: runUiTask(async () => {
-                  await loadAgents(state);
-                  const agentIds = state.agentsList?.agents?.map((entry) => entry.id) ?? [];
-                  if (agentIds.length > 0) {
-                    void loadAgentIdentities(state, agentIds);
-                  }
-                  loadAgentPanelDataForSelectedAgent(resolveSelectedAgentId());
-                  refreshAgentsPanelSupplementalData(state.agentsPanel);
-                }),
-                onSelectAgent: (agentId) => {
-                  if (state.agentsSelectedId === agentId) {
-                    return;
-                  }
-                  state.agentsSelectedId = agentId;
-                  resetAgentSelectionPanelState();
-                  void loadAgentIdentity(state, agentId);
-                  loadAgentPanelDataForSelectedAgent(agentId);
-                },
-                onSelectPanel: (panel) => {
-                  state.agentsPanel = panel;
-                  if (
-                    panel === "files" &&
-                    resolvedAgentId &&
-                    state.agentFilesList?.agentId !== resolvedAgentId
-                  ) {
-                    resetAgentFilesState();
-                    void loadAgentFiles(state, resolvedAgentId);
-                  }
-                  if (panel === "skills" && resolvedAgentId) {
-                    void loadAgentSkills(state, resolvedAgentId);
-                  }
-                  if (panel === "tools" && resolvedAgentId) {
-                    if (
-                      state.toolsCatalogResult?.agentId !== resolvedAgentId ||
-                      state.toolsCatalogError
-                    ) {
-                      void loadToolsCatalog(state, resolvedAgentId);
+                  busy: state.cronBusy,
+                  form: state.cronForm,
+                  cronFormCollapsed: state.cronFormCollapsed,
+                  channels: state.channelsSnapshot?.channelMeta?.length
+                    ? state.channelsSnapshot.channelMeta.map((entry) => entry.id)
+                    : (state.channelsSnapshot?.channelOrder ?? []),
+                  channelLabels: state.channelsSnapshot?.channelLabels ?? {},
+                  channelMeta: state.channelsSnapshot?.channelMeta ?? [],
+                  runsJobId: state.cronRunsJobId,
+                  runs: state.cronRuns,
+                  runsTotal: state.cronRunsTotal,
+                  runsHasMore: state.cronRunsHasMore,
+                  runsLoadingMore: state.cronRunsLoadingMore,
+                  runsScope: state.cronRunsScope,
+                  runsStatuses: state.cronRunsStatuses,
+                  runsDeliveryStatuses: state.cronRunsDeliveryStatuses,
+                  runsStatusFilter: state.cronRunsStatusFilter,
+                  runsQuery: state.cronRunsQuery,
+                  runsSortDir: state.cronRunsSortDir,
+                  fieldErrors: state.cronFieldErrors,
+                  canSubmit: !hasCronFormErrors(state.cronFieldErrors),
+                  agentSuggestions: cronAgentSuggestions,
+                  modelSuggestions: cronModelSuggestions,
+                  thinkingSuggestions: CRON_THINKING_SUGGESTIONS,
+                  timezoneSuggestions: CRON_TIMEZONE_SUGGESTIONS,
+                  deliveryToSuggestions,
+                  accountSuggestions,
+                  onFormChange: (patch) => {
+                    state.cronForm = normalizeCronFormState({ ...state.cronForm, ...patch });
+                    state.cronFieldErrors = validateCronForm(state.cronForm);
+                  },
+                  onRefresh: () => void state.loadCron(),
+                  onAdd: () => {
+                    void (async () => {
+                      const saved = await addCronJob(state);
+                      if (saved) {
+                        state.cronFormCollapsed = true;
+                      }
+                      requestHostUpdate?.();
+                    })();
+                  },
+                  onEdit: (job: CronJob) => {
+                    state.cronFormCollapsed = false;
+                    startCronEdit(state, job);
+                  },
+                  onClone: (job) => {
+                    state.cronFormCollapsed = false;
+                    startCronClone(state, job);
+                  },
+                  onCancelEdit: () => {
+                    cancelCronEdit(state);
+                    state.cronFormCollapsed = true;
+                    requestHostUpdate?.();
+                  },
+                  onToggleFormCollapsed: (collapsed: boolean) => {
+                    state.cronFormCollapsed = collapsed;
+                    requestHostUpdate?.();
+                  },
+                  onToggle: (job, enabled) => void toggleCronJob(state, job, enabled),
+                  onRun: (job, mode) => void runCronJob(state, job.id, mode ?? "force"),
+                  onRemove: (job) => void removeCronJob(state, job),
+                  onQuickCreate: () => {
+                    state.cronQuickCreateOpen = true;
+                    state.cronQuickCreateStep = "what";
+                    state.cronQuickCreateDraft = createDefaultDraft();
+                    requestHostUpdate?.();
+                  },
+                  onLoadRuns: runUiTask(async (jobId) => {
+                    updateCronRunsFilter(state, { cronRunsScope: "job" });
+                    await loadCronRuns(state, jobId);
+                  }),
+                  onLoadMoreJobs: () =>
+                    void loadCronJobsPage(state, { append: true, tableFilters: true }),
+                  onJobsFiltersChange: runUiTask(async (patch) => {
+                    updateCronJobsFilter(state, patch);
+                    const shouldReload =
+                      typeof patch.cronJobsQuery === "string" ||
+                      Boolean(patch.cronJobsEnabledFilter) ||
+                      Boolean(patch.cronJobsScheduleKindFilter) ||
+                      Boolean(patch.cronJobsLastStatusFilter) ||
+                      Boolean(patch.cronJobsSortBy) ||
+                      Boolean(patch.cronJobsSortDir);
+                    if (shouldReload) {
+                      await loadCronJobsPage(state, { append: false, tableFilters: true });
                     }
-                    if (resolvedAgentId === chatAgentId) {
-                      const toolsRequestKey = buildToolsEffectiveRequestKey(state, {
-                        agentId: resolvedAgentId,
-                        sessionKey: state.sessionKey,
-                      });
+                  }),
+                  onJobsFiltersReset: runUiTask(async () => {
+                    updateCronJobsFilter(state, {
+                      cronJobsQuery: "",
+                      cronJobsEnabledFilter: "all",
+                      cronJobsScheduleKindFilter: "all",
+                      cronJobsLastStatusFilter: "all",
+                      cronJobsTriggerFilter: "all",
+                      cronJobsSortBy: "nextRunAtMs",
+                      cronJobsSortDir: "asc",
+                    });
+                    await loadCronJobsPage(state, { append: false, tableFilters: true });
+                  }),
+                  onLoadMoreRuns: () => void loadMoreCronRuns(state),
+                  onRunsFiltersChange: runUiTask(async (patch) => {
+                    updateCronRunsFilter(state, patch);
+                    if (state.cronRunsScope === "all") {
+                      await loadCronRuns(state, null);
+                      return;
+                    }
+                    await loadCronRuns(state, state.cronRunsJobId);
+                  }),
+                  onNavigateToChat: (sessionKey) => {
+                    switchChatSession(state, sessionKey);
+                    state.setTab("chat" as import("./navigation.ts").Tab);
+                  },
+                }),
+              )
+            : nothing
+        }
+        ${
+          state.tab === "agents"
+            ? renderLazyView(lazyAgents, (m) =>
+                m.renderAgents({
+                  basePath: state.basePath ?? "",
+                  loading: state.agentsLoading,
+                  error: state.agentsError,
+                  agentsList: state.agentsList,
+                  selectedAgentId: resolvedAgentId,
+                  activePanel: state.agentsPanel,
+                  config: {
+                    form: configValue,
+                    loading: state.configLoading,
+                    saving: state.configSaving,
+                    dirty: state.configFormDirty,
+                  },
+                  channels: {
+                    snapshot: state.channelsSnapshot,
+                    loading: state.channelsLoading,
+                    error: state.channelsError,
+                    lastSuccess: state.channelsLastSuccess,
+                  },
+                  cron: {
+                    status: state.cronStatus,
+                    jobs: state.cronJobs,
+                    loading: state.cronLoading,
+                    error: state.cronError,
+                  },
+                  agentFiles: {
+                    list: state.agentFilesList,
+                    loading: state.agentFilesLoading,
+                    error: state.agentFilesError,
+                    active: state.agentFileActive,
+                    contents: state.agentFileContents,
+                    drafts: state.agentFileDrafts,
+                    saving: state.agentFileSaving,
+                  },
+                  agentIdentityLoading: state.agentIdentityLoading,
+                  agentIdentityError: state.agentIdentityError,
+                  agentIdentityById: state.agentIdentityById,
+                  agentSkills: {
+                    report: state.agentSkillsReport,
+                    loading: state.agentSkillsLoading,
+                    error: state.agentSkillsError,
+                    agentId: state.agentSkillsAgentId,
+                    filter: state.skillsFilter,
+                  },
+                  toolsCatalog: {
+                    loading: state.toolsCatalogLoading,
+                    error: state.toolsCatalogError,
+                    result: state.toolsCatalogResult,
+                  },
+                  toolsEffective: {
+                    loading: state.toolsEffectiveLoading,
+                    error: state.toolsEffectiveError,
+                    result: state.toolsEffectiveResult,
+                  },
+                  runtimeSessionKey: state.sessionKey,
+                  runtimeSessionMatchesSelectedAgent: toolsPanelUsesActiveSession,
+                  modelCatalog: state.chatModelCatalog ?? [],
+                  onRefresh: runUiTask(async () => {
+                    await loadAgents(state);
+                    const agentIds = state.agentsList?.agents?.map((entry) => entry.id) ?? [];
+                    if (agentIds.length > 0) {
+                      void loadAgentIdentities(state, agentIds);
+                    }
+                    loadAgentPanelDataForSelectedAgent(resolveSelectedAgentId());
+                    refreshAgentsPanelSupplementalData(state.agentsPanel);
+                  }),
+                  onSelectAgent: (agentId) => {
+                    if (state.agentsSelectedId === agentId) {
+                      return;
+                    }
+                    state.agentsSelectedId = agentId;
+                    resetAgentSelectionPanelState();
+                    void loadAgentIdentity(state, agentId);
+                    loadAgentPanelDataForSelectedAgent(agentId);
+                  },
+                  onSelectPanel: (panel) => {
+                    state.agentsPanel = panel;
+                    if (
+                      panel === "files" &&
+                      resolvedAgentId &&
+                      state.agentFilesList?.agentId !== resolvedAgentId
+                    ) {
+                      resetAgentFilesState();
+                      void loadAgentFiles(state, resolvedAgentId);
+                    }
+                    if (panel === "skills" && resolvedAgentId) {
+                      void loadAgentSkills(state, resolvedAgentId);
+                    }
+                    if (panel === "tools" && resolvedAgentId) {
                       if (
-                        state.toolsEffectiveResultKey !== toolsRequestKey ||
-                        state.toolsEffectiveError
+                        state.toolsCatalogResult?.agentId !== resolvedAgentId ||
+                        state.toolsCatalogError
                       ) {
-                        void loadToolsEffective(state, {
+                        void loadToolsCatalog(state, resolvedAgentId);
+                      }
+                      if (resolvedAgentId === chatAgentId) {
+                        const toolsRequestKey = buildToolsEffectiveRequestKey(state, {
                           agentId: resolvedAgentId,
                           sessionKey: state.sessionKey,
                         });
+                        if (
+                          state.toolsEffectiveResultKey !== toolsRequestKey ||
+                          state.toolsEffectiveError
+                        ) {
+                          void loadToolsEffective(state, {
+                            agentId: resolvedAgentId,
+                            sessionKey: state.sessionKey,
+                          });
+                        }
+                      } else {
+                        resetToolsEffectiveState(state);
                       }
-                    } else {
-                      resetToolsEffectiveState(state);
                     }
-                  }
-                  refreshAgentsPanelSupplementalData(panel);
-                },
-                onLoadFiles: (agentId) => void loadAgentFiles(state, agentId),
-                onSelectFile: (name) => {
-                  state.agentFileActive = name;
-                  if (!resolvedAgentId) {
-                    return;
-                  }
-                  void loadAgentFileContent(state, resolvedAgentId, name);
-                },
-                onFileDraftChange: (name, content) => {
-                  state.agentFileDrafts = { ...state.agentFileDrafts, [name]: content };
-                },
-                onFileReset: (name) => {
-                  const base = state.agentFileContents[name] ?? "";
-                  state.agentFileDrafts = { ...state.agentFileDrafts, [name]: base };
-                },
-                onFileSave: (name) => {
-                  if (!resolvedAgentId) {
-                    return;
-                  }
-                  const content =
-                    state.agentFileDrafts[name] ?? state.agentFileContents[name] ?? "";
-                  void saveAgentFile(state, resolvedAgentId, name, content);
-                },
-                onToolsProfileChange: (agentId, profile, clearAllow) => {
-                  const basePathItem = resolveAgentToolsPath(
-                    agentId,
-                    Boolean(profile || clearAllow),
-                  );
-                  if (!basePathItem) {
-                    return;
-                  }
-                  if (profile) {
-                    updateConfigFormValue(state, [...basePathItem, "profile"], profile);
-                  } else {
-                    removeConfigFormValue(state, [...basePathItem, "profile"]);
-                  }
-                  if (clearAllow) {
-                    removeConfigFormValue(state, [...basePathItem, "allow"]);
-                  }
-                },
-                onToolsOverridesChange: (agentId, alsoAllow, deny) => {
-                  const basePathCandidate = resolveAgentToolsPath(
-                    agentId,
-                    alsoAllow.length > 0 || deny.length > 0,
-                  );
-                  if (!basePathCandidate) {
-                    return;
-                  }
-                  if (alsoAllow.length > 0) {
-                    updateConfigFormValue(state, [...basePathCandidate, "alsoAllow"], alsoAllow);
-                  } else {
-                    removeConfigFormValue(state, [...basePathCandidate, "alsoAllow"]);
-                  }
-                  if (deny.length > 0) {
-                    updateConfigFormValue(state, [...basePathCandidate, "deny"], deny);
-                  } else {
-                    removeConfigFormValue(state, [...basePathCandidate, "deny"]);
-                  }
-                },
-                onConfigReload: () => void loadConfig(state, { discardPendingChanges: true }),
-                onConfigSave: () => void saveAgentsConfig(state),
-                onChannelsRefresh: () => void loadChannels(state, false),
-                onCronRefresh: () => void state.loadCron(),
-                onCronRunNow: (jobId) => {
-                  const job = state.cronJobs.find((entry) => entry.id === jobId);
-                  if (!job) {
-                    return;
-                  }
-                  void runCronJob(state, job.id, "force");
-                },
-                onSkillsFilterChange: (next) => (state.skillsFilter = next),
-                onSkillsRefresh: () => {
-                  if (resolvedAgentId) {
-                    void loadAgentSkills(state, resolvedAgentId);
-                  }
-                },
-                onAgentSkillToggle: (agentId, skillName, enabled) => {
-                  const index = ensureAgentIndex(agentId);
-                  if (index < 0) {
-                    return;
-                  }
-                  const list = (getCurrentConfigValue() as { agents?: { list?: unknown[] } } | null)
-                    ?.agents?.list;
-                  const entry = Array.isArray(list)
-                    ? (list[index] as { skills?: unknown })
-                    : undefined;
-                  const normalizedSkill = skillName.trim();
-                  if (!normalizedSkill) {
-                    return;
-                  }
-                  const allSkills =
-                    state.agentSkillsReport?.skills?.map((skill) => skill.name).filter(Boolean) ??
-                    [];
-                  const existing = Array.isArray(entry?.skills)
-                    ? normalizeStringEntries(entry.skills)
-                    : undefined;
-                  const base = existing ?? allSkills;
-                  const next = new Set(base);
-                  if (enabled) {
-                    next.add(normalizedSkill);
-                  } else {
-                    next.delete(normalizedSkill);
-                  }
-                  updateConfigFormValue(state, ["agents", "list", index, "skills"], [...next]);
-                },
-                onAgentSkillsClear: (agentId) => {
-                  const index = findAgentIndex(agentId);
-                  if (index < 0) {
-                    return;
-                  }
-                  removeConfigFormValue(state, ["agents", "list", index, "skills"]);
-                },
-                onAgentSkillsDisableAll: (agentId) => {
-                  const index = ensureAgentIndex(agentId);
-                  if (index < 0) {
-                    return;
-                  }
-                  updateConfigFormValue(state, ["agents", "list", index, "skills"], []);
-                },
-                onModelChange: (agentId, modelId) => {
-                  const index = modelId ? ensureAgentIndex(agentId) : findAgentIndex(agentId);
-                  if (index < 0) {
-                    return;
-                  }
-                  const modelEntry = resolveAgentModelFormEntry(index);
-                  const { basePath: basePathEntry, existing } = modelEntry;
-                  if (!modelId) {
-                    removeConfigFormValue(state, basePathEntry);
-                  } else if (existing && typeof existing === "object" && !Array.isArray(existing)) {
-                    const fallbacks = (existing as { fallbacks?: unknown }).fallbacks;
-                    const next = {
-                      primary: modelId,
-                      ...(Array.isArray(fallbacks) ? { fallbacks } : {}),
+                    refreshAgentsPanelSupplementalData(panel);
+                  },
+                  onLoadFiles: (agentId) => void loadAgentFiles(state, agentId),
+                  onSelectFile: (name) => {
+                    state.agentFileActive = name;
+                    if (!resolvedAgentId) {
+                      return;
+                    }
+                    void loadAgentFileContent(state, resolvedAgentId, name);
+                  },
+                  onFileDraftChange: (name, content) => {
+                    state.agentFileDrafts = { ...state.agentFileDrafts, [name]: content };
+                  },
+                  onFileReset: (name) => {
+                    const base = state.agentFileContents[name] ?? "";
+                    state.agentFileDrafts = { ...state.agentFileDrafts, [name]: base };
+                  },
+                  onFileSave: (name) => {
+                    if (!resolvedAgentId) {
+                      return;
+                    }
+                    const content =
+                      state.agentFileDrafts[name] ?? state.agentFileContents[name] ?? "";
+                    void saveAgentFile(state, resolvedAgentId, name, content);
+                  },
+                  onToolsProfileChange: (agentId, profile, clearAllow) => {
+                    const basePathItem = resolveAgentToolsPath(
+                      agentId,
+                      Boolean(profile || clearAllow),
+                    );
+                    if (!basePathItem) {
+                      return;
+                    }
+                    if (profile) {
+                      updateConfigFormValue(state, [...basePathItem, "profile"], profile);
+                    } else {
+                      removeConfigFormValue(state, [...basePathItem, "profile"]);
+                    }
+                    if (clearAllow) {
+                      removeConfigFormValue(state, [...basePathItem, "allow"]);
+                    }
+                  },
+                  onToolsOverridesChange: (agentId, alsoAllow, deny) => {
+                    const basePathCandidate = resolveAgentToolsPath(
+                      agentId,
+                      alsoAllow.length > 0 || deny.length > 0,
+                    );
+                    if (!basePathCandidate) {
+                      return;
+                    }
+                    if (alsoAllow.length > 0) {
+                      updateConfigFormValue(state, [...basePathCandidate, "alsoAllow"], alsoAllow);
+                    } else {
+                      removeConfigFormValue(state, [...basePathCandidate, "alsoAllow"]);
+                    }
+                    if (deny.length > 0) {
+                      updateConfigFormValue(state, [...basePathCandidate, "deny"], deny);
+                    } else {
+                      removeConfigFormValue(state, [...basePathCandidate, "deny"]);
+                    }
+                  },
+                  onConfigReload: () => void loadConfig(state, { discardPendingChanges: true }),
+                  onConfigSave: () => void saveAgentsConfig(state),
+                  onChannelsRefresh: () => void loadChannels(state, false),
+                  onCronRefresh: () => void state.loadCron(),
+                  onCronRunNow: (jobId) => {
+                    const job = state.cronJobs.find((entry) => entry.id === jobId);
+                    if (!job) {
+                      return;
+                    }
+                    void runCronJob(state, job.id, "force");
+                  },
+                  onSkillsFilterChange: (next) => (state.skillsFilter = next),
+                  onSkillsRefresh: () => {
+                    if (resolvedAgentId) {
+                      void loadAgentSkills(state, resolvedAgentId);
+                    }
+                  },
+                  onAgentSkillToggle: (agentId, skillName, enabled) => {
+                    const index = ensureAgentIndex(agentId);
+                    if (index < 0) {
+                      return;
+                    }
+                    const list = (
+                      getCurrentConfigValue() as { agents?: { list?: unknown[] } } | null
+                    )?.agents?.list;
+                    const entry = Array.isArray(list)
+                      ? (list[index] as { skills?: unknown })
+                      : undefined;
+                    const normalizedSkill = skillName.trim();
+                    if (!normalizedSkill) {
+                      return;
+                    }
+                    const allSkills =
+                      state.agentSkillsReport?.skills?.map((skill) => skill.name).filter(Boolean) ??
+                      [];
+                    const existing = Array.isArray(entry?.skills)
+                      ? normalizeStringEntries(entry.skills)
+                      : undefined;
+                    const base = existing ?? allSkills;
+                    const next = new Set(base);
+                    if (enabled) {
+                      next.add(normalizedSkill);
+                    } else {
+                      next.delete(normalizedSkill);
+                    }
+                    updateConfigFormValue(state, ["agents", "list", index, "skills"], [...next]);
+                  },
+                  onAgentSkillsClear: (agentId) => {
+                    const index = findAgentIndex(agentId);
+                    if (index < 0) {
+                      return;
+                    }
+                    removeConfigFormValue(state, ["agents", "list", index, "skills"]);
+                  },
+                  onAgentSkillsDisableAll: (agentId) => {
+                    const index = ensureAgentIndex(agentId);
+                    if (index < 0) {
+                      return;
+                    }
+                    updateConfigFormValue(state, ["agents", "list", index, "skills"], []);
+                  },
+                  onModelChange: (agentId, modelId) => {
+                    const index = modelId ? ensureAgentIndex(agentId) : findAgentIndex(agentId);
+                    if (index < 0) {
+                      return;
+                    }
+                    const modelEntry = resolveAgentModelFormEntry(index);
+                    const { basePath: basePathEntry, existing } = modelEntry;
+                    if (!modelId) {
+                      removeConfigFormValue(state, basePathEntry);
+                    } else if (
+                      existing &&
+                      typeof existing === "object" &&
+                      !Array.isArray(existing)
+                    ) {
+                      const fallbacks = (existing as { fallbacks?: unknown }).fallbacks;
+                      const next = {
+                        primary: modelId,
+                        ...(Array.isArray(fallbacks) ? { fallbacks } : {}),
+                      };
+                      updateConfigFormValue(state, basePathEntry, next);
+                    } else {
+                      updateConfigFormValue(state, basePathEntry, modelId);
+                    }
+                    void refreshVisibleToolsEffectiveForCurrentSession(state);
+                  },
+                  onThinkingDefaultChange: (agentId, level) => {
+                    const index = level ? ensureAgentIndex(agentId) : findAgentIndex(agentId);
+                    if (index < 0) {
+                      return;
+                    }
+                    const path = ["agents", "list", index, "thinkingDefault"] as Array<
+                      string | number
+                    >;
+                    if (!level) {
+                      removeConfigFormValue(state, path);
+                    } else {
+                      updateConfigFormValue(state, path, level);
+                    }
+                  },
+                  onModelFallbacksChange: (agentId, fallbacks) => {
+                    const normalized = normalizeStringEntries(fallbacks);
+                    const currentConfig = getCurrentConfigValue();
+                    const resolvedConfig = resolveAgentConfig(currentConfig, agentId);
+                    const effectivePrimary =
+                      resolveModelPrimary(resolvedConfig.entry?.model) ??
+                      resolveModelPrimary(resolvedConfig.defaults?.model);
+                    const effectiveFallbacks = resolveEffectiveModelFallbacks(
+                      resolvedConfig.entry?.model,
+                      resolvedConfig.defaults?.model,
+                    );
+                    const index =
+                      normalized.length > 0
+                        ? effectivePrimary
+                          ? ensureAgentIndex(agentId)
+                          : -1
+                        : (effectiveFallbacks?.length ?? 0) > 0 || findAgentIndex(agentId) >= 0
+                          ? ensureAgentIndex(agentId)
+                          : -1;
+                    if (index < 0) {
+                      return;
+                    }
+                    const { basePath: basePathResult, existing } =
+                      resolveAgentModelFormEntry(index);
+                    const resolvePrimary = () => {
+                      if (typeof existing === "string") {
+                        return existing.trim() || null;
+                      }
+                      if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+                        const primary = (existing as { primary?: unknown }).primary;
+                        if (typeof primary === "string") {
+                          const trimmed = primary.trim();
+                          return trimmed || null;
+                        }
+                      }
+                      return null;
                     };
-                    updateConfigFormValue(state, basePathEntry, next);
-                  } else {
-                    updateConfigFormValue(state, basePathEntry, modelId);
-                  }
-                  void refreshVisibleToolsEffectiveForCurrentSession(state);
-                },
-                onThinkingDefaultChange: (agentId, level) => {
-                  const index = level ? ensureAgentIndex(agentId) : findAgentIndex(agentId);
-                  if (index < 0) {
-                    return;
-                  }
-                  const path = ["agents", "list", index, "thinkingDefault"] as Array<
-                    string | number
-                  >;
-                  if (!level) {
-                    removeConfigFormValue(state, path);
-                  } else {
-                    updateConfigFormValue(state, path, level);
-                  }
-                },
-                onModelFallbacksChange: (agentId, fallbacks) => {
-                  const normalized = normalizeStringEntries(fallbacks);
-                  const currentConfig = getCurrentConfigValue();
-                  const resolvedConfig = resolveAgentConfig(currentConfig, agentId);
-                  const effectivePrimary =
-                    resolveModelPrimary(resolvedConfig.entry?.model) ??
-                    resolveModelPrimary(resolvedConfig.defaults?.model);
-                  const effectiveFallbacks = resolveEffectiveModelFallbacks(
-                    resolvedConfig.entry?.model,
-                    resolvedConfig.defaults?.model,
-                  );
-                  const index =
-                    normalized.length > 0
-                      ? effectivePrimary
-                        ? ensureAgentIndex(agentId)
-                        : -1
-                      : (effectiveFallbacks?.length ?? 0) > 0 || findAgentIndex(agentId) >= 0
-                        ? ensureAgentIndex(agentId)
-                        : -1;
-                  if (index < 0) {
-                    return;
-                  }
-                  const { basePath: basePathResult, existing } = resolveAgentModelFormEntry(index);
-                  const resolvePrimary = () => {
-                    if (typeof existing === "string") {
-                      return existing.trim() || null;
-                    }
-                    if (existing && typeof existing === "object" && !Array.isArray(existing)) {
-                      const primary = (existing as { primary?: unknown }).primary;
-                      if (typeof primary === "string") {
-                        const trimmed = primary.trim();
-                        return trimmed || null;
+                    const primary = resolvePrimary() ?? effectivePrimary;
+                    if (normalized.length === 0) {
+                      if (primary) {
+                        updateConfigFormValue(state, basePathResult, primary);
+                      } else {
+                        removeConfigFormValue(state, basePathResult);
                       }
+                      return;
                     }
-                    return null;
-                  };
-                  const primary = resolvePrimary() ?? effectivePrimary;
-                  if (normalized.length === 0) {
-                    if (primary) {
-                      updateConfigFormValue(state, basePathResult, primary);
+                    if (!primary) {
+                      return;
+                    }
+                    updateConfigFormValue(state, basePathResult, {
+                      primary,
+                      fallbacks: normalized,
+                    });
+                  },
+                  onSetDefault: (agentId) => {
+                    stageDefaultAgentConfigEntry(state, agentId);
+                  },
+                }),
+              )
+            : nothing
+        }
+        ${
+          state.tab === "skills"
+            ? renderLazyView(lazySkills, (m) =>
+                m.renderSkills({
+                  connected: state.connected,
+                  loading: state.skillsLoading,
+                  report: state.skillsReport,
+                  agentsList: state.agentsList,
+                  selectedAgentId: state.skillsAgentId ?? state.agentsList?.defaultId ?? null,
+                  error: state.skillsError,
+                  filter: state.skillsFilter,
+                  statusFilter: state.skillsStatusFilter,
+                  edits: state.skillEdits,
+                  messages: state.skillMessages,
+                  operation: state.skillOperation,
+                  detailKey: state.skillsDetailKey,
+                  detailTab: state.skillsDetailTab,
+                  clawhubVerdicts: state.clawhubVerdicts,
+                  clawhubVerdictsLoading: state.clawhubVerdictsLoading,
+                  clawhubVerdictsError: state.clawhubVerdictsError,
+                  skillCardContents: state.skillCardContents,
+                  skillCardLoadingKey: state.skillCardLoadingKey,
+                  skillCardErrors: state.skillCardErrors,
+                  clawhubQuery: state.clawhubSearchQuery,
+                  clawhubResults: state.clawhubSearchResults,
+                  clawhubSearchLoading: state.clawhubSearchLoading,
+                  clawhubSearchError: state.clawhubSearchError,
+                  clawhubDetail: state.clawhubDetail,
+                  clawhubDetailSlug: state.clawhubDetailSlug,
+                  clawhubDetailLoading: state.clawhubDetailLoading,
+                  clawhubDetailError: state.clawhubDetailError,
+                  clawhubInstallMessage: state.clawhubInstallMessage,
+                  onAgentChange: (agentId) => {
+                    setSkillsAgentId(state, agentId);
+                    void loadSkills(state, { clearMessages: true });
+                  },
+                  onFilterChange: (next) => (state.skillsFilter = next),
+                  onStatusFilterChange: (next) => (state.skillsStatusFilter = next),
+                  onRefresh: () => {
+                    void (async () => {
+                      await loadAgents(state);
+                      reconcileSkillsAgentId(state, state.agentsList);
+                      await loadSkills(state, { clearMessages: true });
+                    })();
+                  },
+                  onToggle: (key, enabled) => void updateSkillEnabled(state, key, enabled),
+                  onEdit: (key, value) => updateSkillEdit(state, key, value),
+                  onSaveKey: (key) => void saveSkillApiKey(state, key),
+                  onInstall: (skillKey, name, installId) =>
+                    void installSkill(state, skillKey, name, installId),
+                  onDetailOpen: (key) => {
+                    state.skillsDetailKey = key;
+                    state.skillsDetailTab = "overview";
+                  },
+                  onDetailClose: () => (state.skillsDetailKey = null),
+                  onDetailTabChange: (tab) => {
+                    state.skillsDetailTab = tab;
+                    if (tab === "card" && state.skillsDetailKey) {
+                      void loadSkillCard(state, state.skillsDetailKey);
+                    }
+                  },
+                  onClawHubQueryChange: (query) => {
+                    setClawHubSearchQuery(state, query);
+                    if (clawhubSearchTimer) {
+                      clearTimeout(clawhubSearchTimer);
+                    }
+                    clawhubSearchTimer = setTimeout(() => {
+                      void searchClawHub(state, query);
+                    }, 300);
+                  },
+                  onClawHubDetailOpen: (slug) => void loadClawHubDetail(state, slug),
+                  onClawHubDetailClose: () => closeClawHubDetail(state),
+                  onClawHubInstall: (slug, acknowledgeClawHubRisk, version) =>
+                    void installFromClawHub(state, slug, acknowledgeClawHubRisk, version),
+                }),
+              )
+            : nothing
+        }
+        ${
+          state.tab === "skillForge"
+            ? renderLazyView(lazySkillForge, (m) => {
+                return m.renderSkillForge({
+                  skillForgeLoading: state.skillForgeLoading,
+                  skillForgeLoaded: state.skillForgeLoaded,
+                  skillForgeError: state.skillForgeError,
+                  skillForgeStatus: state.skillForgeStatus,
+                  skillForgeSelectedName: state.skillForgeSelectedName,
+                  skillForgeRunBusy: state.skillForgeRunBusy,
+                  skillForgeActionBusy: state.skillForgeActionBusy,
+                  skillForgeActionNotice: state.skillForgeActionNotice,
+                  skillForgeFilter: state.skillForgeFilter,
+                  skillForgeQuery: state.skillForgeQuery,
+                  skillForgeMode: state.skillForgeMode,
+                  skillForgeQueueWidth: state.skillForgeQueueWidth,
+                  onRunPipeline: () => void runForgePipeline(state),
+                  onPromote: (name: string) => void promoteSkill(state, name),
+                  onRetire: (name: string) => void retireSkill(state, name),
+                  onDecaySweep: () => void runDecaySweep(state),
+                  onSelect: (name: string) => selectSkillForge(state, name),
+                  onFilterChange: (filter) => {
+                    state.skillForgeFilter = filter;
+                  },
+                  onQueryChange: (query) => {
+                    state.skillForgeQuery = query;
+                  },
+                  onModeChange: (mode) => setSkillForgeModeLocal(state, mode),
+                  onQueueWidthChange: (width) => (state.skillForgeQueueWidth = width),
+                });
+              })
+            : nothing
+        }
+        ${
+          state.tab === "nodes"
+            ? renderLazyView(lazyNodes, (m) =>
+                m.renderNodes({
+                  loading: state.nodesLoading,
+                  nodes: state.nodes,
+                  devicesLoading: state.devicesLoading,
+                  devicesError: state.devicesError,
+                  devicesList: state.devicesList,
+                  configForm:
+                    state.configForm ??
+                    (state.configSnapshot?.config as Record<string, unknown> | null),
+                  configLoading: state.configLoading,
+                  configSaving: state.configSaving,
+                  configDirty: state.configFormDirty,
+                  configFormMode: state.configFormMode,
+                  execApprovalsLoading: state.execApprovalsLoading,
+                  execApprovalsSaving: state.execApprovalsSaving,
+                  execApprovalsDirty: state.execApprovalsDirty,
+                  execApprovalsSnapshot: state.execApprovalsSnapshot,
+                  execApprovalsForm: state.execApprovalsForm,
+                  execApprovalsSelectedAgent: state.execApprovalsSelectedAgent,
+                  execApprovalsTarget: state.execApprovalsTarget,
+                  execApprovalsTargetNodeId: state.execApprovalsTargetNodeId,
+                  onRefresh: () => void loadNodes(state),
+                  onDevicesRefresh: () => void loadDevices(state),
+                  onDeviceApprove: (requestId) => void approveDevicePairing(state, requestId),
+                  onDeviceReject: (requestId) => void rejectDevicePairing(state, requestId),
+                  onDeviceRotate: (deviceId: string, role: string, scopes?: string[]) =>
+                    void rotateDeviceToken(state, { deviceId, role, scopes }),
+                  onDeviceRevoke: (deviceId, role) =>
+                    void revokeDeviceToken(state, { deviceId, role }),
+                  onDeviceRemove: (deviceId) => void removePairedDeviceEntry(state, deviceId),
+                  onRemoveOtherDevices: () => void removeOtherPairedDevices(state),
+                  onLoadConfig: () => void loadConfig(state, { discardPendingChanges: true }),
+                  onLoadExecApprovals: () => {
+                    const target =
+                      state.execApprovalsTarget === "node" && state.execApprovalsTargetNodeId
+                        ? { kind: "node" as const, nodeId: state.execApprovalsTargetNodeId }
+                        : { kind: "gateway" as const };
+                    void loadExecApprovals(state, target);
+                  },
+                  onBindDefault: (nodeId) => {
+                    if (nodeId) {
+                      updateConfigFormValue(state, ["tools", "exec", "node"], nodeId);
                     } else {
-                      removeConfigFormValue(state, basePathResult);
+                      removeConfigFormValue(state, ["tools", "exec", "node"]);
                     }
-                    return;
-                  }
-                  if (!primary) {
-                    return;
-                  }
-                  updateConfigFormValue(state, basePathResult, { primary, fallbacks: normalized });
-                },
-                onSetDefault: (agentId) => {
-                  stageDefaultAgentConfigEntry(state, agentId);
-                },
-              }),
-            )
-          : nothing}
-        ${state.tab === "skills"
-          ? renderLazyView(lazySkills, (m) =>
-              m.renderSkills({
-                connected: state.connected,
-                loading: state.skillsLoading,
-                report: state.skillsReport,
-                agentsList: state.agentsList,
-                selectedAgentId: state.skillsAgentId ?? state.agentsList?.defaultId ?? null,
-                error: state.skillsError,
-                filter: state.skillsFilter,
-                statusFilter: state.skillsStatusFilter,
-                edits: state.skillEdits,
-                messages: state.skillMessages,
-                operation: state.skillOperation,
-                detailKey: state.skillsDetailKey,
-                detailTab: state.skillsDetailTab,
-                clawhubVerdicts: state.clawhubVerdicts,
-                clawhubVerdictsLoading: state.clawhubVerdictsLoading,
-                clawhubVerdictsError: state.clawhubVerdictsError,
-                skillCardContents: state.skillCardContents,
-                skillCardLoadingKey: state.skillCardLoadingKey,
-                skillCardErrors: state.skillCardErrors,
-                clawhubQuery: state.clawhubSearchQuery,
-                clawhubResults: state.clawhubSearchResults,
-                clawhubSearchLoading: state.clawhubSearchLoading,
-                clawhubSearchError: state.clawhubSearchError,
-                clawhubDetail: state.clawhubDetail,
-                clawhubDetailSlug: state.clawhubDetailSlug,
-                clawhubDetailLoading: state.clawhubDetailLoading,
-                clawhubDetailError: state.clawhubDetailError,
-                clawhubInstallMessage: state.clawhubInstallMessage,
-                onAgentChange: (agentId) => {
-                  setSkillsAgentId(state, agentId);
-                  void loadSkills(state, { clearMessages: true });
-                },
-                onFilterChange: (next) => (state.skillsFilter = next),
-                onStatusFilterChange: (next) => (state.skillsStatusFilter = next),
-                onRefresh: () => {
-                  void (async () => {
-                    await loadAgents(state);
-                    reconcileSkillsAgentId(state, state.agentsList);
-                    await loadSkills(state, { clearMessages: true });
-                  })();
-                },
-                onToggle: (key, enabled) => void updateSkillEnabled(state, key, enabled),
-                onEdit: (key, value) => updateSkillEdit(state, key, value),
-                onSaveKey: (key) => void saveSkillApiKey(state, key),
-                onInstall: (skillKey, name, installId) =>
-                  void installSkill(state, skillKey, name, installId),
-                onDetailOpen: (key) => {
-                  state.skillsDetailKey = key;
-                  state.skillsDetailTab = "overview";
-                },
-                onDetailClose: () => (state.skillsDetailKey = null),
-                onDetailTabChange: (tab) => {
-                  state.skillsDetailTab = tab;
-                  if (tab === "card" && state.skillsDetailKey) {
-                    void loadSkillCard(state, state.skillsDetailKey);
-                  }
-                },
-                onClawHubQueryChange: (query) => {
-                  setClawHubSearchQuery(state, query);
-                  if (clawhubSearchTimer) {
-                    clearTimeout(clawhubSearchTimer);
-                  }
-                  clawhubSearchTimer = setTimeout(() => {
-                    void searchClawHub(state, query);
-                  }, 300);
-                },
-                onClawHubDetailOpen: (slug) => void loadClawHubDetail(state, slug),
-                onClawHubDetailClose: () => closeClawHubDetail(state),
-                onClawHubInstall: (slug, acknowledgeClawHubRisk, version) =>
-                  void installFromClawHub(state, slug, acknowledgeClawHubRisk, version),
-              }),
-            )
-          : nothing}
-        ${state.tab === "skillForge"
-          ? renderLazyView(lazySkillForge, (m) => {
-              return m.renderSkillForge({
-                skillForgeLoading: state.skillForgeLoading,
-                skillForgeLoaded: state.skillForgeLoaded,
-                skillForgeError: state.skillForgeError,
-                skillForgeStatus: state.skillForgeStatus,
-                skillForgeSelectedName: state.skillForgeSelectedName,
-                skillForgeRunBusy: state.skillForgeRunBusy,
-                skillForgeActionBusy: state.skillForgeActionBusy,
-                skillForgeActionNotice: state.skillForgeActionNotice,
-                skillForgeFilter: state.skillForgeFilter,
-                skillForgeQuery: state.skillForgeQuery,
-                skillForgeMode: state.skillForgeMode,
-                skillForgeQueueWidth: state.skillForgeQueueWidth,
-                onRunPipeline: () => void runForgePipeline(state),
-                onPromote: (name: string) => void promoteSkill(state, name),
-                onRetire: (name: string) => void retireSkill(state, name),
-                onDecaySweep: () => void runDecaySweep(state),
-                onSelect: (name: string) => selectSkillForge(state, name),
-                onFilterChange: (filter) => {
-                  state.skillForgeFilter = filter;
-                },
-                onQueryChange: (query) => {
-                  state.skillForgeQuery = query;
-                },
-                onModeChange: (mode) => setSkillForgeModeLocal(state, mode),
-                onQueueWidthChange: (width) => (state.skillForgeQueueWidth = width),
-              });
-            })
-          : nothing}
-        ${state.tab === "nodes"
-          ? renderLazyView(lazyNodes, (m) =>
-              m.renderNodes({
-                loading: state.nodesLoading,
-                nodes: state.nodes,
-                devicesLoading: state.devicesLoading,
-                devicesError: state.devicesError,
-                devicesList: state.devicesList,
-                configForm:
-                  state.configForm ??
-                  (state.configSnapshot?.config as Record<string, unknown> | null),
-                configLoading: state.configLoading,
-                configSaving: state.configSaving,
-                configDirty: state.configFormDirty,
-                configFormMode: state.configFormMode,
-                execApprovalsLoading: state.execApprovalsLoading,
-                execApprovalsSaving: state.execApprovalsSaving,
-                execApprovalsDirty: state.execApprovalsDirty,
-                execApprovalsSnapshot: state.execApprovalsSnapshot,
-                execApprovalsForm: state.execApprovalsForm,
-                execApprovalsSelectedAgent: state.execApprovalsSelectedAgent,
-                execApprovalsTarget: state.execApprovalsTarget,
-                execApprovalsTargetNodeId: state.execApprovalsTargetNodeId,
-                onRefresh: () => void loadNodes(state),
-                onDevicesRefresh: () => void loadDevices(state),
-                onDeviceApprove: (requestId) => void approveDevicePairing(state, requestId),
-                onDeviceReject: (requestId) => void rejectDevicePairing(state, requestId),
-                onDeviceRotate: (deviceId: string, role: string, scopes?: string[]) =>
-                  void rotateDeviceToken(state, { deviceId, role, scopes }),
-                onDeviceRevoke: (deviceId, role) =>
-                  void revokeDeviceToken(state, { deviceId, role }),
-                onDeviceRemove: (deviceId) => void removePairedDeviceEntry(state, deviceId),
-                onRemoveOtherDevices: () => void removeOtherPairedDevices(state),
-                onLoadConfig: () => void loadConfig(state, { discardPendingChanges: true }),
-                onLoadExecApprovals: () => {
-                  const target =
-                    state.execApprovalsTarget === "node" && state.execApprovalsTargetNodeId
-                      ? { kind: "node" as const, nodeId: state.execApprovalsTargetNodeId }
-                      : { kind: "gateway" as const };
-                  void loadExecApprovals(state, target);
-                },
-                onBindDefault: (nodeId) => {
-                  if (nodeId) {
-                    updateConfigFormValue(state, ["tools", "exec", "node"], nodeId);
-                  } else {
-                    removeConfigFormValue(state, ["tools", "exec", "node"]);
-                  }
-                },
-                onBindAgent: (agentIndex, nodeId) => {
-                  const basePathLocal = ["agents", "list", agentIndex, "tools", "exec", "node"];
-                  if (nodeId) {
-                    updateConfigFormValue(state, basePathLocal, nodeId);
-                  } else {
-                    removeConfigFormValue(state, basePathLocal);
-                  }
-                },
-                onSaveBindings: () => void saveConfig(state),
-                onExecApprovalsTargetChange: (kind, nodeId) => {
-                  state.execApprovalsTarget = kind;
-                  state.execApprovalsTargetNodeId = nodeId;
-                  state.execApprovalsSnapshot = null;
-                  state.execApprovalsForm = null;
-                  state.execApprovalsDirty = false;
-                  state.execApprovalsSelectedAgent = null;
-                },
-                onExecApprovalsSelectAgent: (agentId) => {
-                  state.execApprovalsSelectedAgent = agentId;
-                },
-                onExecApprovalsPatch: (path, value) =>
-                  updateExecApprovalsFormValue(state, path, value),
-                onExecApprovalsRemove: (path) => removeExecApprovalsFormValue(state, path),
-                onSaveExecApprovals: () => {
-                  const target =
-                    state.execApprovalsTarget === "node" && state.execApprovalsTargetNodeId
-                      ? { kind: "node" as const, nodeId: state.execApprovalsTargetNodeId }
-                      : { kind: "gateway" as const };
-                  void saveExecApprovals(state, target);
-                },
-              }),
-            )
-          : nothing}
+                  },
+                  onBindAgent: (agentIndex, nodeId) => {
+                    const basePathLocal = ["agents", "list", agentIndex, "tools", "exec", "node"];
+                    if (nodeId) {
+                      updateConfigFormValue(state, basePathLocal, nodeId);
+                    } else {
+                      removeConfigFormValue(state, basePathLocal);
+                    }
+                  },
+                  onSaveBindings: () => void saveConfig(state),
+                  onExecApprovalsTargetChange: (kind, nodeId) => {
+                    state.execApprovalsTarget = kind;
+                    state.execApprovalsTargetNodeId = nodeId;
+                    state.execApprovalsSnapshot = null;
+                    state.execApprovalsForm = null;
+                    state.execApprovalsDirty = false;
+                    state.execApprovalsSelectedAgent = null;
+                  },
+                  onExecApprovalsSelectAgent: (agentId) => {
+                    state.execApprovalsSelectedAgent = agentId;
+                  },
+                  onExecApprovalsPatch: (path, value) =>
+                    updateExecApprovalsFormValue(state, path, value),
+                  onExecApprovalsRemove: (path) => removeExecApprovalsFormValue(state, path),
+                  onSaveExecApprovals: () => {
+                    const target =
+                      state.execApprovalsTarget === "node" && state.execApprovalsTargetNodeId
+                        ? { kind: "node" as const, nodeId: state.execApprovalsTargetNodeId }
+                        : { kind: "gateway" as const };
+                    void saveExecApprovals(state, target);
+                  },
+                }),
+              )
+            : nothing
+        }
         ${(() => {
           // Scan both history messages AND live tool-stream messages
           // so active-file detection works during a running agent turn.
@@ -4333,490 +4401,508 @@ export function renderApp(state: AppViewState) {
 
           return nothing;
         })()}
-        ${state.tab === "chat"
-          ? html`
-              ${renderChatTabBar(state, {
-                onSwitchSession: (next) => {
-                  switchChatSession(state, next);
-                  savePersistedTabs(state.chatOpenSessionTabs, next);
-                },
-                onNewSession: () => void createChatSession(state),
-                onCloseTab: (key) => {
-                  state.chatOpenSessionTabs = state.chatOpenSessionTabs.filter((k) => k !== key);
-                  if (key === state.sessionKey) {
-                    const remaining = state.chatOpenSessionTabs;
-                    const lastRemaining = remaining[remaining.length - 1];
-                    if (lastRemaining !== undefined) {
-                      switchChatSession(state, lastRemaining);
+        ${
+          state.tab === "chat"
+            ? html`
+                ${renderChatTabBar(state, {
+                  onSwitchSession: (next) => {
+                    switchChatSession(state, next);
+                    savePersistedTabs(state.chatOpenSessionTabs, next);
+                  },
+                  onNewSession: () => void createChatSession(state),
+                  onCloseTab: (key) => {
+                    state.chatOpenSessionTabs = state.chatOpenSessionTabs.filter((k) => k !== key);
+                    if (key === state.sessionKey) {
+                      const remaining = state.chatOpenSessionTabs;
+                      const lastRemaining = remaining[remaining.length - 1];
+                      if (lastRemaining !== undefined) {
+                        switchChatSession(state, lastRemaining);
+                      }
                     }
-                  }
-                  // Drop the closed session's saved runtime (after any switch, which
-                  // would otherwise re-save it) so reopening it later loads fresh
-                  // instead of restoring a stale/finished run's phantom state.
-                  if (state.chatRuntimeBySession) {
-                    delete state.chatRuntimeBySession[key];
-                  }
-                  savePersistedTabs(state.chatOpenSessionTabs, state.sessionKey);
-                },
-                onReorderTabs: (reordered) => {
-                  state.chatOpenSessionTabs = reordered;
-                  savePersistedTabs(reordered, state.sessionKey);
-                },
-              })}
-              ${renderMeasured(
-                state,
-                "chat",
-                {
-                  messageCount: state.chatMessages.length,
-                  toolMessageCount: state.chatToolMessages.length,
-                  streamSegmentCount: state.chatStreamSegments.length,
-                  queueCount: state.chatQueue.length,
-                },
-                () =>
-                  renderChat({
-                    sessionKey: state.sessionKey,
-                    onSessionKeyChange: (next) => {
-                      switchChatSession(state, next);
-                    },
-                    thinkingLevel: state.chatThinkingLevel,
-                    showThinking,
-                    showToolCalls,
-                    loading: state.chatLoading,
-                    sending: state.chatSending,
-                    runId: state.chatRunId,
-                    compactionStatus: state.compactionStatus,
-                    fallbackStatus: state.fallbackStatus,
-                    liveUsage: state.chatLiveUsage,
-                    assistantAvatarUrl: chatAgentAvatar,
-                    messages: state.chatMessages,
-                    sideResult: state.chatSideResult,
-                    toolMessages: state.chatToolMessages,
-                    streamSegments: state.chatStreamSegments,
-                    stream: state.chatStream,
-                    streamStartedAt: state.chatStreamStartedAt,
-                    sendStartedAt: state.chatSendStartedAt ?? null,
-                    thinkingStream: state.chatThinkingStream,
-                    thinkingStreamStartedAt: state.chatThinkingStreamStartedAt,
-                    draft: state.chatMessage,
-                    queue: state.chatQueue,
-                    realtimeTalkActive: state.realtimeTalkActive,
-                    realtimeTalkStatus: state.realtimeTalkStatus,
-                    realtimeTalkDetail: state.realtimeTalkDetail,
-                    realtimeTalkTranscript: state.realtimeTalkTranscript,
-                    realtimeTalkConversation: state.realtimeTalkConversation,
-                    realtimeTalkOptionsOpen: state.realtimeTalkOptionsOpen,
-                    realtimeTalkOptions: state.realtimeTalkOptions,
-                    connected: state.connected,
-                    canSend: state.connected,
-                    disabledReason: chatDisabledReason,
-                    error: chatViewError,
-                    runStatus: state.chatRunStatus,
-                    onDismissError: () => dismissChatError(state),
-                    sessions: state.sessionsResult,
-                    composerControls: renderGuardedChatControls(state),
-                    workspaceFiles: {
-                      agentId: chatAgentId,
-                      list:
-                        chatWorkspaceFiles.list?.agentId === chatAgentId
-                          ? chatWorkspaceFiles.list
+                    // Drop the closed session's saved runtime (after any switch, which
+                    // would otherwise re-save it) so reopening it later loads fresh
+                    // instead of restoring a stale/finished run's phantom state.
+                    if (state.chatRuntimeBySession) {
+                      delete state.chatRuntimeBySession[key];
+                    }
+                    savePersistedTabs(state.chatOpenSessionTabs, state.sessionKey);
+                  },
+                  onReorderTabs: (reordered) => {
+                    state.chatOpenSessionTabs = reordered;
+                    savePersistedTabs(reordered, state.sessionKey);
+                  },
+                })}
+                ${renderMeasured(
+                  state,
+                  "chat",
+                  {
+                    messageCount: state.chatMessages.length,
+                    toolMessageCount: state.chatToolMessages.length,
+                    streamSegmentCount: state.chatStreamSegments.length,
+                    queueCount: state.chatQueue.length,
+                  },
+                  () =>
+                    renderChat({
+                      sessionKey: state.sessionKey,
+                      onSessionKeyChange: (next) => {
+                        switchChatSession(state, next);
+                      },
+                      thinkingLevel: state.chatThinkingLevel,
+                      showThinking,
+                      showToolCalls,
+                      loading: state.chatLoading,
+                      sending: state.chatSending,
+                      runId: state.chatRunId,
+                      compactionStatus: state.compactionStatus,
+                      fallbackStatus: state.fallbackStatus,
+                      liveUsage: state.chatLiveUsage,
+                      assistantAvatarUrl: chatAgentAvatar,
+                      messages: state.chatMessages,
+                      sideResult: state.chatSideResult,
+                      toolMessages: state.chatToolMessages,
+                      streamSegments: state.chatStreamSegments,
+                      stream: state.chatStream,
+                      streamStartedAt: state.chatStreamStartedAt,
+                      sendStartedAt: state.chatSendStartedAt ?? null,
+                      thinkingStream: state.chatThinkingStream,
+                      thinkingStreamStartedAt: state.chatThinkingStreamStartedAt,
+                      draft: state.chatMessage,
+                      queue: state.chatQueue,
+                      realtimeTalkActive: state.realtimeTalkActive,
+                      realtimeTalkStatus: state.realtimeTalkStatus,
+                      realtimeTalkDetail: state.realtimeTalkDetail,
+                      realtimeTalkTranscript: state.realtimeTalkTranscript,
+                      realtimeTalkConversation: state.realtimeTalkConversation,
+                      realtimeTalkOptionsOpen: state.realtimeTalkOptionsOpen,
+                      realtimeTalkOptions: state.realtimeTalkOptions,
+                      connected: state.connected,
+                      canSend: state.connected,
+                      disabledReason: chatDisabledReason,
+                      error: chatViewError,
+                      runStatus: state.chatRunStatus,
+                      backgroundProcesses: state.chatBackgroundProcesses,
+                      onDismissError: () => dismissChatError(state),
+                      sessions: state.sessionsResult,
+                      composerControls: renderGuardedChatControls(state),
+                      workspaceFiles: {
+                        agentId: chatAgentId,
+                        list:
+                          chatWorkspaceFiles.list?.agentId === chatAgentId
+                            ? chatWorkspaceFiles.list
+                            : null,
+                        loading: chatWorkspaceFiles.loading,
+                        error: chatWorkspaceFiles.error,
+                        activeName: chatWorkspaceFiles.activeName,
+                        activeFile: chatWorkspaceFiles.list?.workspace
+                          ? resolveActiveFileFromMessages(
+                              [...state.chatMessages, ...state.chatToolMessages],
+                              chatWorkspaceFiles.list.workspace,
+                            )
                           : null,
-                      loading: chatWorkspaceFiles.loading,
-                      error: chatWorkspaceFiles.error,
-                      activeName: chatWorkspaceFiles.activeName,
-                      activeFile: chatWorkspaceFiles.list?.workspace
-                        ? resolveActiveFileFromMessages(
-                            [...state.chatMessages, ...state.chatToolMessages],
-                            chatWorkspaceFiles.list.workspace,
-                          )
-                        : null,
-                      activeDirFiles: chatWorkspaceFiles.activeDirFiles,
-                      onRefresh: refreshChatWorkspaceFiles,
-                      onOpenFile: openChatWorkspaceFile,
-                    },
-                    autoExpandToolCalls: false,
-                    onRefresh: () => {
-                      state.chatSideResult = null;
-                      state.resetToolStream();
-                      void refreshChat(state, { awaitHistory: true, scheduleScroll: false });
-                    },
-                    onChatScroll: (event) => state.handleChatScroll(event),
-                    getDraft: () => state.chatMessage,
-                    onDraftChange: (next) => state.handleChatDraftChange(next),
-                    onRequestUpdate: requestHostUpdate,
-                    onHistoryKeydown: (input) => state.handleChatInputHistoryKey(input),
-                    attachments: state.chatAttachments,
-                    onAttachmentsChange: (next) => (state.chatAttachments = next),
-                    onSend: () => void state.handleSendChat(),
-                    onCompact: () => void state.handleSendChat("/compact", { restoreDraft: true }),
-                    onOpenSessionCheckpoints: () => {
-                      state.sessionsExpandedCheckpointKey = state.sessionKey;
-                      state.setTab("sessions" as import("./navigation.ts").Tab);
-                      void loadSessions(state, {
-                        ...createChatSessionsLoadOverrides(state),
-                        ...scopedAgentListParamsForSession(state, state.sessionKey),
-                      });
-                    },
-                    onToggleRealtimeTalk: () => void state.toggleRealtimeTalk(),
-                    onToggleRealtimeTalkOptions: () => {
-                      state.realtimeTalkOptionsOpen = !state.realtimeTalkOptionsOpen;
-                    },
-                    onRealtimeTalkOptionsChange: (next) => state.updateRealtimeTalkOptions(next),
-                    canAbort: hasAbortableSessionRun(state),
-                    onAbort: () => void state.handleAbortChat({ preserveDraft: true }),
-                    onQueueRemove: (id) => state.removeQueuedMessage(id),
-                    onQueueRetry: (id) => void state.retryQueuedChatMessage(id),
-                    onQueueSteer: (id) => void state.steerQueuedChatMessage(id),
-                    onDismissSideResult: () => {
-                      state.chatSideResult = null;
-                    },
-                    onNewSession: () => void createChatSession(state),
-                    onClearHistory: runUiTask(async () => {
-                      if (!state.client || !state.connected) {
-                        return;
-                      }
-                      if (!confirmDestructiveSessionReset(state)) {
-                        return;
-                      }
-                      const hadActiveRun = hasAbortableSessionRun(state);
-                      try {
-                        await state.client.request("sessions.reset", {
-                          key: state.sessionKey,
-                          ...scopedAgentParamsForSession(state, state.sessionKey),
-                        });
-                        state.chatMessages = [];
+                        activeDirFiles: chatWorkspaceFiles.activeDirFiles,
+                        onRefresh: refreshChatWorkspaceFiles,
+                        onOpenFile: openChatWorkspaceFile,
+                      },
+                      autoExpandToolCalls: false,
+                      onRefresh: () => {
                         state.chatSideResult = null;
-                        reconcileChatRunLifecycle(
-                          state as unknown as Parameters<typeof reconcileChatRunLifecycle>[0],
-                          {
-                            outcome: hadActiveRun ? "interrupted" : undefined,
-                            sessionStatus: "killed",
-                            runId: state.chatRunId,
-                            sessionKey: state.sessionKey,
-                            clearLocalRun: true,
-                            clearChatStream: true,
-                            clearToolStream: true,
-                            clearSideResultTerminalRuns: true,
-                            clearRunStatus: !hadActiveRun,
-                          },
-                        );
-                        await loadChatHistory(state);
-                      } catch (err) {
-                        state.lastError = String(err);
-                        state.chatError = state.lastError;
-                      }
-                    }),
-                    historyHasMore: state.chatHistoryHasMore,
-                    loadingEarlier: state.chatLoadingEarlier,
-                    onLoadEarlier: () => void loadEarlierMessages(state),
-                    historyRenderLimit: state.chatHistoryRenderLimit,
-                    agentsList: state.agentsList,
-                    currentAgentId: chatAgentId,
-                    fullMessageAgentId: scopedAgentParamsForSession(state, state.sessionKey)
-                      .agentId,
-                    onAgentChange: (agentId: string) => {
-                      switchChatSession(state, buildAgentMainSessionKey({ agentId }));
-                    },
-                    onNavigateToAgent: () => {
-                      state.agentsSelectedId = resolvedAgentId;
-                      state.setTab("agents" as import("./navigation.ts").Tab);
-                    },
-                    onSessionSelect: (key: string) => {
-                      switchChatSession(state, key);
-                    },
-                    showNewMessages: state.chatNewMessagesBelow && !state.chatManualRefreshInFlight,
-                    onScrollToBottom: () => state.scrollToBottom(),
-                    // Sidebar props for tool output viewing
-                    sidebarOpen: state.sidebarOpen,
-                    sidebarContent: state.sidebarContent,
-                    sidebarError: state.sidebarError,
-                    splitRatio: state.splitRatio,
-                    canvasPluginSurfaceUrl: state.hello?.pluginSurfaceUrls?.canvas ?? null,
-                    onOpenSidebar: (content) => state.handleOpenSidebar(content),
-                    onCloseSidebar: () => state.handleCloseSidebar(),
-                    onSplitRatioChange: (ratio: number) => state.handleSplitRatioChange(ratio),
-                    assistantName: state.assistantName,
-                    assistantAvatar: chatAgentAvatar,
-                    userName: state.userName ?? null,
-                    userAvatar: state.userAvatar ?? null,
-                    localMediaPreviewRoots: state.localMediaPreviewRoots,
-                    embedSandboxMode: state.embedSandboxMode,
-                    allowExternalEmbedUrls: state.allowExternalEmbedUrls,
-                    assistantAttachmentAuthToken: resolveAssistantAttachmentAuthToken(state),
-                    branchPoints: state.branchPoints,
-                    branchActivePath: state.branchActivePath,
-                    onBranchNavigate: (entryId, direction) => {
-                      void handleBranchNavigate(state, entryId, direction);
-                    },
-                    onBranchFromMessage: (messageId) => {
-                      void (async () => {
+                        state.resetToolStream();
+                        void refreshChat(state, { awaitHistory: true, scheduleScroll: false });
+                      },
+                      onChatScroll: (event) => state.handleChatScroll(event),
+                      getDraft: () => state.chatMessage,
+                      onDraftChange: (next) => state.handleChatDraftChange(next),
+                      onRequestUpdate: requestHostUpdate,
+                      onHistoryKeydown: (input) => state.handleChatInputHistoryKey(input),
+                      attachments: state.chatAttachments,
+                      onAttachmentsChange: (next) => (state.chatAttachments = next),
+                      onSend: () => void state.handleSendChat(),
+                      onCompact: () =>
+                        void state.handleSendChat("/compact", { restoreDraft: true }),
+                      onOpenSessionCheckpoints: () => {
+                        state.sessionsExpandedCheckpointKey = state.sessionKey;
+                        state.setTab("sessions" as import("./navigation.ts").Tab);
+                        void loadSessions(state, {
+                          ...createChatSessionsLoadOverrides(state),
+                          ...scopedAgentListParamsForSession(state, state.sessionKey),
+                        });
+                      },
+                      onToggleRealtimeTalk: () => void state.toggleRealtimeTalk(),
+                      onToggleRealtimeTalkOptions: () => {
+                        state.realtimeTalkOptionsOpen = !state.realtimeTalkOptionsOpen;
+                      },
+                      onRealtimeTalkOptionsChange: (next) => state.updateRealtimeTalkOptions(next),
+                      canAbort: hasAbortableSessionRun(state),
+                      onAbort: () => void state.handleAbortChat({ preserveDraft: true }),
+                      onQueueRemove: (id) => state.removeQueuedMessage(id),
+                      onQueueRetry: (id) => void state.retryQueuedChatMessage(id),
+                      onQueueSteer: (id) => void state.steerQueuedChatMessage(id),
+                      onDismissSideResult: () => {
+                        state.chatSideResult = null;
+                      },
+                      onNewSession: () => void createChatSession(state),
+                      onClearHistory: runUiTask(async () => {
                         if (!state.client || !state.connected) {
                           return;
                         }
-                        try {
-                          await state.client.request("chat.branch", {
-                            sessionKey: state.sessionKey,
-                            messageId,
-                          });
-                        } catch {
-                          // Graceful — branch not supported
-                        }
-                        await Promise.all([
-                          loadChatHistory(state, { startup: false }),
-                          loadBranches(state),
-                        ]);
-                      })();
-                    },
-                    onEditMessage: (text, entryId, restoreFiles) => {
-                      if (!state.client || !state.connected) {
-                        return;
-                      }
-                      // Block a re-entrant Save while this edit's branch+resend is
-                      // still running so chat.branch is not applied twice.
-                      if (editResendInFlight.has(state)) {
-                        return;
-                      }
-                      editResendInFlight.add(state);
-                      // The rollback choice is now made inline in the edit bubble
-                      // (see enterEditMode) and arrives as restoreFiles.
-                      state.chatMessage = "";
-                      // Show the reading indicator immediately: branching plus the
-                      // history reload below can take a few seconds and would
-                      // otherwise leave the thread blank with no feedback.
-                      state.chatSending = true;
-                      state.requestUpdate?.();
-                      void (async () => {
-                        try {
-                          // Rewind to just before the edited message so the old
-                          // version moves to the abandoned branch and the edited
-                          // text replaces it.
-                          await state.client?.request("chat.branch", {
-                            sessionKey: state.sessionKey,
-                            entryId,
-                            mode: "before",
-                            restoreFiles,
-                          });
-                        } catch (err) {
-                          // Without the branch point a resend would duplicate the
-                          // message, so surface the failure and stop.
-                          state.chatSending = false;
-                          state.chatError = String(err);
-                          state.requestUpdate?.();
+                        if (!confirmDestructiveSessionReset(state)) {
                           return;
                         }
-                        // Reload history — this shows only messages up to the branch point
-                        state.chatMessages = [];
-                        state.chatToolMessages = [];
-                        await Promise.all([
-                          loadChatHistory(state, { startup: false }),
-                          loadBranches(state),
-                        ]);
-                        // Hand off to the normal send path so the run id, stream,
-                        // and optimistic user message drive the sending/receiving
-                        // indicators. It re-arms chatSending itself (and early-
-                        // returns if it's already set), so clear ours first.
-                        state.chatSending = false;
-                        await sendChatMessage(state, text, undefined, {
-                          runId: editResendRunId(entryId, text),
+                        const hadActiveRun = hasAbortableSessionRun(state);
+                        try {
+                          await state.client.request("sessions.reset", {
+                            key: state.sessionKey,
+                            ...scopedAgentParamsForSession(state, state.sessionKey),
+                          });
+                          state.chatMessages = [];
+                          state.chatSideResult = null;
+                          reconcileChatRunLifecycle(
+                            state as unknown as Parameters<typeof reconcileChatRunLifecycle>[0],
+                            {
+                              outcome: hadActiveRun ? "interrupted" : undefined,
+                              sessionStatus: "killed",
+                              runId: state.chatRunId,
+                              sessionKey: state.sessionKey,
+                              clearLocalRun: true,
+                              clearChatStream: true,
+                              clearToolStream: true,
+                              clearSideResultTerminalRuns: true,
+                              clearRunStatus: !hadActiveRun,
+                            },
+                          );
+                          await loadChatHistory(state);
+                        } catch (err) {
+                          state.lastError = String(err);
+                          state.chatError = state.lastError;
+                        }
+                      }),
+                      historyHasMore: state.chatHistoryHasMore,
+                      loadingEarlier: state.chatLoadingEarlier,
+                      onLoadEarlier: () => void loadEarlierMessages(state),
+                      historyRenderLimit: state.chatHistoryRenderLimit,
+                      agentsList: state.agentsList,
+                      currentAgentId: chatAgentId,
+                      fullMessageAgentId: scopedAgentParamsForSession(state, state.sessionKey)
+                        .agentId,
+                      onAgentChange: (agentId: string) => {
+                        switchChatSession(state, buildAgentMainSessionKey({ agentId }));
+                      },
+                      onNavigateToAgent: () => {
+                        state.agentsSelectedId = resolvedAgentId;
+                        state.setTab("agents" as import("./navigation.ts").Tab);
+                      },
+                      onSessionSelect: (key: string) => {
+                        switchChatSession(state, key);
+                      },
+                      showNewMessages:
+                        state.chatNewMessagesBelow && !state.chatManualRefreshInFlight,
+                      onScrollToBottom: () => state.scrollToBottom(),
+                      // Sidebar props for tool output viewing
+                      sidebarOpen: state.sidebarOpen,
+                      sidebarContent: state.sidebarContent,
+                      sidebarError: state.sidebarError,
+                      splitRatio: state.splitRatio,
+                      canvasPluginSurfaceUrl: state.hello?.pluginSurfaceUrls?.canvas ?? null,
+                      onOpenSidebar: (content) => state.handleOpenSidebar(content),
+                      onCloseSidebar: () => state.handleCloseSidebar(),
+                      onSplitRatioChange: (ratio: number) => state.handleSplitRatioChange(ratio),
+                      assistantName: state.assistantName,
+                      assistantAvatar: chatAgentAvatar,
+                      userName: state.userName ?? null,
+                      userAvatar: state.userAvatar ?? null,
+                      localMediaPreviewRoots: state.localMediaPreviewRoots,
+                      embedSandboxMode: state.embedSandboxMode,
+                      allowExternalEmbedUrls: state.allowExternalEmbedUrls,
+                      assistantAttachmentAuthToken: resolveAssistantAttachmentAuthToken(state),
+                      branchPoints: state.branchPoints,
+                      branchActivePath: state.branchActivePath,
+                      onBranchNavigate: (entryId, direction) => {
+                        void handleBranchNavigate(state, entryId, direction);
+                      },
+                      onBranchFromMessage: (messageId) => {
+                        void (async () => {
+                          if (!state.client || !state.connected) {
+                            return;
+                          }
+                          try {
+                            await state.client.request("chat.branch", {
+                              sessionKey: state.sessionKey,
+                              messageId,
+                            });
+                          } catch {
+                            // Graceful — branch not supported
+                          }
+                          await Promise.all([
+                            loadChatHistory(state, { startup: false }),
+                            loadBranches(state),
+                          ]);
+                        })();
+                      },
+                      onEditMessage: (text, entryId, restoreFiles) => {
+                        if (!state.client || !state.connected) {
+                          return;
+                        }
+                        // Block a re-entrant Save while this edit's branch+resend is
+                        // still running so chat.branch is not applied twice.
+                        if (editResendInFlight.has(state)) {
+                          return;
+                        }
+                        editResendInFlight.add(state);
+                        // The rollback choice is now made inline in the edit bubble
+                        // (see enterEditMode) and arrives as restoreFiles.
+                        state.chatMessage = "";
+                        // Show the reading indicator immediately: branching plus the
+                        // history reload below can take a few seconds and would
+                        // otherwise leave the thread blank with no feedback.
+                        state.chatSending = true;
+                        state.requestUpdate?.();
+                        void (async () => {
+                          try {
+                            // Rewind to just before the edited message so the old
+                            // version moves to the abandoned branch and the edited
+                            // text replaces it.
+                            await state.client?.request("chat.branch", {
+                              sessionKey: state.sessionKey,
+                              entryId,
+                              mode: "before",
+                              restoreFiles,
+                            });
+                          } catch (err) {
+                            // Without the branch point a resend would duplicate the
+                            // message, so surface the failure and stop.
+                            state.chatSending = false;
+                            state.chatError = String(err);
+                            state.requestUpdate?.();
+                            return;
+                          }
+                          // Reload history — this shows only messages up to the branch point
+                          state.chatMessages = [];
+                          state.chatToolMessages = [];
+                          await Promise.all([
+                            loadChatHistory(state, { startup: false }),
+                            loadBranches(state),
+                          ]);
+                          // Hand off to the normal send path so the run id, stream,
+                          // and optimistic user message drive the sending/receiving
+                          // indicators. It re-arms chatSending itself (and early-
+                          // returns if it's already set), so clear ours first.
+                          state.chatSending = false;
+                          await sendChatMessage(state, text, undefined, {
+                            runId: editResendRunId(entryId, text),
+                          });
+                        })().finally(() => {
+                          editResendInFlight.delete(state);
                         });
-                      })().finally(() => {
-                        editResendInFlight.delete(state);
-                      });
-                    },
-                    basePath: state.basePath ?? "",
+                      },
+                      basePath: state.basePath ?? "",
+                    }),
+                )}
+              `
+            : nothing
+        }
+        ${
+          isSettingsTab(state.tab) &&
+          state.tab !== "debug" &&
+          state.tab !== "logs" &&
+          state.tab !== "vault"
+            ? renderSettingsWorkspace(state, renderConfigTabForActiveTab())
+            : renderConfigTabForActiveTab()
+        }
+        ${
+          state.tab === "debug"
+            ? renderSettingsWorkspace(
+                state,
+                renderLazyView(lazyDebug, (m) =>
+                  m.renderDebug({
+                    loading: state.debugLoading,
+                    status: state.debugStatus,
+                    health: state.debugHealth,
+                    models: state.debugModels,
+                    heartbeat: state.debugHeartbeat,
+                    eventLog: state.eventLog,
+                    methods: (state.hello?.features?.methods ?? []).toSorted(),
+                    callMethod: state.debugCallMethod,
+                    callParams: state.debugCallParams,
+                    callResult: state.debugCallResult,
+                    callError: state.debugCallError,
+                    onCallMethodChange: (next) => (state.debugCallMethod = next),
+                    onCallParamsChange: (next) => (state.debugCallParams = next),
+                    onRefresh: () => void loadDebug(state),
+                    onCall: () => void callDebugMethod(state),
                   }),
-              )}
-            `
-          : nothing}
-        ${isSettingsTab(state.tab) &&
-        state.tab !== "debug" &&
-        state.tab !== "logs" &&
-        state.tab !== "vault"
-          ? renderSettingsWorkspace(state, renderConfigTabForActiveTab())
-          : renderConfigTabForActiveTab()}
-        ${state.tab === "debug"
-          ? renderSettingsWorkspace(
-              state,
-              renderLazyView(lazyDebug, (m) =>
-                m.renderDebug({
-                  loading: state.debugLoading,
-                  status: state.debugStatus,
-                  health: state.debugHealth,
-                  models: state.debugModels,
-                  heartbeat: state.debugHeartbeat,
-                  eventLog: state.eventLog,
-                  methods: (state.hello?.features?.methods ?? []).toSorted(),
-                  callMethod: state.debugCallMethod,
-                  callParams: state.debugCallParams,
-                  callResult: state.debugCallResult,
-                  callError: state.debugCallError,
-                  onCallMethodChange: (next) => (state.debugCallMethod = next),
-                  onCallParamsChange: (next) => (state.debugCallParams = next),
-                  onRefresh: () => void loadDebug(state),
-                  onCall: () => void callDebugMethod(state),
-                }),
-              ),
-            )
-          : nothing}
-        ${state.tab === "logs"
-          ? renderSettingsWorkspace(
-              state,
-              renderLazyView(lazyLogs, (m) =>
-                m.renderLogs({
-                  loading: state.logsLoading,
-                  // Upstream logs view consumes a PanelRefreshStatus; map the fork's
-                  // string logsError into a failed status so the error banner still renders.
-                  status: state.logsError
-                    ? failPanelRefresh(createPanelRefreshStatus(), state.logsError)
-                    : createPanelRefreshStatus(),
-                  file: state.logsFile,
-                  entries: state.logsEntries,
-                  filterText: state.logsFilterText,
-                  levelFilters: state.logsLevelFilters,
-                  autoFollow: state.logsAutoFollow,
-                  truncated: state.logsTruncated,
-                  onFilterTextChange: (next) => (state.logsFilterText = next),
-                  onLevelToggle: (level, enabled) => {
-                    state.logsLevelFilters = { ...state.logsLevelFilters, [level]: enabled };
-                  },
-                  onToggleAutoFollow: (next) => (state.logsAutoFollow = next),
-                  onRefresh: () => void loadLogs(state, { reset: true }),
-                  onExport: (lines, label) => state.exportLogs(lines, label),
-                  onScroll: (event) => state.handleLogsScroll(event),
-                }),
-              ),
-            )
-          : nothing}
+                ),
+              )
+            : nothing
+        }
+        ${
+          state.tab === "logs"
+            ? renderSettingsWorkspace(
+                state,
+                renderLazyView(lazyLogs, (m) =>
+                  m.renderLogs({
+                    loading: state.logsLoading,
+                    // Upstream logs view consumes a PanelRefreshStatus; map the fork's
+                    // string logsError into a failed status so the error banner still renders.
+                    status: state.logsError
+                      ? failPanelRefresh(createPanelRefreshStatus(), state.logsError)
+                      : createPanelRefreshStatus(),
+                    file: state.logsFile,
+                    entries: state.logsEntries,
+                    filterText: state.logsFilterText,
+                    levelFilters: state.logsLevelFilters,
+                    autoFollow: state.logsAutoFollow,
+                    truncated: state.logsTruncated,
+                    onFilterTextChange: (next) => (state.logsFilterText = next),
+                    onLevelToggle: (level, enabled) => {
+                      state.logsLevelFilters = { ...state.logsLevelFilters, [level]: enabled };
+                    },
+                    onToggleAutoFollow: (next) => (state.logsAutoFollow = next),
+                    onRefresh: () => void loadLogs(state, { reset: true }),
+                    onExport: (lines, label) => state.exportLogs(lines, label),
+                    onScroll: (event) => state.handleLogsScroll(event),
+                  }),
+                ),
+              )
+            : nothing
+        }
         ${state.tab === "rsil" ? renderRsil(state) : nothing}
-        ${state.tab === "dreams"
-          ? renderDreaming({
-              active: dreamingOn,
-              selectedAgentId: dreamingSelectedAgentId,
-              agentOptions: dreamingAgentOptions,
-              shortTermCount: state.dreamingStatus?.shortTermCount ?? 0,
-              groundedSignalCount: state.dreamingStatus?.groundedSignalCount ?? 0,
-              totalSignalCount: state.dreamingStatus?.totalSignalCount ?? 0,
-              promotedCount: state.dreamingStatus?.promotedToday ?? 0,
-              promotedTotal: state.dreamingStatus?.promotedTotal ?? 0,
-              lastPromotedCount: state.dreamingStatus?.lastPromotedCount ?? 0,
-              lastPromotedAt: state.dreamingStatus?.lastPromotedAt ?? null,
-              phases: state.dreamingStatus?.phases ?? undefined,
-              shortTermEntries: state.dreamingStatus?.shortTermEntries ?? [],
-              promotedEntries: state.dreamingStatus?.promotedEntries ?? [],
-              dreamingOf: null,
-              nextCycle: dreamingNextCycle,
-              timezone: state.dreamingStatus?.timezone ?? null,
-              statusLoading: state.dreamingStatusLoading,
-              statusError: state.dreamingStatusError,
-              modeSaving: state.dreamingModeSaving,
-              dreamDiaryLoading: state.dreamDiaryLoading,
-              dreamDiaryActionLoading: state.dreamDiaryActionLoading,
-              dreamDiaryActionMessage: state.dreamDiaryActionMessage,
-              dreamDiaryActionArchivePath: state.dreamDiaryActionArchivePath,
-              dreamDiaryError: state.dreamDiaryError,
-              dreamDiaryPath: state.dreamDiaryPath,
-              dreamDiaryContent: state.dreamDiaryContent,
-              memoryWikiEnabled: isPluginEnabledInConfigSnapshot(
-                state.configSnapshot,
-                "memory-wiki",
-                { enabledByDefault: false },
-              ),
-              wikiImportInsightsLoading: state.wikiImportInsightsLoading,
-              wikiImportInsightsError: state.wikiImportInsightsError,
-              wikiImportInsights: state.wikiImportInsights,
-              wikiMemoryPalaceLoading: state.wikiMemoryPalaceLoading,
-              wikiMemoryPalaceError: state.wikiMemoryPalaceError,
-              wikiMemoryPalace: state.wikiMemoryPalace,
-              onRefresh: refreshDreaming,
-              onSelectAgent: (agentId: string) => {
-                state.selectedAgentId = agentId;
-                // "All agents" is an aggregate view, not a real chat agent — keep
-                // the active chat session unchanged when it is selected.
-                if (agentId !== ALL_AGENTS_ID) {
-                  switchChatSession(state, resolvePreferredSessionForAgent(state, agentId));
-                }
-                void loadDreamingStatus(state);
-                void loadDreamDiary(state);
-              },
-              onRefreshDiary: () => {
-                syncDreamingSelectedAgent();
-                void loadDreamDiary(state);
-              },
-              onRefreshImports: () => {
-                void (async () => {
-                  await loadConfig(state);
-                  await loadWikiImportInsights(state);
-                })();
-              },
-              onRefreshMemoryPalace: () => {
-                void (async () => {
-                  await loadConfig(state);
-                  await loadWikiMemoryPalace(state);
-                })();
-              },
-              onOpenConfig: () => void openConfigFile(state),
-              onOpenWikiPage: (lookup: string) => openWikiPage(lookup),
-              onLoadL3LayerList: () => loadL3LayerList(state),
-              onLoadL3LayerContent: (layerId: string) => loadL3LayerContent(state, layerId),
-              onBackfillDiary: () => {
-                syncDreamingSelectedAgent();
-                void backfillDreamDiary(state);
-              },
-              onCopyDreamingArchivePath: () => {
-                void copyDreamingArchivePath(state);
-              },
-              onDedupeDreamDiary: () => {
-                syncDreamingSelectedAgent();
-                void dedupeDreamDiary(state);
-              },
-              onResetDiary: () => {
-                syncDreamingSelectedAgent();
-                void resetDreamDiary(state);
-              },
-              onResetGroundedShortTerm: () => {
-                syncDreamingSelectedAgent();
-                void resetGroundedShortTerm(state);
-              },
-              onRepairDreamingArtifacts: () => {
-                syncDreamingSelectedAgent();
-                void repairDreamingArtifacts(state);
-              },
-              onRequestUpdate: requestHostUpdate,
-            })
-          : nothing}
+        ${
+          state.tab === "dreams"
+            ? renderDreaming({
+                active: dreamingOn,
+                selectedAgentId: dreamingSelectedAgentId,
+                agentOptions: dreamingAgentOptions,
+                shortTermCount: state.dreamingStatus?.shortTermCount ?? 0,
+                groundedSignalCount: state.dreamingStatus?.groundedSignalCount ?? 0,
+                totalSignalCount: state.dreamingStatus?.totalSignalCount ?? 0,
+                promotedCount: state.dreamingStatus?.promotedToday ?? 0,
+                promotedTotal: state.dreamingStatus?.promotedTotal ?? 0,
+                lastPromotedCount: state.dreamingStatus?.lastPromotedCount ?? 0,
+                lastPromotedAt: state.dreamingStatus?.lastPromotedAt ?? null,
+                phases: state.dreamingStatus?.phases ?? undefined,
+                shortTermEntries: state.dreamingStatus?.shortTermEntries ?? [],
+                promotedEntries: state.dreamingStatus?.promotedEntries ?? [],
+                dreamingOf: null,
+                nextCycle: dreamingNextCycle,
+                timezone: state.dreamingStatus?.timezone ?? null,
+                statusLoading: state.dreamingStatusLoading,
+                statusError: state.dreamingStatusError,
+                modeSaving: state.dreamingModeSaving,
+                dreamDiaryLoading: state.dreamDiaryLoading,
+                dreamDiaryActionLoading: state.dreamDiaryActionLoading,
+                dreamDiaryActionMessage: state.dreamDiaryActionMessage,
+                dreamDiaryActionArchivePath: state.dreamDiaryActionArchivePath,
+                dreamDiaryError: state.dreamDiaryError,
+                dreamDiaryPath: state.dreamDiaryPath,
+                dreamDiaryContent: state.dreamDiaryContent,
+                memoryWikiEnabled: isPluginEnabledInConfigSnapshot(
+                  state.configSnapshot,
+                  "memory-wiki",
+                  { enabledByDefault: false },
+                ),
+                wikiImportInsightsLoading: state.wikiImportInsightsLoading,
+                wikiImportInsightsError: state.wikiImportInsightsError,
+                wikiImportInsights: state.wikiImportInsights,
+                wikiMemoryPalaceLoading: state.wikiMemoryPalaceLoading,
+                wikiMemoryPalaceError: state.wikiMemoryPalaceError,
+                wikiMemoryPalace: state.wikiMemoryPalace,
+                onRefresh: refreshDreaming,
+                onSelectAgent: (agentId: string) => {
+                  state.selectedAgentId = agentId;
+                  // "All agents" is an aggregate view, not a real chat agent — keep
+                  // the active chat session unchanged when it is selected.
+                  if (agentId !== ALL_AGENTS_ID) {
+                    switchChatSession(state, resolvePreferredSessionForAgent(state, agentId));
+                  }
+                  void loadDreamingStatus(state);
+                  void loadDreamDiary(state);
+                },
+                onRefreshDiary: () => {
+                  syncDreamingSelectedAgent();
+                  void loadDreamDiary(state);
+                },
+                onRefreshImports: () => {
+                  void (async () => {
+                    await loadConfig(state);
+                    await loadWikiImportInsights(state);
+                  })();
+                },
+                onRefreshMemoryPalace: () => {
+                  void (async () => {
+                    await loadConfig(state);
+                    await loadWikiMemoryPalace(state);
+                  })();
+                },
+                onOpenConfig: () => void openConfigFile(state),
+                onOpenWikiPage: (lookup: string) => openWikiPage(lookup),
+                onLoadL3LayerList: () => loadL3LayerList(state),
+                onLoadL3LayerContent: (layerId: string) => loadL3LayerContent(state, layerId),
+                onBackfillDiary: () => {
+                  syncDreamingSelectedAgent();
+                  void backfillDreamDiary(state);
+                },
+                onCopyDreamingArchivePath: () => {
+                  void copyDreamingArchivePath(state);
+                },
+                onDedupeDreamDiary: () => {
+                  syncDreamingSelectedAgent();
+                  void dedupeDreamDiary(state);
+                },
+                onResetDiary: () => {
+                  syncDreamingSelectedAgent();
+                  void resetDreamDiary(state);
+                },
+                onResetGroundedShortTerm: () => {
+                  syncDreamingSelectedAgent();
+                  void resetGroundedShortTerm(state);
+                },
+                onRepairDreamingArtifacts: () => {
+                  syncDreamingSelectedAgent();
+                  void repairDreamingArtifacts(state);
+                },
+                onRequestUpdate: requestHostUpdate,
+              })
+            : nothing
+        }
       </main>
-      ${state.execApprovalQueue.length > 0
-        ? html`<openclaw-exec-approval
-            .props=${{
-              queue: state.execApprovalQueue,
-              busy: state.execApprovalBusy,
-              errors: new Map<string, string>(),
-              nowMs: Date.now(),
-              inlineApprovalId: null,
-              // Fork handler decides the queue head only; ignore stale ids from
-              // queue-list clicks so a race can't approve the wrong request.
-              onDecision: (
-                approvalId: string,
-                decision: "allow-once" | "allow-always" | "deny",
-              ) => {
-                if (approvalId === state.execApprovalQueue[0]?.id) {
-                  void state.handleExecApprovalDecision(decision);
-                }
-              },
-            }}
-          ></openclaw-exec-approval>`
-        : nothing}
-      ${renderGatewayUrlConfirmation(state)}
-      ${state.vaultComposerModalOpen
-        ? renderLazyView(
-            lazyVaultAddModal,
-            () => html`<openclaw-vault-add-modal
-              .client=${state.client}
-              @vault-close=${() => {
-                state.vaultComposerModalOpen = false;
+      ${
+        state.execApprovalQueue.length > 0
+          ? html`<openclaw-exec-approval
+              .props=${{
+                queue: state.execApprovalQueue,
+                busy: state.execApprovalBusy,
+                errors: new Map<string, string>(),
+                nowMs: Date.now(),
+                inlineApprovalId: null,
+                // Fork handler decides the queue head only; ignore stale ids from
+                // queue-list clicks so a race can't approve the wrong request.
+                onDecision: (
+                  approvalId: string,
+                  decision: "allow-once" | "allow-always" | "deny",
+                ) => {
+                  if (approvalId === state.execApprovalQueue[0]?.id) {
+                    void state.handleExecApprovalDecision(decision);
+                  }
+                },
               }}
-            ></openclaw-vault-add-modal>`,
-          )
-        : nothing}
+            ></openclaw-exec-approval>`
+          : nothing
+      }
+      ${renderGatewayUrlConfirmation(state)}
+      ${
+        state.vaultComposerModalOpen
+          ? renderLazyView(
+              lazyVaultAddModal,
+              () =>
+                html`<openclaw-vault-add-modal
+                  .client=${state.client}
+                  @vault-close=${() => {
+                    state.vaultComposerModalOpen = false;
+                  }}
+                ></openclaw-vault-add-modal>`,
+            )
+          : nothing
+      }
       ${renderDreamingRestartConfirmation({
         open: state.dreamingRestartConfirmOpen,
         loading: state.dreamingRestartConfirmLoading,
