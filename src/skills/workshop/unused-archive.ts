@@ -63,6 +63,9 @@ export async function archiveUnusedWorkshopSkills(
     return [];
   }
   const model = resolveDefaultModelForAgent({ cfg: config, agentId });
+  if (!model) {
+    return [];
+  }
   const runtime = resolveEffectiveAgentRuntime({
     cfg: config,
     provider: model.provider,

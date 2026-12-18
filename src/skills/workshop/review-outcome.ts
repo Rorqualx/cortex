@@ -9,6 +9,7 @@ import { resolveSystemEventQueueKey } from "../../infra/system-event-ownership.j
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import type { MessagePresentation } from "../../interactive/payload.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { chatRef } from "../../sessions/chat-ref.js";
 import type {
   SkillWorkshopChangeNoticeSkill,
   SkillWorkshopNoticeAction,
@@ -196,7 +197,7 @@ export async function postWorkshopChangeNotice(params: {
         },
         undefined,
         undefined,
-        generation,
+        chatRef({ agentId, storePath: generation.storePath, sessionKey }),
       );
       if (send.status === "failed" || send.status === "partial_failed") {
         throw send.error;

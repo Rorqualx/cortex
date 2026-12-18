@@ -2,11 +2,6 @@ import path from "node:path";
 import { expectDefined } from "@openclaw/normalization-core";
 import { asRecord } from "@openclaw/normalization-core/record-coerce";
 import { assert, beforeEach, expect, onTestFinished, vi } from "vitest";
-import {
-  ciAutomationJobSpec,
-  type CiAutomationOption,
-  type CiAutomationTarget,
-} from "../../ui/src/lib/session-pr-automation-spec.js";
 import { resolveAdmittedRunActiveAssertion } from "../agents/admitted-run-context.js";
 import { persistAuthProfileBatch } from "../agents/auth-profiles/upsert-with-lock.js";
 import type { RunEmbeddedAgentParams } from "../agents/embedded-agent-runner/run/params.js";
@@ -92,6 +87,11 @@ import { createNativeGitHubReadFixture } from "./service.pr-automation-github.te
 import { createCronServiceWithStateForTest } from "./service.test-harness.js";
 import { resolveCronOperatorExecutionRevision } from "./service/jobs-tool-policy.js";
 import { onTimer } from "./service/timer.test-support.js";
+import {
+  ciAutomationJobSpec,
+  type CiAutomationOption,
+  type CiAutomationTarget,
+} from "./session-pr-automation-spec.test-support.js";
 import { runCronSessionTurn } from "./session-run.js";
 import { resolveCronSessionTargetSessionKey } from "./session-target.js";
 import { loadCronJobsStore, saveCronJobsStore } from "./store.js";

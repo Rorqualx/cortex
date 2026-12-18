@@ -155,3 +155,29 @@ export function createWorkspaceBootstrapFilePolicy(params: {
     canWrite: (relativePath) => ownerNames.has(relativePath),
   };
 }
+
+// Per-agent personas live under <workspace>/souls/<agentId>.md so agents can
+// share one workspace (memory/skills/projects) while keeping distinct souls.
+// The shared SOUL.md at the workspace root is the base/template + fallback used
+// for any agent without its own file.
+export const SOULS_DIRNAME = "souls";
+
+/**
+ * Relative path (within a workspace) of an agent's individual SOUL.md, or null
+ * when the id is unsafe as a path segment. Used by both runtime bootstrap
+ * loading and the editor RPCs so they resolve the same per-agent file.
+ */
+export function agentSoulRelativePath(agentId: string): string | null {
+  const id = agentId.trim();
+  if (
+    !id ||
+    id === "." ||
+    id === ".." ||
+    id.includes("/") ||
+    id.includes("\\") ||
+    id.includes("\0")
+  ) {
+    return null;
+  }
+  return `${SOULS_DIRNAME}/${id}.md`;
+}

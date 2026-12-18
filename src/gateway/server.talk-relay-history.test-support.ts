@@ -2,7 +2,7 @@ import { expectDefined } from "@openclaw/normalization-core";
 import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import { expect, onTestFinished, vi, type MockInstance } from "vitest";
 import { createDeferred } from "../../test/helpers/promise.js";
-import { extractText } from "../../ui/src/lib/chat/message-extract.ts";
+import { extractText } from "../../ui/src/ui/chat/message-extract.ts";
 import { buildEmbeddedRunPayloads } from "../agents/embedded-agent-runner/run/payloads.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { SessionManager } from "../agents/sessions/session-manager.js";

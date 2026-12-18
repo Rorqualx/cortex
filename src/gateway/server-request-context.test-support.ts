@@ -117,7 +117,6 @@ export function makeContextParams(
       activitySubscribers: {
         subscribe: vi.fn(),
         unsubscribe: vi.fn(),
-        getAll: vi.fn(() => new Set<string>()),
       },
       subscribeSessionMessageEvents: vi.fn(),
       unsubscribeSessionMessageEvents: vi.fn(),

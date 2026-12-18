@@ -1,6 +1,5 @@
 // Presence event helpers broadcast system presence snapshots with synchronized gateway state versions.
 import { formatErrorMessage } from "../../infra/errors.js";
-import type { PresenceEvent } from "../../../packages/gateway-protocol/src/index.js";
 import type { GatewayScheduler } from "../../infra/gateway-scheduler.js";
 import { listSystemPresence } from "../../infra/system-presence.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";

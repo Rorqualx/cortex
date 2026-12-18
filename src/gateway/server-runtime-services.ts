@@ -553,6 +553,7 @@ export function activateGatewayScheduledServices(params: {
   };
   let scheduledServicesStopPromise: Promise<void> | undefined;
   const stopScheduledServices = () => {
+    stopModelCatalogRefresh();
     scheduledServicesStopPromise ??= Promise.all([
       stopDeliveryRecovery(),
       sessionUpstreamMonitor.stop(),

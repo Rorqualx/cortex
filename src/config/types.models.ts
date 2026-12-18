@@ -1,7 +1,7 @@
 import type { ModelInferenceCapabilities } from "@openclaw/model-catalog-core/model-catalog-types";
 import type { z } from "zod";
 import type { ModelDataMediaInputConfig } from "../../packages/llm-core/src/model-data.js";
-import type { OpenAICompletionsCompat, RawModelCostConfig } from "../llm/types.js";
+import type { RawModelCostConfig } from "../llm/types.js";
 import type { ModelApi } from "./model-config-vocabulary.js";
 import type { AgentRuntimePolicyConfig } from "./types.agents-shared.js";
 import type { ConfiguredModelProviderRequest } from "./types.provider-request.js";

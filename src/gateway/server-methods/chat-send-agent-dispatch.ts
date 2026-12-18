@@ -78,7 +78,6 @@ import {
   createOperatorChatSendServerTiming,
   roundedChatSendTimingMs,
 } from "./chat-server-timing.js";
-import { createSteeredFollowupReplyGate } from "./chat-steered-reply-gate.js";
 import { emitSessionsChanged } from "./session-change-event.js";
 import { prepareSessionWorkspace } from "./session-create-project.js";
 

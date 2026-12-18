@@ -1,7 +1,7 @@
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { awaitGateBeforeSettlement, withinTest } from "../../../../test/helpers/promise.js";
-import { extractText } from "../../../../ui/src/lib/chat/message-extract.ts";
+import { extractText } from "../../../../ui/src/ui/chat/message-extract.ts";
 import {
   getEmbeddedRunAttachment,
   getActiveNativeAttempt,

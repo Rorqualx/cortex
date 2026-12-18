@@ -22,10 +22,12 @@ import { getAgentWorkspaceAccess } from "./workspace-access.js";
 import {
   DEFAULT_IDENTITY_FILENAME,
   DEFAULT_MEMORY_FILENAME,
+  DEFAULT_SOUL_FILENAME,
   DEFAULT_USER_FILENAME,
   WORKSPACE_BOOTSTRAP_FILENAMES,
   type WorkspaceBootstrapFile,
   type WorkspaceBootstrapFileName,
+  agentSoulRelativePath,
 } from "./workspace-bootstrap-policy.js";
 import {
   readWorkspaceBootstrapFile,
@@ -37,7 +39,6 @@ import type {
   WorkspaceFilesystemReadReply,
   WorkspaceGuardedReadResult,
 } from "./workspace-filesystem.types.js";
-
 
 const workspaceLogger = createSubsystemLogger("workspace");
 
@@ -278,11 +279,49 @@ function isTransientWorkspaceReadError(error: unknown): boolean {
   return error instanceof Error && TRANSIENT_WORKSPACE_READ_MESSAGE.test(error.message);
 }
 
+// Fork: per-agent persona. Picks souls/<id>.md when it is a regular file, else
+// the shared SOUL.md. The read itself stays symlink/hardlink guarded; this only
+// decides which path to read.
+async function resolveAgentSoulFilePath(
+  resolvedDir: string,
+  agentId: string | undefined,
+): Promise<string> {
+  const sharedPath = path.join(resolvedDir, DEFAULT_SOUL_FILENAME);
+  const rel = agentId ? agentSoulRelativePath(agentId) : null;
+  if (!rel) {
+    return sharedPath;
+  }
+  const perAgentPath = path.join(resolvedDir, ...rel.split("/"));
+  try {
+    if ((await syncFs.promises.lstat(perAgentPath)).isFile()) {
+      return perAgentPath;
+    }
+  } catch {
+    // Missing per-agent soul: fall back to the shared SOUL.md.
+  }
+  return sharedPath;
+}
+
+export async function loadWorkspaceBootstrapFiles(
+  dir: string,
+  opts?: { agentId?: string },
+): Promise<WorkspaceBootstrapFile[]>;
 export async function loadWorkspaceBootstrapFiles(
   dir: string,
   names?: readonly WorkspaceBootstrapFileName[],
+): Promise<WorkspaceBootstrapFile[]>;
+export async function loadWorkspaceBootstrapFiles(
+  dir: string,
+  optsOrNames?: { agentId?: string } | readonly WorkspaceBootstrapFileName[],
 ): Promise<WorkspaceBootstrapFile[]> {
   const resolvedDir = resolveUserPath(dir);
+  const names = Array.isArray(optsOrNames)
+    ? (optsOrNames as readonly WorkspaceBootstrapFileName[])
+    : undefined;
+  const agentId = Array.isArray(optsOrNames)
+    ? undefined
+    : (optsOrNames as { agentId?: string } | undefined)?.agentId;
+  const soulFilePath = await resolveAgentSoulFilePath(resolvedDir, agentId);
   const access = getAgentWorkspaceAccess(resolvedDir);
   const requested = WORKSPACE_BOOTSTRAP_FILENAMES.filter(
     (name) => names === undefined || names.includes(name),
@@ -295,7 +334,10 @@ export async function loadWorkspaceBootstrapFiles(
       : undefined;
   const entries = requested
     .filter((name) => !rootNames || !requiresExactName(name) || rootNames.includes(name))
-    .map((name) => ({ name, filePath: path.join(resolvedDir, name) }));
+    .map((name) => ({
+      name,
+      filePath: name === DEFAULT_SOUL_FILENAME ? soulFilePath : path.join(resolvedDir, name),
+    }));
   const reads =
     isMainThread && !access && !getAgentWorkspaceAccess(resolvedDir)
       ? await runWorkspaceFilesystemReads(
