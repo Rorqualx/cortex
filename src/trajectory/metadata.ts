@@ -148,8 +148,6 @@ function buildPluginsFromManifest(params: {
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }) {
-  // Startup captures can happen before runtime activation. Fall back to the
-  // manifest snapshot so exported runs still show configured plugin surfaces.
   const snapshot =
     params.pluginMetadataSnapshot ??
     loadPluginMetadataSnapshot({
@@ -196,8 +194,6 @@ function buildSkillsCapture(
       (skill) => typeof skill.name === "string" && skill.name.length > 0,
     ) ?? [];
   const entries =
-    // Prefer resolved skill files when available; older call sites may only
-    // have the summarized skill catalog, which is still useful for support.
     filteredResolvedSkills.length > 0
       ? filteredResolvedSkills.map((skill) => ({
           id: skill.name,
@@ -310,8 +306,6 @@ export function buildTrajectoryRunMetadata(
   };
 }
 
-// Completion artifact schema mirrored into trajectory export artifacts.json.
-// Keep field names close to runtime event data to make bundle diffs readable.
 export function buildTrajectoryArtifacts(
   params: BuildTrajectoryArtifactsParams,
 ): Record<string, unknown> {

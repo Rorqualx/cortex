@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Measures gateway watch idle CPU and dist/runtime artifact churn.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -112,7 +111,6 @@ type TimedWatchDeps = {
   allocateLoopbackPort?: () => Promise<number>;
   parseTimingFile?: (filePath: string) => Timing;
   readProcessTreeCpuMs?: (pid: number) => number | null;
-  // Wait overrides must settle when the phase signal aborts.
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   waitForGatewayReady?: (
     readText: () => string,
@@ -465,8 +463,6 @@ export function buildTimedWatchCommand(
     logging: { file: path.join(isolatedStateDir, "gateway.log") },
     plugins: { enabled: false },
   });
-  // CI env hooks can contain bash-only `declare` lines; running the watch shell
-  // under sh delays gateway readiness behind stderr noise before the idle window.
   const shellPath = deps.shellPath ?? resolveTimedWatchShell(deps);
   const nodeExecPath = deps.nodeExecPath ?? process.execPath;
   const shellSource = [
@@ -606,7 +602,6 @@ export async function runTimedWatch(
       stdio: ["ignore", "pipe", "pipe"],
       requireProcessTreeExit: process.platform !== "win32",
       signal: cancellation.signal,
-      // The watch protocol gets its graceful window before managed fallback starts.
       abortKillGraceMs: 0,
       cleanupDrainTimeoutMs: options.sigkillExitGraceMs ?? DEFAULTS.sigkillExitGraceMs,
       onSignal: (signal) => {
@@ -685,7 +680,6 @@ export async function runTimedWatch(
               };
         }),
       ]);
-      // Measurement waits have no process authority; retire their timers before proceeding.
       measurementCancellation.abort();
       const settled = await pending;
       const expectedCancellation =
@@ -759,12 +753,9 @@ export async function runTimedWatch(
     try {
       if (!managedSettled && !observedExit) {
         if (watchPid && !cancellation.signal.aborted) {
-          // Leave /usr/bin/time alive to collect the watcher's normal exit and timing.
           try {
             process.kill(watchPid, "SIGTERM");
-          } catch {
-            // Managed fallback still owns a child whose protocol stop could not be sent.
-          }
+          } catch {}
           let graceTimer: ReturnType<typeof setTimeout> | undefined;
           try {
             const joined = await Promise.race([
@@ -1040,13 +1031,8 @@ async function main() {
   fs.mkdirSync(options.outputDir, { recursive: true });
   if (!options.skipBuild) {
     runCheckedCommand("node", ["--import", "tsx", "scripts/build-all.mts", "gatewayWatch"]);
-    // The watch harness must start from a completed dist/runtime baseline.
-    // Refresh both stamps after the gateway build finishes so run-node does not
-    // leave stale local artifact metadata after the bounded watch window.
     writeBuildAndRuntimePostBuildStamps();
   } else {
-    // Restored CI artifacts can be older than the fresh checkout mtimes.
-    // Preserve the artifact producer's provenance; recipient cleanliness is not build proof.
     refreshLocalBuildStampTimes();
   }
 
@@ -1061,9 +1047,6 @@ async function main() {
       buildRequirement: preflightBuildRequirement,
     })
   ) {
-    // CI's skip-build path restores a built dist artifact after checkout.
-    // Refresh the stamps so checkout mtimes for package/config files do not
-    // force a duplicate build during the bounded gateway:watch window.
     refreshLocalBuildStampTimes();
     preflightBuildRequirement = resolveBuildRequirement(buildRunNodeDeps(probeEnv));
   }
@@ -1128,8 +1111,6 @@ async function main() {
     distRuntimeByteGrowthMax: options.distRuntimeByteGrowthMax,
     distRuntimeAddedPaths,
     addedPaths: diff.added.length,
-    // A previously absent tree becoming present removes only the snapshot's
-    // diagnostic sentinel, not an artifact (for example during metadata sync).
     removedPaths: diff.removed.filter((entry) => !entry.endsWith(" (missing)")).length,
     watchExit: watchResult.exit,
     spawnError: watchResult.spawnError,

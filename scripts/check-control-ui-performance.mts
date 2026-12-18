@@ -7,7 +7,7 @@ import {
   CONTROL_UI_ROUTE_PRELOAD_ATTRIBUTE,
   selectControlUiRoutePreloads,
 } from "../src/gateway/control-ui-route-preloads.ts";
-import { reportLimitViolations } from "./lib/check-limits.mts";
+import { limitsAreAdvisory, reportLimitViolations } from "./lib/check-limits.mts";
 import { CONTROL_UI_LOCALE_ENTRIES } from "./lib/control-ui-i18n-config.ts";
 import { isRecord } from "./lib/record-shared.mjs";
 import { escapeRegExp } from "./lib/regexp.mjs";
@@ -22,8 +22,6 @@ const DEFAULT_STARTUP_BUDGET_BASELINE_PATH = path.resolve(
   "../config/control-ui-startup-budget-baseline.json",
 );
 
-// Each landed change can consume this much ratchet tolerance, so small increases
-// may accumulate. The fixed startup JS ceiling bounds that cumulative creep.
 const CONTROL_UI_STARTUP_JS_GZIP_TOLERANCE_BYTES = 512;
 const CONTROL_UI_STARTUP_JS_GZIP_BUILD_VARIANCE_BYTES = 64;
 const CONTROL_UI_STARTUP_CSS_GZIP_TARGET_BYTES = 45 * KIB;
@@ -235,8 +233,6 @@ export function collectControlUiPerformanceMetrics(distDir: string) {
       assets: bootAssets,
     };
   };
-  // Preserve the historical entry budget; route preloads also account for the
-  // measured immediate dynamic imports that it never included.
   const startup = collectBootAssets(selectControlUiRoutePreloads(html, null));
   const routeBoot = html.includes(CONTROL_UI_ROUTE_PRELOAD_ATTRIBUTE)
     ? {
@@ -756,6 +752,15 @@ function main(argv: string[] = process.argv.slice(2)): void {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
     process.stdout.write(`${result.report}\n`);
+  }
+  if (limitsAreAdvisory()) {
+    reportLimitViolations(
+      result.warnings.map((message) => ({
+        file: "scripts/check-control-ui-performance.mts",
+        title: "Control UI performance warning",
+        message,
+      })),
+    );
   }
   if (!reportOnly) {
     const artifactContractMetrics = new Set([

@@ -109,7 +109,6 @@ import { runtimeProcessBuildEntrypoints } from "./runtime-process-build-entries.
 import { createRuntimeProcessBuildEntries } from "./runtime-process-core-build-entries.mts";
 import { nativeSchtasksIntegrationEnabled } from "./vitest-worker-declarations.mts";
 
-// These fixture hooks require physical module boundaries and complete namespaces.
 export const preservedModuleBuildSources = [
   "extensions/acpx/src/runtime.admission-retention.test-support.ts",
   "scripts/lib/tsdown-declaration-boundary.mts",
@@ -249,7 +248,6 @@ export const preservedModuleBuildSources = [
   "src/cli/update-cli/update-command-service-command.ts",
 ];
 
-// Source-relative script readers retain their exact input bytes in the prepared layout.
 export const preservedModuleBuildAssets = [
   "test/fixtures/acp/owner-agent.mjs",
   "scripts/e2e/lib/upgrade-survivor/config-recipe/agents.json",
@@ -274,7 +272,6 @@ export const preservedModuleBuildAssets = [
   "scripts/lib/vitest-worker-bootstrap.mts",
 ];
 
-// Test-only roots share the invocation generation without changing package entries.
 export const vitestWorkerBuildEntries = {
   "legacy-config-binding-repair.runtime":
     "src/commands/doctor/shared/legacy-config-binding-repair.runtime.ts",
@@ -383,17 +380,14 @@ export const vitestWorkerBuildEntries = {
     databaseVerifyHostRuntimeEntrypoint,
     transcriptLibraryTimezoneEntrypoint,
   ]),
-  // The real ulimit fixture must import its parent before imposing a file-size limit.
   "infra/sqlite-snapshot-source": "src/infra/sqlite-snapshot-source.ts",
   "infra/package-update-activation.process.test-support":
     "src/infra/package-update-activation.process.test-support.ts",
   // Keep provider preparation in the same compiled graph as payload rendering;
   // a source-injected plugin would miss duplicated registry scope state.
   "plugins/provider-hook-runtime": "src/plugins/provider-hook-runtime.ts",
-  // Real provider preparation uses packaged JavaScript, avoiding per-child source transforms.
   "extensions/anthropic/index": "extensions/anthropic/index.ts",
   "test-support/anthropic-preparation": "test/scripts/anthropic-preparation-probe.ts",
   "test-support/provider-hook-scope": "test/scripts/provider-hook-scope.test-support.ts",
-  // Exercise native writes through the existing plugin facade in the private graph.
   "plugin-sdk/file-access-runtime": "src/plugin-sdk/file-access-runtime.ts",
 };

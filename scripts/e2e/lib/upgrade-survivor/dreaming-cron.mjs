@@ -113,8 +113,6 @@ function configure(stateDir) {
   });
 }
 
-// These are historical persisted rows, not jobs created by candidate helpers.
-// The shipped schema and definition digest format make them otherwise current.
 function stableJson(value) {
   if (Array.isArray(value)) {
     return `[${value.map(stableJson).join(",")}]`;
@@ -165,7 +163,6 @@ function seed(stateDir, artifacts, baselineRoot, candidateTarball) {
   const phaseOnly = path.resolve(stateDir, "cron/phase-only.json");
   const baselineRows = inspectRows(databasePath);
   writeJson(path.join(artifacts, "dreaming-cron-baseline-rows.json"), baselineRows);
-  // Published Doctor materializes the default heartbeat even with cron execution disabled.
   assert.equal(baselineRows.length, 1, "Prepared baseline must contain only the main heartbeat");
   const heartbeat = baselineRows[0];
   assert.equal(heartbeat.store_key, active);
@@ -538,7 +535,6 @@ function prepareRuntime(artifacts) {
   const scheduled = new Date(Date.now() + 7 * 24 * 60 * 60_000);
   scheduled.setUTCHours(12, 17, 0, 0);
   const frequency = `17 12 ${scheduled.getUTCDate()} ${scheduled.getUTCMonth() + 1} *`;
-  // Only this post-Doctor runtime fixture runs the scheduler. Keep model work dormant.
   config.cron.enabled = true;
   config.agents.entries.main.heartbeat = { every: "0m" };
   config.skills ??= {};
@@ -595,7 +591,6 @@ async function waitRuntime(artifacts) {
   const runtime = readJson(path.join(artifacts, "dreaming-cron-runtime.json"));
   const deadline =
     Date.now() + readPositiveIntEnv("OPENCLAW_UPGRADE_SURVIVOR_START_BUDGET_SECONDS", 90) * 1000;
-  // Plugin services start after HTTP readiness; the committed cron row is the barrier.
   while (Date.now() < deadline) {
     const row = inspectRows(fixture.databasePath).find((entry) => entry.job_id === runtime.jobId);
     if (row?.enabled === 1) {
@@ -637,7 +632,6 @@ export function assertRuntimePersistence(runtime, rows, heartbeatId) {
         state.scheduleActivatedAtMs <= Date.now(),
       `Runtime did not record schedule activation for ${before.job_id}`,
     );
-    // Authored timestamps can be ahead of the wall clock; mutations must not regress them.
     const updatedAt = Math.max(before.runtime_updated_at_ms, state.scheduleActivatedAtMs);
     for (const field of ["updated_at", "runtime_updated_at_ms", "grant_definition_updated_at"]) {
       assert.equal(row[field], updatedAt, `Runtime wrote incorrect ${field} for ${before.job_id}`);
@@ -727,7 +721,6 @@ function assertRuntime(artifacts, gatewayLog) {
     readJson(path.join(artifacts, "dreaming-cron-runtime-converged.json")),
     "Settled plugin reload rewrote an already-converged dreaming job",
   );
-  // The weekly Workshop curator is retired; the Gateway must not recreate its rows.
   assert.equal(
     current.rows.filter((row) => row.declaration_key?.startsWith("skill-collection-review:"))
       .length,

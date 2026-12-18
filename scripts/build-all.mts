@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Builds OpenClaw packages and plugin SDK artifacts with cache-aware orchestration.
 
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import fs from "node:fs";
@@ -148,6 +147,7 @@ export const BUILD_ALL_STEPS: BuildAllStep[] = [
   tsxStep("check-plugin-sdk-exports", "scripts/check-plugin-sdk-exports.mts"),
   {
     ...nodeStep("ui:build", ["scripts/ui.js", "build"]),
+    env: { OPENCLAW_CONTROL_UI_REQUIRE_PLUGIN_DISTRIBUTIONS: "1" },
     // The UI owner caches its bundles and refreshes release identity before publication.
     cache: undefined,
   },
@@ -193,7 +193,6 @@ const ASSET_RUNTIME_STEP_LABELS = [
   "plugins:assets:build",
   "tsdown",
   ...RUNTIME_SETUP_STEP_LABELS,
-  // Copy after compiler cleanup, before postbuild records the generated asset inventory.
   "plugins:assets:copy",
   ...RUNTIME_FINALIZE_STEP_LABELS,
 ];
@@ -307,10 +306,6 @@ export const BUILD_ALL_PROFILE_STEP_ENV: Record<string, Record<string, NodeJS.Pr
   package: FULL_BUILD_PROFILE_STEP_ENV,
   ciArtifacts: {
     tsdown: {
-      // Global declaration emission is ~95% of the tsdown wall clock and PR
-      // CI's dist consumers are runtime JS only; the plugin-sdk gate below
-      // stages the canonical SDK-only declaration graph instead. Release/package builds
-      // (full profile, docker packaging) keep canonical dts.
       OPENCLAW_RUN_NODE_SKIP_DTS_BUILD: "1",
       OPENCLAW_PRESERVE_CLI_STARTUP_METADATA: "1",
     },
@@ -390,8 +385,6 @@ export function resolveBuildAllSteps(
   if (!profileLabels) {
     throw new Error(`Unknown build profile: ${profile}`);
   }
-  // A cold runtime-only build has no declarations for the canonical SDK gates.
-  // Its uncached graph cannot seed the declaration-only caches used by full builds.
   const runtimeOnly = buildEnv[RUN_NODE_SKIP_DTS_BUILD_ENV] === "1";
   const labels =
     profile === "full" && runtimeOnly
@@ -413,8 +406,6 @@ export function resolveBuildAllSteps(
     if (profile === "runtime") {
       mergedEnv[RUN_NODE_SKIP_DTS_BUILD_ENV] = "1";
     }
-    // Source-run rebuilds share qaRuntime but retain the caller's explicit
-    // declaration choice. The other partial profiles remain runtime-only.
     if (profile === "qaRuntime" && step.label === "tsdown") {
       mergedEnv[RUN_NODE_SKIP_DTS_BUILD_ENV] =
         buildEnv[RUN_NODE_SKIP_DTS_BUILD_ENV] ?? mergedEnv[RUN_NODE_SKIP_DTS_BUILD_ENV];
@@ -423,7 +414,6 @@ export function resolveBuildAllSteps(
   });
 }
 
-/** Pin one source identity for every child process that contributes to this build. */
 export function resolveBuildAllEnvironment(
   env: NodeJS.ProcessEnv = process.env,
   now: () => Date = () => new Date(),
@@ -510,8 +500,6 @@ export function resolveBuildAllStep(step: BuildAllStep, params: BuildAllStepPara
     options: {
       stdio: "inherit",
       env,
-      // Managed commands default to a Windows shell; Node needs literal argv,
-      // including percent-encoded file URLs passed to --import.
       shell: false,
     } satisfies SpawnSyncOptions,
   };
@@ -589,8 +577,6 @@ export async function runBuildAllSteps(
   const deferIsolatedAssets = steps.some((step) => step.label === "external-plugins:local-dist");
   const cacheEnabled = params.cacheEnabled ?? buildEnv.OPENCLAW_BUILD_CACHE !== "0";
   const logger = params.logger ?? console;
-  // One owner for both `pnpm build` and run-node dirty-tree auto-build: both
-  // enter here before clean:dist can delete hashed modules a live Gateway still imports.
   const fence = await resolveLiveManagedGatewayDistFence(params.cwd ?? process.cwd(), {
     env: buildEnv,
     requireVerified: params.requireVerifiedGatewayFence,
@@ -634,7 +620,6 @@ export async function runBuildAllSteps(
       : null;
   let stampsInvalidated = false;
   const invalidateInputStamps = () => {
-    // Injected steps own their fixture writes; native writers share this lifecycle.
     if (
       stampsInvalidated ||
       params.runStep ||
@@ -737,8 +722,6 @@ export async function runBuildAllSteps(
           "runtime",
         );
       }
-      // Runtime-only tsdown cleans its output roots. Cache hits restore
-      // declarations again after that pass so the full build stays complete.
       if (!finalizeCache(step, cacheState, { env: buildEnv, reusedCache })) {
         throw new Error(`Build cache changed during ${step.label}; rerun the build`);
       }
@@ -761,8 +744,6 @@ export async function runBuildAllSteps(
   if (runtimeIndex > 0 && uiIndex > runtimeIndex) {
     exitCode = await runSteps(steps.slice(0, runtimeIndex));
     if (exitCode === 0) {
-      // Compilers and plugin bundles retain the serial memory budget. UI owns
-      // its staged subtree; join it with runtime checks before final metadata.
       const results = await Promise.allSettled([
         runSteps(steps.slice(runtimeIndex, uiIndex)),
         runSteps([steps[uiIndex]!]),

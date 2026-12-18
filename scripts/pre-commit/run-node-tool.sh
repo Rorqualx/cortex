@@ -24,8 +24,8 @@ if [[ -x "$local_bin" ]]; then
   exec "$local_bin" "$@"
 fi
 
-# Code-only worktrees can use the existing PR tooling owner without linking or
-# installing dependencies. Keep stdin available for index-only formatting.
+
+
 if [[ "$tool" == "oxfmt" && -f "$ROOT_DIR/package.json" ]]; then
   exec node --input-type=module -e '
 import { spawnSync } from "node:child_process";
