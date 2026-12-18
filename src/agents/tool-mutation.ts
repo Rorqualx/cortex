@@ -95,8 +95,6 @@ const REPLAY_SAFE_TOOL_NAMES = new Set([
 ]);
 
 const BROWSER_READ_ONLY_ACTIONS = new Set(["console", "profiles", "snapshot", "status", "tabs"]);
-// These tools use the same closed action set for mutation and replay decisions.
-// Missing and unknown actions remain mutating and cannot be replayed.
 const READ_ONLY_TOOL_ACTIONS = new Map<string, ReadonlySet<string>>([
   ["message", MESSAGE_READ_ONLY_ACTIONS],
   ["sessions", new Set(["group_list"])],
@@ -191,8 +189,6 @@ function tokenizeReadOnlyShellCommands(command: string): string[][] | undefined 
       tokens = [];
       continue;
     }
-    // Quoted regex syntax is literal, not a shell pipeline or glob. Double quotes
-    // still expand substitutions; keep those and all escape syntax unclassified.
     if (
       char === "\\" ||
       char === "\n" ||
@@ -235,10 +231,6 @@ function tokenizeReadOnlyShellCommands(command: string): string[][] | undefined 
 
 function isReadOnlySedCommand(tokens: readonly string[]): boolean {
   const args = tokens.slice(1);
-  // `sed -e 'w /tmp/out'`, attached scripts such as `-e$w /tmp/out`, and
-  // mixed option forms are easy to misclassify. Only allow the exact
-  // suppress-auto-print flags plus the simple line-print shape agents use for
-  // file inspection.
   if (
     args.some(
       (token) =>
@@ -302,8 +294,6 @@ function isReadOnlyGhCommand(tokens: readonly string[]): boolean {
 }
 
 function isReadOnlyFindCommand(tokens: readonly string[]): boolean {
-  // Only known inspection predicates. Never admit -exec, -delete, -fprint,
-  // platform extensions, or an unknown action by assuming it is harmless.
   let index = 1;
   while (index < tokens.length && !tokens[index]!.startsWith("-")) {
     index++;
@@ -436,7 +426,6 @@ export function isMutatingToolCall(toolName: string, args: unknown): boolean {
   }
 }
 
-/** Return true only for tool calls whose structured contract proves replay safety. */
 export function isReplaySafeToolCall(toolName: string, args: unknown): boolean {
   const normalized = normalizeLowercaseStringOrEmpty(toolName);
   const record = asRecord(args);

@@ -56,7 +56,6 @@ export type McpAppFormOrigin = {
 export type McpAppHostFile = {
   resourceUri: string;
   name: string;
-  /** Host-only admitted workspace identity. Never included in the App payload. */
   rootDir: string;
   path: string;
   sessionId: string;
@@ -78,7 +77,6 @@ export type McpAppViewLease = {
   csp?: McpAppCsp;
   permissions?: McpAppPermissions;
   allowedAppToolNames?: ReadonlySet<string>;
-  /** Requester-scoped, exact server/tool approvals live only as long as this view. */
   toolApprovalGrants?: Map<string | undefined, Set<string>>;
   appToolPolicyNames?: ReadonlyMap<string, string>;
   prepareToolCall?: McpAppPrepareToolCall;
@@ -110,7 +108,6 @@ export type McpAppChannelView = {
   viewId: string;
 };
 
-/** Retain only the bounded view identity needed for late channel materialization. */
 export function readMcpAppChannelView(result: unknown): McpAppChannelView | undefined {
   const details = asRecord(asRecord(result)?.details);
   const preview = asRecord(details?.mcpAppPreview);
@@ -136,7 +133,6 @@ function deleteView(viewId: string, expected?: McpAppViewLease): void {
   }
   clearTimeout(view.expiryTimer);
   view.toolApprovalGrants?.clear();
-  // Publish the final context clear before retiring this view’s subscribers.
   clearMcpAppModelContextForView(view.runtime, view);
   notifyListeners(view.disposeCallbacks ?? [], undefined, (error) => {
     logWarn(`mcp-app: view cleanup failed: ${formatErrorMessage(error)}`);
@@ -149,7 +145,6 @@ function deleteView(viewId: string, expected?: McpAppViewLease): void {
   });
 }
 
-/** Retire only the exact runtime-owned view, including form preview children. */
 export function releaseMcpAppView(viewId: string, runtime: SessionMcpRuntime): void {
   const view = getViewStore().get(viewId);
   if (view?.runtime === runtime) {
@@ -263,8 +258,6 @@ async function resolveListingUiMeta(
     const { _meta: metadata } = resource ?? {};
     return asRecord(asRecord(metadata)?.ui);
   } catch (error) {
-    // UI resources may be omitted from resources/list. Listing metadata is only
-    // a fallback, so its failure must not discard valid resources/read content.
     logWarn(
       `mcp-app: failed to read optional listing metadata for ${uri} from "${serverName}": ${formatErrorMessage(error)}`,
     );
@@ -439,7 +432,6 @@ export function getMcpAppViewLease(
   return view?.runtime === runtime ? view : undefined;
 }
 
-/** Resolve a live view owned by its originating session, including harness-native runtimes. */
 export function getMcpAppViewLeaseForSession(
   viewId: string,
   sessionKey: string,
@@ -452,7 +444,6 @@ export function getMcpAppViewLeaseForSession(
     : undefined;
 }
 
-/** The bounded live-view owner joins managed, discovery and native runtimes for one exact turn. */
 export async function leaseMcpAppModelContextForSessionTurn(params: {
   sessionKey?: string;
   sessionId: string;

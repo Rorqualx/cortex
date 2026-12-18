@@ -12,13 +12,11 @@ import { GatewayClient, type GatewayClientOptions } from "./client.js";
 import { getOperatorApprovalRuntimeToken } from "./operator-approval-runtime-token.js";
 
 function shouldSendApprovalRuntimeToken(urlSource: string): boolean {
-  // This token is process-local authority; loopback alone may be a tunnel or another gateway.
   return (
     urlSource === "local loopback" || urlSource === "missing gateway.remote.url (fallback local)"
   );
 }
 
-/** Create a Gateway client authorized for operator approval event handling. */
 export async function createOperatorApprovalsGatewayClient(
   params: Pick<
     GatewayClientOptions,
@@ -80,7 +78,6 @@ export async function createOperatorApprovalsGatewayClient(
   });
 }
 
-/** Run a callback with a started operator-approvals Gateway client and close it after. */
 export async function withOperatorApprovalsGatewayClient<T>(
   params: {
     config: OpenClawConfig;

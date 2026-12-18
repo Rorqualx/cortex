@@ -50,7 +50,6 @@ export function retryWorkspaceRead<T>(operation: () => Promise<T>): Promise<T> {
   });
 }
 
-// Loader-owned records retain the pinned-open identity through final session filtering.
 const workspaceFileSourceIdentities = new WeakMap<object, WorkspaceFileSourceIdentity>();
 
 export function createLoadedWorkspaceBootstrapFile(
@@ -70,7 +69,6 @@ export function createLoadedWorkspaceBootstrapFile(
   return file;
 }
 
-/** Remote source recorded by the successful read, unavailable on hook-created copies. */
 export function getWorkspaceFileSourceRelativePath(file: object): string | undefined {
   return workspaceFileSourceIdentities.get(file)?.[2];
 }
@@ -136,7 +134,6 @@ export async function readWorkspaceFileWithGuards(
     : await readLocalWorkspaceFileWithGuards(params);
 }
 
-/** Capture native policy before dispatch; physical read admission stays in the worker. */
 async function runWorkspaceFilesystemRead(
   input: WorkspaceFilesystemReadCommand["input"],
   nativeMode = getFsSafeNativeConfig().mode,
@@ -171,17 +168,10 @@ async function runWorkspaceFilesystemRead(
   }
 }
 
-/** Existing filesystem workers consume the guarded read without dispatching another worker. */
 export async function readLocalWorkspaceFileWithGuards(
   params: WorkspaceFilesystemReadCommand["input"],
 ): Promise<WorkspaceGuardedReadResult> {
   try {
-    // A transient FS race (EAGAIN/EWOULDBLOCK/EINTR under load) on the open or
-    // read must not drop the agent's bootstrap file for the turn — this reader
-    // runs every turn for AGENTS/SOUL/TOOLS/etc. Retry the whole open+read so
-    // each attempt uses a fresh fd (retrying readFileSync on the same fd could
-    // return truncated content after a partial read); the inode-identity guard
-    // in openRootFile still protects against a swapped file between attempts.
     return await retryWorkspaceRead(async () => {
       const opened = await openRootFile({
         absolutePath: params.filePath,
@@ -190,9 +180,6 @@ export async function readLocalWorkspaceFileWithGuards(
         symlinks: params.rejectAliases ? "reject" : "follow-parents-within-root",
       });
       if (!opened.ok) {
-        // Boundary resolution can report transient IO as "validation", while
-        // pinned open failures use "io". Classify the underlying error so
-        // deterministic path and validation failures still return unchanged.
         if (isTransientWorkspaceReadError(opened.error)) {
           throw opened.error;
         }
@@ -208,7 +195,6 @@ export async function readLocalWorkspaceFileWithGuards(
       }
     });
   } catch (error) {
-    // Non-transient read failure, or transient retries exhausted.
     return { ok: false, reason: error instanceof RangeError ? "validation" : "io", error };
   }
 }
@@ -245,13 +231,10 @@ export async function loadWorkspaceBootstrapFiles(
 ): Promise<WorkspaceBootstrapFile[]> {
   const resolvedDir = resolveUserPath(dir);
   const access = getAgentWorkspaceAccess(resolvedDir);
-  // Select names before opening their guarded descriptors.
   const entries = WORKSPACE_BOOTSTRAP_FILENAMES.filter(
     (name) => names === undefined || names.includes(name),
   ).map((name) => ({ name, filePath: path.join(resolvedDir, name) }));
 
-  // The canonical list bounds fan-out. Join every read before releasing workspace
-  // access on failure, then project results in prompt order, not completion order.
   let rootNames: Promise<string[] | undefined> | undefined;
   const loadedFiles = await settleCurrentReadPreparations(
     entries.map(async (entry) => {

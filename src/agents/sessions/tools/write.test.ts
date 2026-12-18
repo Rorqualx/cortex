@@ -1,5 +1,3 @@
-// Write tool tests cover session path resolution and post-write recovery when
-// remote or sandbox operations fail after persisting content.
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";

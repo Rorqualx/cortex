@@ -21,7 +21,6 @@ const COMPACTION_TEXT_REASONS: ReadonlyArray<
     ["estimated foreground request budget still exceeds", "no complete recent message fits beside"],
   ],
   ["no_compactable_entries", ["nothing to compact", "no real conversation messages"]],
-  // Both backends' phrases mean the transcript is already small enough.
   ["below_threshold", ["below threshold", "already under target"]],
   ["already_compacted", ["already compacted", "already_compacted"]],
   ["deferred_background", ["deferred to background"]],
@@ -38,7 +37,6 @@ export function buildCompactionFailureResult(
   return { ok: false, compacted: false, reason, ...(failure ? { failure } : {}) };
 }
 
-/** Preserve terminal failures; otherwise project display text and failure provenance together. */
 export function resolveCompactionFailure(params: { error: unknown; abortSignal?: AbortSignal }): {
   reason: string;
   error: unknown;
@@ -65,7 +63,6 @@ function findSummaryProviderError(error: unknown) {
   return undefined;
 }
 
-/** Classify the retained provider response, not the compaction wrappers' display text. */
 export function describeCompactionFailure(
   error: unknown,
 ): ReturnType<typeof describeFailoverError> {
@@ -86,7 +83,6 @@ export function describeCompactionFailure(
   return describeFailoverError(error);
 }
 
-/** `status` is the provider HTTP status kept on the failure; the reason text only wraps it. */
 export function classifyCompactionReason(
   reason?: string,
   status?: number,

@@ -64,7 +64,6 @@ async function loadFreshFsBridgeModuleForTest(beforeRead?: BeforeAsyncRead) {
   const descriptor = Object.getOwnPropertyDescriptor(fsSync.readFile, promisify.custom);
   if (beforeRead) {
     const readFileAsync = promisify(fsSync.readFile);
-    // Gate only the promise captured by the fresh bridge; keep native fs APIs intact.
     Object.defineProperty(fsSync.readFile, promisify.custom, {
       configurable: true,
       value: async (...args: Parameters<typeof readFileAsync>) => {

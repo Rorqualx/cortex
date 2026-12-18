@@ -1834,7 +1834,6 @@ describe("session MCP runtime", () => {
         expect(() => process.kill(pid, 0)).not.toThrow();
         expect(() => database.exec("BEGIN IMMEDIATE")).toThrow(/database is locked|SQLITE_BUSY/iu);
         const view = expectDefined(getMcpAppViewLease(appView.viewId, runtime), "MCP App view");
-        // Exercise the real expiry/deletion owner, not a manual retirement completion.
         const clock = vi.spyOn(Date, "now").mockReturnValue(view.expiresAtMs);
         try {
           expect(getMcpAppViewLease(appView.viewId, runtime)).toBeUndefined();
@@ -2510,7 +2509,6 @@ describe("requester-scoped MCP connection resolution", () => {
       const params = makeRequesterParams("session-serialize", cfg as never, "sender-a");
       const first = manager.getOrCreate(params);
       await firstStarted.promise;
-      // A changed workspace requires fresh credentials after the queued admission.
       const successorParams = { ...params, workspaceDir: "/replacement" };
       const second = manager.getOrCreate(successorParams);
       try {
@@ -3371,7 +3369,6 @@ describe("disposeSession timeout", () => {
       };
 
       try {
-        // Expire intentional hangs without racing healthy HTTP calls against wall time.
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         const initialCatalog = await runtime.getCatalog();
         expect(initialCatalog.tools, JSON.stringify(initialCatalog)).toHaveLength(2);

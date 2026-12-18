@@ -164,7 +164,6 @@ describe("createBundleMcpToolRuntime", () => {
       });
       const materialized = await materializeBundleMcpToolsForRun({ runtime });
       if (disposing) {
-        // The physical failure predates both final callers' cleanup contexts.
         await runtime.dispose();
         await runtime.dispose();
         expect(failingCleanup).toHaveBeenCalledOnce();

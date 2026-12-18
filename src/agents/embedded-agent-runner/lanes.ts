@@ -15,8 +15,6 @@ export function resolveGlobalLane(
   },
 ) {
   const cleaned = lane?.trim();
-  // Cron jobs hold the cron lane slot; inner operations need a dedicated lane
-  // to avoid deadlock without widening shared nested flows.
   if (cleaned === CommandLane.Cron) {
     return CommandLane.CronNested;
   }
@@ -24,8 +22,6 @@ export function resolveGlobalLane(
     if (context?.swarmExecutionLane) {
       return context.swarmExecutionLane.lane;
     }
-    // Immediate parents own their children's budget, so an orchestrator can
-    // await descendants without holding the capacity those descendants need.
     const owner =
       context?.spawnedBy?.trim() || context?.sessionKey?.trim() || context?.sessionId.trim();
     if (!owner) {

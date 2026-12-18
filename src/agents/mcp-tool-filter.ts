@@ -28,7 +28,6 @@ function matchesMcpToolFilterPattern(pattern: string, value: string): boolean {
   );
 }
 
-/** Normalizes open-world MCP tool filters into the runtime policy shape. */
 export function normalizeMcpToolFilter(raw: unknown): McpServerToolFilterConfig | undefined {
   if (!isRecord(raw)) {
     return undefined;
@@ -44,13 +43,11 @@ export function normalizeMcpToolFilter(raw: unknown): McpServerToolFilterConfig 
   };
 }
 
-/** The complete server inventory, before filtering, including supported utilities. */
 export type McpToolFilterScope = Pick<McpServerCatalog, "resources" | "prompts"> & {
   safeServerName: string;
   toolNames: readonly string[];
 };
 
-/** Resolve operator filters against the complete tools/list response before hiding any tools. */
 export function createListedMcpToolFilter(
   filter: McpServerToolFilterConfig | undefined,
   safeServerName: string,
@@ -64,7 +61,6 @@ export function createListedMcpToolFilter(
   });
 }
 
-/** Reads a server's full advertised inventory, including filtered tools, from a catalog. */
 export function mcpCatalogToolFilterScope(
   catalog: McpToolCatalog,
   serverName: string,
@@ -79,12 +75,6 @@ export function mcpCatalogToolFilterScope(
   };
 }
 
-/**
- * Resolve probe aliases once against the full inventory. Raw names and globs
- * retain their meaning. Includes accept only a unique unsuffixed owner;
- * excludes hide every possible owner, including collision-suffixed owners.
- * Without a scope, matching is raw-only.
- */
 export function createMcpToolFilter(
   toolFilter: McpServerToolFilterConfig | undefined,
   scope?: McpToolFilterScope,

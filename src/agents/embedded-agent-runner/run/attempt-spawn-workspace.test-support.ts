@@ -953,8 +953,6 @@ export function createDefaultEmbeddedSession(params?: {
       reset: () => {
         session.messages = [];
       },
-      // Production cleanup hooks subscribe for lifecycle events; the default
-      // session double never emits them.
       subscribe: () => () => {},
       state: {
         get messages() {
@@ -1006,8 +1004,6 @@ export function createDefaultEmbeddedSession(params?: {
         return;
       }
       promptPreparationInstalled = true;
-      // Cases can replace prompt with a real Agent bridge before runner setup.
-      // Wrap the composed entrypoint so every fake model-start honors the host hook.
       const prompt = session.prompt;
       session.prompt = (...args) =>
         runPreparedTestPrompt(

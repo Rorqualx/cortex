@@ -447,7 +447,6 @@ describe("tool terminal outcome observer", () => {
       label: "Investigate",
       cwd: "/outside/workspace",
     };
-    // The retry the model actually issues: drops the rejected cwd and rewords the task.
     const retryArgs = { task: "Investigate the flaky gateway test in repo scope" };
 
     observe({

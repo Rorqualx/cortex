@@ -12,7 +12,6 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { loadExactSessionEntryCandidatesReadOnlyBatch } from "../config/sessions/session-accessor.js";
 import { expectDefined } from "@openclaw/normalization-core";
 
-/** Request-local, read-only views avoid rematerializing a store for each sharing lookup. */
 type GatewaySessionStoreView = {
   store: Record<string, SessionEntry>;
   readSource?: SessionEntryReadSource;
@@ -21,7 +20,6 @@ type GatewaySessionStoreView = {
 
 export type GatewaySessionStoreCache = Map<string, GatewaySessionStoreView>;
 
-/** Session keys are data; ordinary objects retain a V8 shape transition per key. */
 export function createGatewaySessionStore(
   entries: readonly { sessionKey: string; entry: SessionEntry }[],
 ): Record<string, SessionEntry> {
@@ -69,7 +67,6 @@ export function gatewaySessionStoreReadOptions(
   };
 }
 
-/** Single-target resolution keeps its original lazy read and failure order. */
 export function readGatewaySessionStore(
   read: GatewaySessionStoreRead,
 ): Record<string, SessionEntry> {
@@ -98,7 +95,6 @@ function loadGatewaySessionLookupStore({
   options,
 }: GatewaySessionStoreRead): GatewaySessionStoreView {
   if (options.exactKeys) {
-    // Borrowed listing views and probes never create stores; ordinary owned reads may.
     let readSource: SessionEntryReadSource | undefined;
     let capturedReadSource: CapturedSessionEntryReadSource | undefined;
     const target = options.readSource

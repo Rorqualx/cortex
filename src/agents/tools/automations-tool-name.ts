@@ -1,18 +1,11 @@
-/**
- * Canonical identity of the scheduler agent tool. Single source of truth for
- * every name-keyed consumer (policy lists, factory descriptors, runtime
- * observers, prompts); never spell the tool name as a string literal.
- */
 export const AUTOMATIONS_TOOL_NAME = "automations";
 
-/** Editing personal definitions and creating a bounded job are independent of managing jobs. */
 export const isPersonalAutomationAction = (action: string, allowCreation: boolean) =>
   action === "list" ||
   action === "get" ||
   action === "update" ||
   (allowCreation && (action === "plan" || action === "add"));
 
-/** Scheduler status exposes global metadata; caller-scoped inspection reads only caller-visible records. */
 export const CRON_SCOPED_READ_ACTIONS: readonly string[] = ["list", "get", "runs"];
 
 /**

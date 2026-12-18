@@ -2128,8 +2128,6 @@ describe("before_tool_call requireApproval handling", () => {
     hookRunner = createTestHookRunner();
     hookRunner.hasHooks.mockImplementation((hookName) => hookName === "before_tool_call");
     mockGetGlobalHookRunner.mockReturnValue(hookRunner);
-    // Keep the global singleton aligned as a fallback in case another setup path
-    // preloads hook-runner-global before this test's module reset/mocks take effect.
     setGlobalHookRunnerForTest(hookRunner);
     mockCallGateway.mockReset();
     setActivePluginRegistry(createEmptyPluginRegistry());

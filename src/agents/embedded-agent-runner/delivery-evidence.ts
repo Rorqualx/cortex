@@ -15,11 +15,8 @@ import { collectMediaUrlsFromRecord } from "./message-visibility.js";
 import { normalizeSingleOrTrimmedStringList } from "@openclaw/normalization-core/string-normalization";
 export { hasVisibleAgentPayload } from "./message-visibility.js";
 
-// Preserve delivery and side-effect evidence so fallback cannot repeat messages,
-// media, cron entries, or accepted child sessions.
 export type AgentDeliveryEvidence = {
   payloads?: unknown;
-  /** Durable recovery evidence sets this when its bounded payload projection omitted entries. */
   payloadsTruncated?: unknown;
   deliveryStatus?: {
     status?: unknown;
@@ -33,11 +30,8 @@ export type AgentDeliveryEvidence = {
   messagingToolSentTexts?: unknown;
   messagingToolSentMediaUrls?: unknown;
   messagingToolSentTargets?: unknown;
-  /** Durable terminal evidence found aggregate sends not represented by target records. */
   messagingToolAggregateEvidenceUnaccounted?: unknown;
-  /** Durable recovery found committed effects outside the restart-safe tool contract. */
   restartUnsafeSideEffectsDetected?: unknown;
-  /** Durable recovery evidence sets this when its bounded target projection omitted entries. */
   messagingToolSentTargetsTruncated?: unknown;
   acceptedSessionSpawns?: unknown;
   requesterContinuationSettled?: unknown;
@@ -68,7 +62,6 @@ type ExplicitFinalSourceReplyEvidence = {
   messagingToolSourceReplyPayloads?: unknown;
 };
 
-/** Resolve explicit progress/final evidence, or undefined for legacy runtimes. */
 export function resolveExplicitFinalSourceReplyDeliveryEvidence(
   result: ExplicitFinalSourceReplyEvidence,
 ): boolean | undefined {
@@ -84,14 +77,12 @@ export function resolveExplicitFinalSourceReplyDeliveryEvidence(
   return final;
 }
 
-/** Preserve legacy completion semantics unless the runtime emitted progress/final markers. */
 export function hasCompletedSourceReplyDeliveryEvidence(
   result: SourceReplyDeliveryEvidence & ExplicitFinalSourceReplyEvidence,
 ): boolean {
   return resolveSourceReplyDelivery(result) === "delivered";
 }
 
-/** Only a final reply to this input's source can satisfy its reply requirement. */
 export function resolveSourceReplyDelivery(
   result: SourceReplyDeliveryEvidence & ExplicitFinalSourceReplyEvidence,
   observedDelivery: ReplyDeliveryState = "missing",
@@ -151,7 +142,6 @@ function getPayloadDeliveryOutcomes(
   return Array.isArray(outcomes) ? outcomes : undefined;
 }
 
-/** Preserve batch send evidence and policy reasons hidden by the first suppressed payload. */
 export function getAutomaticDeliveryEvidence(
   result: Pick<AgentDeliveryEvidence, "deliveryStatus">,
 ): { mayHaveSent: boolean; suppressionReason?: string } {
@@ -206,7 +196,6 @@ function hasAgentDeliveryEvidenceShape(value: object): boolean {
   );
 }
 
-/** Returns whether the messaging tool attempted or committed an outbound delivery. */
 export function hasMessagingToolDeliveryEvidence(result: AgentDeliveryEvidence): boolean {
   return (
     result.didSendViaMessagingTool === true || hasCommittedMessagingToolDeliveryEvidence(result)
@@ -241,7 +230,6 @@ function hasUnaccountedStrings(aggregate: string[], accounted: string[]): boolea
   return false;
 }
 
-/** Returns whether aggregate message-tool sends lack route-checkable target records. */
 export function hasUnaccountedMessagingToolAggregateEvidence(
   result: Pick<
     AgentDeliveryEvidence,
@@ -302,12 +290,9 @@ export function hasCommittedSourceReplyDeliveryEvidence(
   );
 }
 
-/** Returns whether outbound metadata proves a visible message, spawn, or cron side effect. */
 export function hasVisibleOutboundDeliveryEvidence(result: AgentDeliveryEvidence): boolean {
   return (
     hasVisibleCommittedMessagingToolDeliveryEvidence(result) ||
-    // The coarse flag is the only evidence available for older callers. Once detailed
-    // metadata exists, it owns visibility so blank sends cannot suppress recovery.
     (result.didSendViaMessagingTool === true &&
       result.messagingToolSentTexts === undefined &&
       result.messagingToolSentMediaUrls === undefined &&
@@ -317,7 +302,6 @@ export function hasVisibleOutboundDeliveryEvidence(result: AgentDeliveryEvidence
   );
 }
 
-/** Returns whether committed outbound evidence makes replay unsafe. */
 export function hasCommittedOutboundDeliveryEvidence(result: AgentDeliveryEvidence): boolean {
   return (
     hasMessagingToolDeliveryEvidence(result) ||
@@ -326,7 +310,6 @@ export function hasCommittedOutboundDeliveryEvidence(result: AgentDeliveryEviden
   );
 }
 
-/** Returns whether any tool progress or outbound side effect makes a retry unsafe. */
 export function hasOutboundDeliveryEvidence(result: AgentDeliveryEvidence): boolean {
   return (
     hasCommittedOutboundDeliveryEvidence(result) ||

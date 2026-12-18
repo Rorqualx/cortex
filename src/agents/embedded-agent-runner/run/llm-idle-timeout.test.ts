@@ -489,7 +489,6 @@ describe("streamWithIdleTimeout parked consumer", () => {
     });
     await expect(iterator.next()).resolves.toMatchObject({ value: { type: "toolcall_delta" } });
 
-    // Finish the producer between fragments, while the consumer handles the prefix.
     source.push({ type: "toolcall_delta", contentIndex: 0, delta: 'safe.txt"}', partial: message });
     source.push({
       type: "toolcall_end",
@@ -549,7 +548,6 @@ describe("streamWithIdleTimeout parked consumer", () => {
     const iterator = stream[Symbol.asyncIterator]();
     await expect(iterator.next()).resolves.toMatchObject({ done: false });
 
-    // Producer finishes while the consumer has not drained the terminal event.
     await vi.advanceTimersByTimeAsync(500);
     expect(onIdleTimeout).not.toHaveBeenCalled();
     expect(requestSignal?.aborted).toBe(false);

@@ -86,11 +86,6 @@ export async function persistAssistantTranscriptRepairRecord(params: {
   }
 }
 
-/**
- * Restores missing assistant finals before another turn can observe or extend
- * the transcript. Append failures are an admission barrier: continuing would
- * give the model incomplete history and make the eventual append out of order.
- */
 export async function repairPendingAssistantTranscriptTurns(params: {
   context: AssistantTranscriptRepairContext;
 }): Promise<void> {
@@ -105,7 +100,6 @@ export async function repairPendingAssistantTranscriptTurns(params: {
   }
 
   const { appendExactAssistantMessageToSessionTranscript } = await loadTranscriptAppendRuntime();
-  // Keep the backlog fixed across awaited appends.
   const pending = [...backlog];
   for (const item of pending) {
     let result: Awaited<ReturnType<typeof appendExactAssistantMessageToSessionTranscript>>;
@@ -165,7 +159,6 @@ export async function repairPendingAssistantTranscriptTurns(params: {
       shouldPersist: (latest) => latest?.sessionId === entry.sessionId,
     });
   } catch (error) {
-    // The exact append key makes a later retry safe after cleanup failure.
     log.warn(
       `Failed to clear assistant transcript repair record for ${context.sessionKey}: ${formatErrorMessage(error)}`,
     );

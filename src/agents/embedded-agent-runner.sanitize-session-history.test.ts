@@ -181,7 +181,6 @@ const metadata = [
 
 describe("sanitizeSessionHistory", () => {
   let sessionManager: ReturnType<typeof makeMockSessionManager>;
-  // Sparse and malformed transcript fixtures cross the typed boundary once, here.
   const sanitize = (
     messages: unknown[],
     overrides: Partial<Parameters<SanitizeSessionHistoryFn>[0]> = {},
@@ -596,7 +595,6 @@ describe("sanitizeSessionHistory", () => {
     expect(assistantContent(sanitized)).toEqual([text("Pong")]);
     expect(roles(sanitized)).toEqual(["user", "assistant", "user", "user"]);
     expect(JSON.stringify(sanitized)).not.toContain("assistant copied inbound metadata omitted");
-    // Every route keeps runtime context append-only, so the Messages API keeps both user turns.
     expect(roles(await validateAnthropic(sanitized))).toEqual([
       "user",
       "assistant",
@@ -727,7 +725,6 @@ describe("sanitizeSessionHistory", () => {
       ],
       { modelId: haiku, policy },
     );
-    // The API keeps prior-turn thinking before a tool call, so a replay drop breaks the cached prefix.
     expect(assistantContent(sanitized)).toEqual(toolTurn);
   });
 });

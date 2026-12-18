@@ -176,12 +176,9 @@ function normalizeClaudeCliContent(
     if (!isRecord(item)) {
       return item;
     }
-    // Import owns decoded payloads; only normalization's top-level edits need a copy.
     const block = { ...item };
     const type = typeof block.type === "string" ? block.type : "";
     if (type === "tool_use") {
-      // Claude stores tool calls as `tool_use` with `input`; OpenClaw history
-      // expects `toolcall` plus `arguments` so replay remains provider-neutral.
       const id = normalizeOptionalString(block.id) ?? "";
       const name = normalizeOptionalString(block.name) ?? "";
       if (id && name) {
@@ -253,7 +250,6 @@ function isClaudeCliTaskNotification(
   entry: ClaudeCliProjectEntry,
   content: string | unknown[],
 ): boolean {
-  // Native origin establishes authorship; operator-pasted XML must stay a user turn.
   return (
     isRecord(entry.origin) &&
     entry.origin.kind === "task-notification" &&
@@ -457,15 +453,11 @@ export function parseClaudeCliHistoryEntry(
     ) {
       reseedState.inspectedFirstUser = true;
       if (reseedState.receipt) {
-        // The binding is trusted state for this native session. Do not scan
-        // later rows or a repeated user message could be suppressed.
         const candidate = promptTextCandidates.length === 1 ? promptTextCandidates[0] : undefined;
         if (candidate && hashCliReseedPrompt(candidate.text) === reseedState.receipt.promptHash) {
           if (candidate.blockIndex === undefined || !Array.isArray(content)) {
             return null;
           }
-          // The receipt proves only the matching text block is synthetic.
-          // Preserve sibling images or other native content that has no local duplicate proof.
           const nextContent = removeContentBlock(content, candidate.blockIndex);
           if (!nextContent) {
             return null;
@@ -508,8 +500,6 @@ export function parseClaudeCliHistoryEntry(
     if (cliImageTurnKey && typeof content === "string") {
       content = stripCliImageTurnContext(content, cliImageTurnKey);
     }
-    // Record provenance here, where the native row shape is known, so downstream
-    // display never has to infer operator authorship from message text.
     const sourceTool = isClaudeCliTaskNotification(entry, content)
       ? "claude_cli_task_notification"
       : isClaudeCliVisibleHarnessContext(entry)
@@ -593,7 +583,6 @@ export async function resolveClaudeCliSessionFilePathAsync(params: {
     return undefined;
   }
 
-  // Bound filesystem work while preserving the first match in directory order.
   const batchSize = 16;
   for (let offset = 0; offset < projectEntries.length; offset += batchSize) {
     const candidates = await Promise.all(
@@ -730,7 +719,6 @@ export async function visitClaudeCliProjectEntries(
     return throughCheckpointId === undefined;
   }
   const file = await fs.promises.open(filePath, "r");
-  // Both cursors read the original opened file, even if the CLI replaces its path.
   const openCursor = () => {
     const input = file.createReadStream({
       start: 0,
@@ -754,7 +742,6 @@ export async function visitClaudeCliProjectEntries(
   let lineNumber = 0;
   let bytesSinceYield = 0;
   const draft = bufferClaudeStopHookDraft(visit, async (from, through) => {
-    // A lazy second cursor moves only forward, and decodes only accepted spilled ranges.
     replayCursor ??= openCursor();
     rewind ??= replayCursor.lines[Symbol.asyncIterator]();
     while (rewindLine < through) {
