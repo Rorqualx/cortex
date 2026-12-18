@@ -1,5 +1,6 @@
 // Control UI config module wires vite behavior.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -10,6 +11,8 @@ import { CONTROL_UI_BROWSER_ALIASES } from "./config/control-ui-browser-aliases.
 import { controlUiCodeSplitting } from "./config/control-ui-chunking.ts";
 import { normalizeControlUiBuildInfo } from "./src/build-info-normalizers.ts";
 import type { ControlUiBuildInfo } from "./src/build-info.ts";
+
+const CONTROL_UI_BUILD_ID_ATTRIBUTE = "data-openclaw-control-ui-build-id";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -490,6 +493,59 @@ function controlUiPrecompressedAssetsPlugin(): Plugin {
   };
 }
 
+function collectControlUiPublicAssetsHash(publicDir: string): string {
+  const hash = createHash("sha256");
+  const visit = (directory: string) => {
+    for (const entry of fs
+      .readdirSync(directory, { withFileTypes: true })
+      .toSorted((a, b) => a.name.localeCompare(b.name))) {
+      const filePath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        visit(filePath);
+        continue;
+      }
+      const assetPath = path.relative(publicDir, filePath).split(path.sep).join("/");
+      if (entry.name.endsWith(".map") || assetPath === "sw.js") {
+        continue;
+      }
+      if (!entry.isFile() || entry.isSymbolicLink()) {
+        throw new Error(`Unsafe Control UI build asset: ${filePath}`);
+      }
+      const source = fs.readFileSync(filePath);
+      const digest = createHash("sha256").update(source).digest("hex");
+      hash.update(`${assetPath}\0${source.byteLength}\0${digest}\n`);
+    }
+  };
+  visit(publicDir);
+  return hash.digest("hex");
+}
+
+function controlUiBuildIdAttributePlugin(buildId: string): Plugin {
+  let buildOutDir = outDir;
+  return {
+    name: "control-ui-build-id-attribute",
+    apply: "build",
+    enforce: "post",
+    configResolved(config) {
+      buildOutDir = path.resolve(config.root, config.build.outDir);
+    },
+    closeBundle() {
+      const htmlPath = path.join(buildOutDir, "index.html");
+      const cacheId = `${buildId}-${collectControlUiPublicAssetsHash(path.join(here, "public"))}`;
+      const html = fs
+        .readFileSync(htmlPath, "utf8")
+        .replace(new RegExp(` ${CONTROL_UI_BUILD_ID_ATTRIBUTE}="[^"]*"`, "u"), "");
+      if (!/<html\b/iu.test(html)) {
+        throw new Error(`Control UI index has no <html> element in ${htmlPath}`);
+      }
+      fs.writeFileSync(
+        htmlPath,
+        html.replace(/<html\b/iu, `<html ${CONTROL_UI_BUILD_ID_ATTRIBUTE}="${cacheId}"`),
+      );
+    },
+  };
+}
+
 export default function controlUiViteConfig(): UserConfig {
   const envBase = process.env.OPENCLAW_CONTROL_UI_BASE_PATH?.trim();
   const base = envBase ? normalizeBase(envBase) : "./";
@@ -543,6 +599,7 @@ export default function controlUiViteConfig(): UserConfig {
       controlUiBrowserOnlySharedModuleAliases(),
       controlUiPrecompressedAssetsPlugin(),
       controlUiServiceWorkerBuildIdPlugin(buildInfo.buildId),
+      controlUiBuildIdAttributePlugin(buildInfo.buildId),
       {
         name: "control-ui-dev-stubs",
         configureServer(server) {
