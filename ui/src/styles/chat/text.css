@@ -18,6 +18,17 @@
   background: rgba(16, 24, 40, 0.04);
 }
 
+/* Document-like chat content opts back into text selection: the app shell
+   disables body-wide selection (base.css) so chrome drags don't select
+   labels; without this, message text can't be highlighted or copied.
+   Mirrors upstream startup-layout.css. */
+.chat-thread,
+.chat-text,
+.chat-thinking {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .chat-text {
   font-size: var(--chat-text-size);
   line-height: 1.5;
