@@ -691,7 +691,6 @@ export function resolveCoreToolExecutionLocation(toolId: string): "placement" | 
   return CORE_TOOL_BY_ID.get(toolId)?.executionLocation ?? "gateway";
 }
 
-// Section membership is static; capability filtering and response objects stay per request.
 const CORE_TOOL_SECTIONS = CORE_TOOL_SECTION_ORDER.map(({ id, label }) => ({
   id,
   label,

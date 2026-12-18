@@ -31,6 +31,8 @@ import {
 // Legacy single-action view: these tests protect non-fanout mappings, which
 // produce at most one action per request. Fan-out coverage asserts the
 // actions[] shape directly.
+afterEach(() => vi.unstubAllEnvs());
+
 async function applySingleHookMapping(...args: Parameters<typeof applyHookMappings>) {
   const result = await applyHookMappings(...args);
   if (!result || !result.ok) {

@@ -85,7 +85,6 @@ const defaultWriteOperations: WriteOperations = {
 };
 
 export interface WriteToolOptions {
-  /** Custom operations for file writing. Default: local filesystem */
   operations?: WriteOperations;
 }
 
@@ -305,7 +304,6 @@ async function readOriginalWriteState(
       ? originalContent
       : Buffer.from(originalContent, "utf8");
     return {
-      // No-op receipts need the same encoded bytes as post-write verification.
       state: originalBytes.equals(Buffer.from(content, "utf8")) ? "same" : "different",
       beforeStat: stat,
     };

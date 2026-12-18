@@ -36,7 +36,6 @@ const NO_CODING_TOOL_CONSTRUCTION_PLAN: OpenClawCodingToolConstructionPlan = {
 };
 
 function isBundleMcpAllowlistName(normalized: string): boolean {
-  // Bundle MCP tools use the synthetic bundle name or `bundle__tool` separator form.
   return normalized === "bundle-mcp" || normalized.includes(TOOL_NAME_SEPARATOR);
 }
 
@@ -44,18 +43,12 @@ function hasWildcardToolAllowlist(toolsAllow: readonly string[]): boolean {
   return toolsAllow.some((entry) => normalizeToolPolicyName(entry) === "*");
 }
 
-/**
- * Applies a runtime allowlist to a concrete tool list after expanding tool and
- * plugin groups. Undefined allowlists keep all tools; an explicit empty list
- * intentionally disables all runtime tools.
- */
 export function applyEmbeddedAttemptToolsAllow<T extends { name: string }>(
   tools: T[],
   toolsAllow?: string[],
   options?: {
     toolMeta?: (tool: T) => { pluginId: string } | undefined;
     toolAliases?: (tool: T) => readonly string[];
-    /** Stable listings may retain a refused definition instead of removing it. */
     onDenied?: (tool: T) => T | undefined;
   },
 ): T[] {
@@ -81,7 +74,6 @@ export function applyEmbeddedAttemptToolsAllow<T extends { name: string }>(
   );
 }
 
-/** Keep the narrowed executable paired with its catalog identity (names can collide). */
 export function applyEmbeddedToolEntryCap<E, T extends { name: string }>(
   entries: E[],
   toolsAllow: string[] | undefined,
@@ -114,10 +106,6 @@ export function applyEmbeddedToolEntryCap<E, T extends { name: string }>(
   }, entries);
 }
 
-/**
- * Adds host-required tools to a narrowed runtime allowlist. Wildcard and
- * undefined allowlists already cover every required tool.
- */
 export function mergeForcedEmbeddedAttemptToolsAllow(
   toolsAllow: readonly string[] | undefined,
   params: { forceMessageTool?: boolean; forceToolNames?: readonly string[] },
@@ -164,18 +152,14 @@ function resolveCodingToolConstructionPlanForAllowlist(
   const constructionEntries = restrictions?.flat() ?? toolsAllow;
   const expanded = expandToolGroups(expandShippedCoreToolPolicyNames(constructionEntries));
   const normalized = normalizeToolList(expanded);
-  // Construction must not select a shell factory only through write -> apply_patch.
   const constructionMatchers = (restrictions ?? [toolsAllow]).map((restriction) =>
     createRuntimeToolMatcher(expandShippedCoreToolPolicyNames(restriction), false),
   );
-  // Construct every family containing a tool that the final runtime policy can retain.
-  // Otherwise a valid glob can survive filtering after its factory was never run.
   const coreFamilies = new Set<CoreToolFactoryFamily>(
     listCoreToolFactoryDescriptors()
       .filter(({ name }) => constructionMatchers.every((matches) => matches(name)))
       .map(({ family }) => family),
   );
-  // Only bundle-mcp is unambiguous; namespaced entries can belong to plugins.
   const includePluginTools = normalized.some(
     (name) => !resolveCoreToolFactoryFamily(name) && name !== "bundle-mcp",
   );
@@ -183,18 +167,12 @@ function resolveCodingToolConstructionPlanForAllowlist(
   return {
     includeBaseCodingTools: coreFamilies.has("base-coding"),
     includeShellTools: coreFamilies.has("shell"),
-    // Channel delivery tools are constructed through plugin-capable runtime setup.
     includeChannelTools: includePluginTools,
     includeOpenClawTools: coreFamilies.has("openclaw"),
     includePluginTools,
   };
 }
 
-/**
- * Decides which tool families need to be constructed for an embedded attempt.
- * This keeps allowlisted plugin/channel tools available without forcing every
- * local core tool factory to run for narrow plugin-only configurations.
- */
 export function resolveEmbeddedAttemptToolConstructionPlan(params: {
   disableTools?: boolean;
   isRawModelRun?: boolean;
@@ -207,8 +185,6 @@ export function resolveEmbeddedAttemptToolConstructionPlan(params: {
   runtimeToolAllowlist?: string[];
   codingToolConstructionPlan: OpenClawCodingToolConstructionPlan;
 } {
-  // Model capability is authoritative: forced delivery cannot materialize a
-  // tool the selected model cannot call.
   if (
     params.disableTools === true ||
     params.isRawModelRun === true ||
@@ -282,8 +258,6 @@ export function shouldCreateBundleMcpRuntimeForAttempt(
     if (names.some((name) => isBundleMcpAllowlistName(name) || name === "group:plugins")) {
       return true;
     }
-    // Discovery can start all enabled static servers, even if a later glob
-    // constraint matches no tool. Only final full-name policy grants tools.
     const globs = names.filter((name) => name.includes("*"));
     return (
       globs.length > 0 &&

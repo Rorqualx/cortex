@@ -97,7 +97,6 @@ const defaultEditOperations: EditOperations = {
 };
 
 export interface EditToolOptions {
-  /** Custom operations for file editing. Default: local filesystem */
   operations?: EditOperations;
 }
 
@@ -108,8 +107,6 @@ function prepareEditArguments(input: unknown): EditToolInput {
 
   const args = { ...(input as Record<string, unknown>) };
 
-  // Serialized replacements contain literal file text, so valid JSON escapes must
-  // survive rather than being reinterpreted by the repair owner's path heuristic.
   if (typeof args.edits === "string") {
     try {
       const parsed = JSON.parse(repairJson(args.edits, { preserveValidControlEscapes: true }));
@@ -141,7 +138,6 @@ function prepareEditArguments(input: unknown): EditToolInput {
     edits = batch;
   }
 
-  // Keep the strict provider schema while tolerating model-added metadata.
   return { path: args.path, edits } as EditToolInput;
 }
 

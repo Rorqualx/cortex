@@ -66,10 +66,7 @@ export function resolveSandboxBrowserDockerCreateConfig(params: {
   const browserNetwork = params.browser.network.trim();
   const base: SandboxDockerConfig = {
     ...params.docker,
-    // Browser container needs network access for Chrome, downloads, etc.
     network: browserNetwork || DEFAULT_SANDBOX_BROWSER_NETWORK,
-    // For hashing and consistency, treat browser image as the docker image even though we
-    // pass it separately as the final `docker create` argument.
     image: params.browser.image,
   };
   return params.browser.binds !== undefined ? { ...base, binds: params.browser.binds } : base;
@@ -136,7 +133,6 @@ function resolveSandboxBrowserConfig(params: {
   const agentBrowser = params.scope === "shared" ? undefined : params.agentBrowser;
   const globalBrowser = params.globalBrowser;
   const binds = [...(globalBrowser?.binds ?? []), ...(agentBrowser?.binds ?? [])];
-  // Treat `binds: []` as an explicit override, so it can disable `docker.binds` for the browser container.
   const bindsConfigured = globalBrowser?.binds !== undefined || agentBrowser?.binds !== undefined;
   return {
     enabled: agentBrowser?.enabled ?? globalBrowser?.enabled ?? false,
@@ -236,6 +232,33 @@ export function resolveSandboxOsSandboxConfig(params: {
   };
 }
 
+export function captureSandboxConfig(config: SandboxConfig): SandboxConfig {
+  const captured = structuredClone(config);
+  const defaultAllow = config.tools[SANDBOX_DEFAULT_TOOL_ALLOW];
+  if (defaultAllow) {
+    captured.tools[SANDBOX_DEFAULT_TOOL_ALLOW] =
+      defaultAllow === config.tools.allow ? captured.tools.allow : [...defaultAllow];
+  }
+  return captured;
+}
+
+export function resolveSandboxRuntimeSettings(
+  globalSandbox?: AgentSandboxConfig,
+  agentSandbox?: AgentSandboxConfig,
+) {
+  const scope = resolveSandboxScope({ scope: agentSandbox?.scope ?? globalSandbox?.scope });
+  const scopedAgentSandbox = scope === "shared" ? undefined : agentSandbox;
+  return {
+    scope,
+    mode: agentSandbox?.mode ?? globalSandbox?.mode ?? "off",
+    workspaceAccess: agentSandbox?.workspaceAccess ?? globalSandbox?.workspaceAccess ?? "none",
+    sshWorkspaceRoot: normalizeRemoteRoot(
+      scopedAgentSandbox?.ssh?.workspaceRoot ?? globalSandbox?.ssh?.workspaceRoot,
+      DEFAULT_SANDBOX_SSH_WORKSPACE_ROOT,
+    ),
+  };
+}
+
 export function resolveSandboxConfigForAgent(
   cfg?: OpenClawConfig,
   agentId?: string,
@@ -293,7 +316,6 @@ export function resolveSandboxConfigForAgent(
   };
 }
 
-
 // --- upstream symbols restored into fork file (sandbox union) ---
 
 export function resolveSandboxRuntimeSettings(
@@ -314,12 +336,10 @@ export function resolveSandboxRuntimeSettings(
   };
 }
 
-
 // --- symbol restored (sandbox r138) ---
 export function isLocalSandboxWorkspaceBackend(backend: SandboxConfig["backend"]): boolean {
   return backend === "docker" || backend === "podman";
 }
-
 
 // --- symbol restored (sandbox r150) ---
 export function captureSandboxConfig(config: SandboxConfig): SandboxConfig {

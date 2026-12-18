@@ -107,10 +107,6 @@ async function claimGuardPaths(
   return releaseClaimed;
 }
 
-/**
- * Preserve source-call admission while backend-owned physical identities resolve concurrently.
- * Registration is ordered per assistant message; file operations still use only fileMutationTails.
- */
 export async function withFileMutationQueueKeyResolution<T>(
   keyResolution: Promise<string>,
   fn: () => Promise<T>,

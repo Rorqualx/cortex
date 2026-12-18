@@ -90,12 +90,10 @@ export function resolveControlUiWebPushUrl(
   if (!publicOrigin || viaOpenClawId) {
     return relativePath;
   }
-  // A remote Gateway's base path may differ from the PWA's service-worker scope.
   const basePath = normalizeControlUiBasePath(cfg.gateway?.controlUi?.basePath);
   const gatewayUrl = `${publicOrigin.replace(/^https:/u, "wss:").replace(/^http:/u, "ws:")}${basePath}`;
   return `${relativePath}#${new URLSearchParams({ gatewayUrl })}`;
 }
-
 
 // --- symbol restored (sandbox r181) ---
 export function resolveNotificationLinkUrl(
