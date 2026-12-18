@@ -13,10 +13,6 @@
       "identities": []
     },
     {
-      "name": "activity_events",
-      "identities": []
-    },
-    {
       "name": "agent_database_leases",
       "identities": []
     },
@@ -189,10 +185,6 @@
       "identities": []
     },
     {
-      "name": "model_catalog_discovered",
-      "identities": []
-    },
-    {
       "name": "native_hook_relay_bridges",
       "identities": []
     },
@@ -302,35 +294,7 @@
       "identities": []
     },
     {
-      "name": "vault_secret",
-      "identities": []
-    },
-    {
-      "name": "vault_secret_grant",
-      "identities": []
-    },
-    {
-      "name": "vault_session",
-      "identities": []
-    },
-    {
       "name": "web_push_subscriptions",
-      "identities": []
-    },
-    {
-      "name": "workboard_boards",
-      "identities": []
-    },
-    {
-      "name": "workboard_card_attachments",
-      "identities": []
-    },
-    {
-      "name": "workboard_cards",
-      "identities": []
-    },
-    {
-      "name": "workboard_notification_subscriptions",
       "identities": []
     },
     {
@@ -396,11 +360,11 @@
   ],
   "preData": [
     0,
-    54143
+    51082
   ],
   "postData": [
-    54143,
-    71757
+    51082,
+    68223
   ],
   "sqliteRanges": [
     [
@@ -414,10 +378,6 @@
     [
       38992,
       39446
-    ],
-    [
-      68231,
-      68783
     ],
     [
       41749,
@@ -572,10 +532,6 @@
       61927
     ],
     [
-      63774,
-      64587
-    ],
-    [
       24061,
       24328
     ],
@@ -680,36 +636,8 @@
       100864
     ],
     [
-      65107,
-      66556
-    ],
-    [
-      66706,
-      66891
-    ],
-    [
-      67240,
-      67767
-    ],
-    [
       26706,
       27056
-    ],
-    [
-      62664,
-      62810
-    ],
-    [
-      62980,
-      63190
-    ],
-    [
-      62517,
-      62662
-    ],
-    [
-      62812,
-      62978
     ],
     [
       97190,
@@ -1154,22 +1082,6 @@
     [
       62354,
       62443
-    ],
-    [
-      63192,
-      63299
-    ],
-    [
-      64589,
-      64719
-    ],
-    [
-      68785,
-      68875
-    ],
-    [
-      68877,
-      68983
     ],
     [
       69643,
@@ -2036,6 +1948,159 @@
       "postData": [
         1200,
         1384
+      ]
+    },
+    {
+      "id": "workboard_cards",
+      "tables": [
+        {
+          "name": "workboard_cards",
+          "identities": []
+        }
+      ],
+      "preData": [
+        0,
+        245
+      ],
+      "postData": [
+        245,
+        245
+      ]
+    },
+    {
+      "id": "workboard_boards",
+      "tables": [
+        {
+          "name": "workboard_boards",
+          "identities": []
+        }
+      ],
+      "preData": [
+        0,
+        246
+      ],
+      "postData": [
+        246,
+        246
+      ]
+    },
+    {
+      "id": "workboard_notification_subscriptions",
+      "tables": [
+        {
+          "name": "workboard_notification_subscriptions",
+          "identities": []
+        }
+      ],
+      "preData": [
+        0,
+        266
+      ],
+      "postData": [
+        266,
+        266
+      ]
+    },
+    {
+      "id": "workboard_card_attachments",
+      "tables": [
+        {
+          "name": "workboard_card_attachments",
+          "identities": []
+        }
+      ],
+      "preData": [
+        0,
+        328
+      ],
+      "postData": [
+        328,
+        433
+      ]
+    },
+    {
+      "id": "model_catalog_discovered",
+      "tables": [
+        {
+          "name": "model_catalog_discovered",
+          "identities": []
+        }
+      ],
+      "preData": [
+        0,
+        663
+      ],
+      "postData": [
+        663,
+        807
+      ]
+    },
+    {
+      "id": "vault_secret",
+      "tables": [
+        {
+          "name": "vault_secret",
+          "identities": []
+        }
+      ],
+      "preData": [
+        0,
+        747
+      ],
+      "postData": [
+        747,
+        747
+      ]
+    },
+    {
+      "id": "vault_secret_grant",
+      "tables": [
+        {
+          "name": "vault_secret_grant",
+          "identities": []
+        }
+      ],
+      "preData": [
+        0,
+        293
+      ],
+      "postData": [
+        293,
+        293
+      ]
+    },
+    {
+      "id": "vault_session",
+      "tables": [
+        {
+          "name": "vault_session",
+          "identities": []
+        }
+      ],
+      "preData": [
+        0,
+        433
+      ],
+      "postData": [
+        433,
+        433
+      ]
+    },
+    {
+      "id": "activity_events",
+      "tables": [
+        {
+          "name": "activity_events",
+          "identities": []
+        }
+      ],
+      "preData": [
+        0,
+        545
+      ],
+      "postData": [
+        545,
+        766
       ]
     },
     {

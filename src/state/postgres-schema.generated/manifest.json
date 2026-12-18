@@ -535,6 +535,103 @@
       "file": "fragment-worker_session_placement_moves.postgres.sql"
     },
     {
+      "id": "workboard_cards",
+      "tables": [
+        "workboard_cards"
+      ],
+      "indexes": [],
+      "dependencies": [],
+      "activation": "version-additive",
+      "file": "fragment-workboard_cards.postgres.sql"
+    },
+    {
+      "id": "workboard_boards",
+      "tables": [
+        "workboard_boards"
+      ],
+      "indexes": [],
+      "dependencies": [],
+      "activation": "version-additive",
+      "file": "fragment-workboard_boards.postgres.sql"
+    },
+    {
+      "id": "workboard_notification_subscriptions",
+      "tables": [
+        "workboard_notification_subscriptions"
+      ],
+      "indexes": [],
+      "dependencies": [],
+      "activation": "version-additive",
+      "file": "fragment-workboard_notification_subscriptions.postgres.sql"
+    },
+    {
+      "id": "workboard_card_attachments",
+      "tables": [
+        "workboard_card_attachments"
+      ],
+      "indexes": [
+        "idx_workboard_card_attachments_card_id"
+      ],
+      "dependencies": [],
+      "activation": "version-additive",
+      "file": "fragment-workboard_card_attachments.postgres.sql"
+    },
+    {
+      "id": "model_catalog_discovered",
+      "tables": [
+        "model_catalog_discovered"
+      ],
+      "indexes": [
+        "idx_model_catalog_discovered_provider_status"
+      ],
+      "dependencies": [],
+      "activation": "version-additive",
+      "file": "fragment-model_catalog_discovered.postgres.sql"
+    },
+    {
+      "id": "vault_secret",
+      "tables": [
+        "vault_secret"
+      ],
+      "indexes": [],
+      "dependencies": [],
+      "activation": "version-additive",
+      "file": "fragment-vault_secret.postgres.sql"
+    },
+    {
+      "id": "vault_secret_grant",
+      "tables": [
+        "vault_secret_grant"
+      ],
+      "indexes": [],
+      "dependencies": [],
+      "activation": "version-additive",
+      "file": "fragment-vault_secret_grant.postgres.sql"
+    },
+    {
+      "id": "vault_session",
+      "tables": [
+        "vault_session"
+      ],
+      "indexes": [],
+      "dependencies": [],
+      "activation": "version-additive",
+      "file": "fragment-vault_session.postgres.sql"
+    },
+    {
+      "id": "activity_events",
+      "tables": [
+        "activity_events"
+      ],
+      "indexes": [
+        "idx_activity_events_ts",
+        "idx_activity_events_agent_ts"
+      ],
+      "dependencies": [],
+      "activation": "version-additive",
+      "file": "fragment-activity_events.postgres.sql"
+    },
+    {
       "id": "agent_deletion_journal",
       "tables": [
         "agent_deletion_journal"
