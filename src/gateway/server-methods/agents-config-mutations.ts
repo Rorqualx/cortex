@@ -105,7 +105,6 @@ export async function updateAgentConfigEntry(
   let validateSelection: (() => string | undefined) | undefined;
   await mutateConfigFileWithRetry({
     afterWrite: { mode: "auto" },
-    // Identity replacement may intentionally reduce the configuration size.
     writeOptions: copyRuntimeConfigWriteApplication(writeOptions, {
       ...(params.identity ? { allowConfigSizeDrop: true } : {}),
       assertConfigPathForWrite: () => {
@@ -160,7 +159,6 @@ export async function updateAgentConfigEntry(
   });
 }
 
-/** Removes an agent entry and returns filesystem roots the caller should clean up. */
 export async function deleteAgentConfigEntry(params: {
   agentId: string;
   validate?: (agent: AgentConfig) => void;

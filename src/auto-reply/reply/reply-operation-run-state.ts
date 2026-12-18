@@ -13,8 +13,6 @@ export type {
   ReplyPreRunRejectionCode,
 } from "../../sessions/session-controller.contracts.js";
 
-// Carries this invocation's admission decision through reply option spreads so
-// cleanup never infers it from whichever operation is active later.
 export const REPLY_OPERATION_RUN_STATE = Symbol("openclaw.replyOperationRunState");
 
 export type ReplyOptionsWithOperationRunState = {
@@ -27,7 +25,6 @@ export function resolveReplyOperationRunState(
   return (options as ReplyOptionsWithOperationRunState | undefined)?.[REPLY_OPERATION_RUN_STATE];
 }
 
-/** Either source owner can prevent its retained background work from adding delivery. */
 export function resolveReplySessionEventDelivery(
   options: object | undefined,
   run: {

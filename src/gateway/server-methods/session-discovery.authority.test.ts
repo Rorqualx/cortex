@@ -21,7 +21,6 @@ import { skillsHandlers } from "./skills.js";
 import type { GatewayClient, GatewayRequestContext, RespondFn } from "./types.js";
 
 const { discovery } = vi.hoisted(() => ({ discovery: vi.fn(async () => {}) }));
-// Library storage, workspace discovery, and exec-policy storage have separate owners.
 // mock-isolation: Discovery authority tests isolate exec-policy storage from the session authorization boundary.
 vi.mock("../../agents/exec-defaults.js", () => ({
   resolveNodeExecEligibilityAsync: () => ({ canExec: false }),

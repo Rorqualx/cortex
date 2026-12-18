@@ -678,14 +678,14 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
     [],
   ],
   // fragment-user_profiles
-  bc86e378ea153c42527b6106b01ba4cb8285cca40378ffa0142656577309723e: [
+  "36068b47e27aab9b61cf1aea426a6f672f0df0a400742986a9702aefe4e59b62": [
     "fragment-user_profiles",
     "268e6f3b53eb2048a3edf527da424f8df229a01166befc8137ea94dbb560227e",
     [165, 117, 166],
     [],
   ],
   // state-feature-user_profiles
-  f5b54f0fedd88d94c24add8a1fd987ac8592b05d4615424bab9dbc0d19c9cd4a: [
+  "32c6bd4761fb7fe2552682e59be500de106e7ec1f03ef8bff2562be2dc18bcf0": [
     "state-feature-user_profiles",
     "2c2611b7d0c64f467494ae3922f763dee7fc023a5ee6b92d5821639b18e825aa",
     [165, 167, 166],
@@ -699,21 +699,21 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
     [],
   ],
   // state-feature-user_profile_identities
-  "45451969c6ea5bebf37bbfba310467e482af74731a7cb0f2affb316059e21528": [
+  "401134c11b287b7ab07003edaf8dab40793734c298bbb87ec9ce75d638c07894": [
     "state-feature-user_profile_identities",
     "3a24e89bd446dffbef50b7bd4b87288abc6eb470c290eaabcb1761fbe5244c06",
     [167],
     [],
   ],
   // fragment-skill_library_entries
-  "561e14603e294368a12a2b5f6ecb0cc509d0b8847a93817286bd5a14d076ad0f": [
+  "9802b7408123ef40f58840979174bcc1b0e362d3940af84275f323bcb6073452": [
     "fragment-skill_library_entries",
     "c04324d292a056ed135e3b5fad5ddf61bd7fa1bfc44ec905aa32cc220956bf8d",
     [96, 97, 98, 99],
     [],
   ],
   // state-feature-skill_library_entries
-  "6b07280274e87ca0fa5bbc1887818497375298fa700b24852dc981f3da1da555": [
+  "798e6192482247c1ea60a84899d752419b2e0d1906779cd91ee25a7483572248": [
     "state-feature-skill_library_entries",
     "c04324d292a056ed135e3b5fad5ddf61bd7fa1bfc44ec905aa32cc220956bf8d",
     [96, 97, 98, 99],
@@ -1161,7 +1161,7 @@ const fingerprints: Readonly<Record<string, CatalogReference>> = {
     [],
   ],
   // fragment-worker_session_placement_moves, state-feature-worker_session_placement_moves
-  "62bf1862f7ce3c0abcaaf4cc070834c5f402e1696b78d22e7ca7bd23b0fec36d": [
+  "042dc820f9ee6910c1c9e5dbd9ebb1a11fb9e7daef84c499f677916d665752a1": [
     "fragment-worker_session_placement_moves",
     "8188e7a581a51d08faad38cdf6b07041e2b2e760d17bcfa109df49ec0c83c430",
     [131],

@@ -93,7 +93,6 @@ describe("registered correlated completion recovery custody", () => {
           deadlineAt: now + 60_000,
         },
       });
-      // This is an existing producer's durable receipt, not a new creation path.
       const { id: queueId } = await enqueueClaimedSessionDelivery(
         {
           kind: "agentTurn",

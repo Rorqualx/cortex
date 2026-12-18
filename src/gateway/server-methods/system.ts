@@ -1,5 +1,3 @@
-// System gateway methods expose device and host identity, heartbeat controls,
-// presence snapshots, and normalized system events.
 import os from "node:os";
 import {
   normalizeLowercaseStringOrEmpty,
@@ -61,15 +59,12 @@ let advertisedLanHostPromise: Promise<string | null> | null = null;
 let stateDiskSnapshot:
   | { stateDir: string; expiresAt: number; disk: ReturnType<typeof tryReadDiskSpace> }
   | undefined;
-// CPU identity belongs to this process; os.cpus() also reads every core's live timings.
 const cpuInfoSnapshot = (() => {
   const cpus = os.cpus();
   return { cpuCount: cpus.length, cpuModel: cpus[0]?.model.trim() || undefined };
 })();
 
 function resolveCachedAdvertisedLanHost(): Promise<string | null> {
-  // Route discovery may spawn a platform command. Keep the result process-stable
-  // so each visible Settings page does not repeat that work every ten seconds.
   advertisedLanHostPromise ??= resolveAdvertisedLanHostCore().catch(() => null);
   return advertisedLanHostPromise;
 }
@@ -79,7 +74,6 @@ async function collectSystemInfo(context: GatewayRequestContext): Promise<System
   const [oneMinute = 0, fiveMinutes = 0, fifteenMinutes = 0] = os.loadavg();
   const loadAverage: [number, number, number] = [oneMinute, fiveMinutes, fifteenMinutes];
   const stateDir = resolveStateDir();
-  // State-volume stats share the mounted-disk cadence; a new state root invalidates immediately.
   if (
     !stateDiskSnapshot ||
     stateDiskSnapshot.stateDir !== stateDir ||
@@ -188,7 +182,6 @@ async function collectSystemInfo(context: GatewayRequestContext): Promise<System
   };
 }
 
-/** Gateway handlers for identity, host information, heartbeat toggles, and presence events. */
 export const systemHandlers: GatewayRequestHandlers = {
   "gateway.identity.get": async ({ respond }) => {
     const identity = await loadOrCreateProcessDeviceIdentityAsync();
@@ -284,8 +277,6 @@ export const systemHandlers: GatewayRequestHandlers = {
     if (!assertValidParams(params, validateSystemEventParams, "system-event", respond)) {
       return;
     }
-    // `system-event` is operator.admin-only; role policy rejects node connections before dispatch.
-    // Payload classification below selects behavior and is never an authorization boundary.
     const text = normalizeOptionalString(params.text) ?? "";
     if (!text) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "text required"));
@@ -373,8 +364,6 @@ export const systemHandlers: GatewayRequestHandlers = {
       tags: params.tags,
     });
     if (isNodePresenceLine) {
-      // Node presence heartbeats are noisy; only enqueue user-visible system
-      // events when routing context or meaningful node metadata changes.
       const next = presenceUpdate.next;
       const changed = new Set(presenceUpdate.changedKeys);
       const reasonValue = next.reason ?? reason;
@@ -394,8 +383,6 @@ export const systemHandlers: GatewayRequestHandlers = {
           presenceUpdate.key,
         );
         const parts: string[] = [];
-        // Re-state node identity only when the line would otherwise lose
-        // routing context or the host/IP changed.
         if (contextChanged || hostChanged || ipChanged) {
           const hostLabel = normalizeOptionalString(next.host) ?? "Unknown";
           const ipLabel = normalizeOptionalString(next.ip);
@@ -445,8 +432,6 @@ export const systemHandlers: GatewayRequestHandlers = {
         });
       }
     }
-    // Presence changes are observable even when noisy node heartbeat text is
-    // suppressed from the transcript-style system event queue.
     context.publishPresence();
     respond(true, { ok: true }, undefined);
   },

@@ -1,4 +1,3 @@
-// Bridge builder for users upgrading from bundled plugins to external plugin packages.
 import path from "node:path";
 import { buildBundledPluginLoadPathAliases } from "./bundled-load-path-aliases.js";
 import type { ExternalizedBundledPluginBridge } from "./externalized-bundled-plugins.js";
@@ -55,13 +54,9 @@ function buildBridgeFromPersistedBundledRecord(
   };
 }
 
-/** List install bridges inferred from the persisted plugin index before current discovery runs. */
 export async function listPersistedBundledPluginLocationBridges(options: {
   workspaceDir?: string;
 }): Promise<readonly ExternalizedBundledPluginBridge[]> {
-  // This intentionally reads the pre-update registry. The current build may no
-  // longer contain the bundled plugin, so normal discovery cannot recover its
-  // package install hint.
   const index = await readPersistedInstalledPluginIndex();
   if (!index) {
     return [];

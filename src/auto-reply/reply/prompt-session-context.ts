@@ -73,7 +73,6 @@ export function isStoredConversationRoute(params: {
   );
 }
 
-/** Prepares descriptive conversation facts without borrowing execution or sender authority. */
 export function prepareReplyConversation(params: {
   ctx: ReplyConversationFields &
     Pick<TemplateContext, "From" | "InternalTurnSource" | "InputProvenance">;
@@ -87,7 +86,6 @@ export function prepareReplyConversation(params: {
     : undefined;
   const persisted = deliveryContextFromSession(sessionEntry);
   const hasCurrentRoute = Boolean(groupResolution || ctx.OriginatingChannel || ctx.OriginatingTo);
-  // An explicit different route must lose both stored room names and activation.
   const ownsConversation =
     !isSystemEvent ||
     !hasCurrentRoute ||

@@ -4,11 +4,6 @@ import type { GatewayRequestContext, RespondFn } from "./types.js";
 import { composeSessionSourceAssertion } from "../../config/sessions/session-source-authority.js";
 import { errorShape, ErrorCodes } from "../../../packages/gateway-protocol/src/index.js";
 
-/**
- * The caller's message-action turn, checked where its effects happen. Run authority is
- * checked once at request start (authorizeGatewayRequestPreDispatch); the turn-capability
- * re-check is a separate check-once chain.
- */
 export function captureAgentRuntimeTurnAssertion(
   client: GatewayClient | null | undefined,
 ): (() => void) | undefined {

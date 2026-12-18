@@ -224,8 +224,6 @@ vi.mock("../../agents/session-runtime-compat.js", () => ({
   resolveSessionRuntimeOverrideForProvider: resolveSessionRuntimeOverrideForProviderMock,
 }));
 
-// Provider policy projection belongs to its adapter and provider-local suites. These tests
-// exercise prepared reply orchestration and supply their own model/thinking facts.
 vi.mock("../../plugins/provider-policy-surface.js", () => ({
   resolveDirectBundledProviderPolicySurface: () => null,
   resolveTrustedExternalProviderPolicySurface: () => null,
@@ -567,8 +565,6 @@ describe("runPreparedReply media-only handling", () => {
     },
   );
   beforeAll(async () => {
-    // Preload the runtime seams directly so test setup does not need a synthetic
-    // reply turn with registry and session side effects.
     await Promise.all([
       loadEmbeddedAgentRuntime(),
       loadAgentRunnerRuntime(),
@@ -2661,7 +2657,6 @@ describe("runPreparedReply media-only handling", () => {
   );
 
   it("preserves first-token think hint with separate system event context", async () => {
-    // Event context must not shadow the user's low|medium|high shorthand.
     vi.mocked(drainFormattedSystemEvents).mockResolvedValueOnce("System: [t] Node connected.");
 
     const code = "Run  this:\r\n    if True:\r\n        print('a  b')";
@@ -2672,10 +2667,8 @@ describe("runPreparedReply media-only handling", () => {
     });
 
     const call = requireRunReplyAgentCall();
-    // Think hint extracted before events arrived — level must be "low", not the model default.
     expect(call.followupRun.run.thinkLevel).toBe("low");
     expect(call.followupRun.run.thinkLevelOverride).toBe("low");
-    // Removing the think hint preserves every remaining user byte.
     expect(call.commandBody).toBe(code);
     expect(call.commandBody).not.toMatch(/^low\b/);
     expect(call.followupRun.prompt).toBe(`low ${code}`);

@@ -82,6 +82,7 @@ export * from "./validator-registry.js";
 export { validatePresenceQueryParams } from "./validator-registry.js";
 export type {
   SecretStoreEntry,
+  SecretsStoreAllowedHostsParams,
   SecretsStoreDeleteParams,
   SecretsStoreListResult,
   SecretsStoreMutationResult,

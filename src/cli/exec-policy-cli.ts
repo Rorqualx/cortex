@@ -98,7 +98,6 @@ async function runExecPolicyAction(
     await action();
   } catch (err) {
     const message = formatExecPolicyError(err);
-    // The root failure handler owns the JSON envelope; exiting here would leave stdout empty.
     if (opts.json) {
       rethrowExpectedCliError(err);
       const failure = new ExpectedCliError({

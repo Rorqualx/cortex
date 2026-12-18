@@ -1,4 +1,3 @@
-// Generated inbound context is current-turn model input, never historical display text.
 import { safeParseJsonRecord } from "@openclaw/normalization-core";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { escapeRegExp } from "../../shared/regexp.js";
@@ -64,12 +63,10 @@ export function hasInboundMetadataSentinel(text: string): boolean {
   return (
     text.includes(INBOUND_CONTEXT_MARKER) ||
     MESSAGE_TOOL_DELIVERY_HINTS.some((hint) => text.includes(hint)) ||
-    // Bare Context: is a sentinel only as a complete line.
     (text.includes(ACTIVE_MEMORY_CONTEXT_HEADER) && /^[ \t]*Context:[ \t]*$/m.test(text))
   );
 }
 
-/** Probe appended bytes only until canonical metadata can affect the visible text. */
 export function createInboundMetadataProbe(): (input: TextProjection) => boolean {
   const scanOverlap = Math.max(...INBOUND_METADATA_SENTINELS.map((token) => token.length - 1));
   let active = false;
@@ -90,7 +87,6 @@ export function createInboundMetadataProbe(): (input: TextProjection) => boolean
     }
     let timestampTail = appended;
     if (timestampHead !== null) {
-      // The fixed timestamp grammar through minutes is 21 ASCII characters.
       const needed = 21 - timestampHead.length;
       timestampHead += appended.slice(0, needed);
       timestampTail = appended.slice(needed);
@@ -120,8 +116,6 @@ export function createInboundMetadataProbe(): (input: TextProjection) => boolean
         contextOffset = -1;
       }
     }
-    // Complete lines follow JavaScript's line boundaries, like the canonical sentinel.
-    // At EOF, don't latch: the next delta may turn Context: into ordinary inline prose.
     return contextOffset === ACTIVE_MEMORY_CONTEXT_HEADER.length;
   };
 }
@@ -148,13 +142,11 @@ function metadataBlockEnd(text: string, header: TextLine): number {
         isRecord(metadata.requester_profile) &&
         !("requester_profile_hint" in metadata)
       ) {
-        // The old companion belongs to this block, not to later quoted user text.
         return skipEmptyLines(text, hint.next);
       }
     }
     return close.next;
   }
-  // Generated prose context ends at the next blank separator, including its blanks.
   while (line && line.trimmed !== "") {
     line = readTextLine(text, line.next);
   }
@@ -168,7 +160,6 @@ function removeLineSpans(text: string, spans: LineSpan[]): string {
   const parts: string[] = [];
   let cursor = 0;
   for (const span of spans) {
-    // A removed final line also owns the preceding separator, like split/filter/join.
     const start = span.next > text.length && span.start > 0 ? span.start - 1 : span.start;
     parts.push(text.slice(cursor, Math.max(cursor, start)));
     cursor = span.next;
@@ -214,13 +205,11 @@ function stripTrailingContextBlockSuffix(text: string): string {
   return text.slice(0, Math.max(0, end - 1));
 }
 
-/** Strips all injected inbound metadata blocks from user-visible text. */
 export function stripInboundMetadata(text: string): string {
   const withoutTimestamp = text.replace(LEADING_TIMESTAMP_PREFIX_RE, "");
   if (!hasInboundMetadataSentinel(withoutTimestamp)) {
     return withoutTimestamp;
   }
-  // Active-memory removal precedes fence parsing, including blocks inside metadata JSON.
   const source = stripActiveMemoryPromptPrefixBlocks(withoutTimestamp);
   const spans: LineSpan[] = [];
   const tokens = new RegExp(METADATA_TOKENS_RE);
@@ -268,7 +257,6 @@ export function readLeadingInboundMetadataEnd(text: string): number {
   return Math.min(start, text.length);
 }
 
-/** Strips only leading inbound metadata blocks while preserving later user text. */
 export function stripLeadingInboundMetadata(text: string): string {
   if (!hasInboundMetadataSentinel(text)) {
     return text;
@@ -290,7 +278,6 @@ function parseInboundMetaBlock(text: string, label: string): Record<string, unkn
 function firstNonEmptyString(...values: unknown[]): string | null {
   for (const value of values) {
     if (typeof value === "string" && value.trim()) {
-      // Only selected label strings escape the parser; do not recursively clone metadata.
       return value.trim().replaceAll("`\u200b``", "```");
     }
   }

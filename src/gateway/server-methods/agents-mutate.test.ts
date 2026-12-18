@@ -1644,7 +1644,6 @@ describe("agents.delete", () => {
     "resumes $encoding cleanup through the deletion handler (replaced=$replaced)",
     async ({ savedDev = 42, observedDev = 42n, savedIno, observedIno: suppliedIno, replaced }) => {
       const workspaceDir = path.resolve("/journal/workspace");
-      // v2026.10.2 persisted the prepared numeric identity in cleanup_paths_json.
       const journal = deletionJournal({
         workspaceDir,
         cleanupPaths: [cleanupPath(workspaceDir, { dev: savedDev, ino: savedIno })],
@@ -1867,8 +1866,6 @@ describe("agents.delete", () => {
         isFile: () => stat.file,
       });
     });
-    // The live runtime reopens the agent database while deletion awaits config,
-    // cron, and session-purge work, recreating -wal/-shm after preparation.
     mocks.cronRemoveAgentJobsTransactional.mockImplementation(
       async (_agentId: string, commit: () => Promise<unknown>) => {
         presentStats.set(walPath, { dev: 1, ino: 40, file: true });

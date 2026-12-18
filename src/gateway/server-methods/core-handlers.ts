@@ -1,4 +1,3 @@
-// Lazy core handler families keep gateway startup metadata-only until first use.
 import { createLazyPromise } from "../../shared/lazy-promise.js";
 import {
   listCoreGatewayHandlerMethodNames,
@@ -37,7 +36,6 @@ const CORE_GATEWAY_HANDLER_MODULES = {
     import("./chat-send-external-entry.js").then((module) => ({
       "chat.send": module.handleDirectExternalChatSend,
     })),
-  // Cancellation must not wait for unrelated chat history and send workflows to load.
   "chat-abort": () =>
     import("./chat-abort-handler.js").then((module) => ({
       "chat.abort": module.handleChatAbortRequest,
@@ -167,7 +165,6 @@ const CORE_GATEWAY_HANDLER_MODULES = {
   system: () => import("./system.js").then((module) => module.systemHandlers),
   presence: () => import("./presence.js").then((module) => module.presenceHandlers),
   talk: () => import("../talk/handlers/index.js").then((module) => module.talkHandlers),
-  // Mode synchronization does not depend on loading speech or realtime providers.
   "talk-mode": () => import("../talk/handlers/mode.js").then((module) => module.talkModeHandlers),
   "task-suggestions": () =>
     import("./task-suggestions.js").then((module) => module.taskSuggestionsHandlers),
@@ -202,7 +199,6 @@ export const coreGatewayHandlers: GatewayRequestHandlers = Object.fromEntries(
     Object.entries(
       createLazyCoreHandlers({
         methods,
-        // Failed family imports stay cached until restart, just like successful loads.
         loadHandlers: createLazyPromise(CORE_GATEWAY_HANDLER_MODULES[family], {
           cacheRejections: true,
         }),
@@ -211,8 +207,6 @@ export const coreGatewayHandlers: GatewayRequestHandlers = Object.fromEntries(
   ),
 );
 
-// Canonical receipt owners distinguish replay from new input after authorization.
-// Overrides retain both router fences; a method name alone cannot delegate admission.
 export function gatewayRouterUploadPolicyError(
   params: Parameters<typeof gatewayClientUploadPolicyError>[0],
   registry: Pick<GatewayMethodRegistryView, "getHandler">,
