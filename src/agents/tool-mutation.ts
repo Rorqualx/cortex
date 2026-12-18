@@ -566,7 +566,7 @@ export function buildToolMutationState(
   maybeOptions?: { ownerKey?: string },
 ): ToolMutationState {
   const meta = typeof metaOrOptions === "string" ? metaOrOptions : undefined;
-  const options = typeof metaOrOptions === "string" ? maybeOptions : metaOrOptions;
+  const options = maybeOptions ?? (typeof metaOrOptions === "object" ? metaOrOptions : undefined);
   const ownerKey = options?.ownerKey;
   // Bind recovery to both the concrete plugin owner and exact call arguments.
   // A different plugin or fact must never clear an unresolved durable-state failure.
