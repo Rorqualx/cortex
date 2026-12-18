@@ -232,33 +232,6 @@ export function resolveSandboxOsSandboxConfig(params: {
   };
 }
 
-export function captureSandboxConfig(config: SandboxConfig): SandboxConfig {
-  const captured = structuredClone(config);
-  const defaultAllow = config.tools[SANDBOX_DEFAULT_TOOL_ALLOW];
-  if (defaultAllow) {
-    captured.tools[SANDBOX_DEFAULT_TOOL_ALLOW] =
-      defaultAllow === config.tools.allow ? captured.tools.allow : [...defaultAllow];
-  }
-  return captured;
-}
-
-export function resolveSandboxRuntimeSettings(
-  globalSandbox?: AgentSandboxConfig,
-  agentSandbox?: AgentSandboxConfig,
-) {
-  const scope = resolveSandboxScope({ scope: agentSandbox?.scope ?? globalSandbox?.scope });
-  const scopedAgentSandbox = scope === "shared" ? undefined : agentSandbox;
-  return {
-    scope,
-    mode: agentSandbox?.mode ?? globalSandbox?.mode ?? "off",
-    workspaceAccess: agentSandbox?.workspaceAccess ?? globalSandbox?.workspaceAccess ?? "none",
-    sshWorkspaceRoot: normalizeRemoteRoot(
-      scopedAgentSandbox?.ssh?.workspaceRoot ?? globalSandbox?.ssh?.workspaceRoot,
-      DEFAULT_SANDBOX_SSH_WORKSPACE_ROOT,
-    ),
-  };
-}
-
 export function resolveSandboxConfigForAgent(
   cfg?: OpenClawConfig,
   agentId?: string,

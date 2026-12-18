@@ -192,6 +192,17 @@ const CORE_GATEWAY_HANDLER_MODULES = {
   "system-changes": () =>
     import("./system-changes.js").then((module) => module.systemChangesHandlers),
   wizard: () => import("./wizard.js").then((module) => module.wizardHandlers),
+  "mcp-auth-status": () =>
+    import("./mcp-auth-status.js").then((module) => module.mcpAuthStatusHandlers),
+  "mcp-events": () => import("./mcp-events.js").then((module) => module.mcpEventsHandlers),
+  "openclaw-id": () => import("./openclaw-id.js").then((module) => module.openclawIdHandlers),
+  "projects-session-move": () =>
+    import("./projects-session-move.js").then((module) => module.projectsSessionMoveHandlers),
+  "sessions-trajectory-archive": () =>
+    import("./sessions-trajectory-archive.js").then((module) => module.trajectoryArchiveHandlers),
+  "tool-usage": () => import("./tool-usage.js").then((module) => module.toolUsageHandlers),
+  "update-handoff-sentinel": () =>
+    import("./update-handoff-sentinel.js").then((module) => module.updateHandoffSentinelHandlers),
 } satisfies Record<CoreGatewayHandlerFamily, CoreGatewayHandlerModuleLoader>;
 
 export const coreGatewayHandlers: GatewayRequestHandlers = Object.fromEntries(
