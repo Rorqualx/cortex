@@ -197,12 +197,10 @@ export function hasInternalHookListeners(type: InternalHookEventType, action: st
   );
 }
 
-/** Dispatch family handlers before exact-action handlers, in registration order; isolate errors. */
 export async function triggerInternalHook(event: InternalHookEvent): Promise<void> {
   if (!internalHooksEnabledState.enabled) {
     return;
   }
-  // An admitted event finishes its snapshot even if a handler awaits across a reload or disable.
   const specificKey = `${event.type}:${event.action}`;
   const allHandlers = [
     ...(handlers.get(event.type) ?? []),

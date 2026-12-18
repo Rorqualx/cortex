@@ -13,7 +13,6 @@ import { z } from "zod";
 /** Controls whether the MCP server advertises Claude channel extensions. */
 export type ClaudeChannelMode = "off" | "on" | "auto";
 
-/** Conversation route information required to read and reply through a channel session. */
 export type ConversationDescriptor = {
   sessionKey: string;
   channel: string;
@@ -140,7 +139,6 @@ export type WaitFilter = {
   sessionKey?: string;
 };
 
-/** Retained queue boundary reported when a requested cursor can no longer be replayed. */
 export type EventCursorGap = {
   requested_after_cursor: number;
   oldest_available_cursor: number;
