@@ -29,11 +29,15 @@
 //   ZENBRAIN_REFLECTION=1        G1 generative reflection (insight tier)
 //   ZENBRAIN_HEBBIAN_EXPAND=<n>  G4 pattern completion (pull neighbors of top-n hits)
 //   ZENBRAIN_EVIDENCE_DRILL=1    QW-C evidence-conditioned drill round (missing-anchor re-query)
+//   ZENBRAIN_QUESTION_PLACEMENT=start|middle|end  QW-2 PLACE arm (2026-12-18,
+//                                 arXiv:2612.28503): question position in the
+//                                 answer prompt. Default end = the legacy layout
+//                                 (byte-identical); --question-placement= overrides.
 //
 // Usage:
 //   node --import tsx extensions/memory-l3/scripts/run-longmemeval-engine.ts \
 //     [--limit=N] [--type=TYPE] [--stratified=PER_TYPE] [--concurrency=N] \
-//     [--oracle=PATH] [--skillforge=DIR] [--cache=DIR]
+//     [--oracle=PATH] [--skillforge=DIR] [--cache=DIR] [--question-placement=P]
 //
 // --cache=DIR ingests each question's haystack ONCE (L2 only) into <DIR>/<qid>,
 // then every ablation arm/seed copies that store and runs only the cheap
@@ -76,6 +80,12 @@ import {
   computeCompactionProxyMetrics,
   sumCompactionProxyMetrics,
 } from "./compaction-proxy-metrics.mjs";
+// QW-2 (2026-12-18): PLACE question-placement arm — prompt assembly with the
+// question at start/middle/end of the memory packet (arXiv:2612.28503).
+import {
+  assemblePlacedQuestionPrompt,
+  parseQuestionPlacement,
+} from "./question-placement.mjs";
 // Slate-completeness classifier (QW1, 2026-11-14): shared with the scorer so
 // the verdict vocabulary stays single-sourced across runner and aggregator.
 import { classifySlateCompleteness } from "./score-longmemeval.mjs";
@@ -125,6 +135,13 @@ if (!Number.isFinite(TOP_K) || TOP_K < 1) {
     `Invalid topK budget: ${TOP_K_ARG ?? process.env.ZENBRAIN_TOPK} (use --topk=<n> or --topk=full)`,
   );
 }
+// QW-2 (2026-12-18): question placement in the answer prompt (PLACE arm).
+// Resolution: --question-placement=<p> CLI arg > ZENBRAIN_QUESTION_PLACEMENT env
+// > "end" (the legacy layout — byte-identical prompt, so existing arms/baselines
+// are unaffected until an arm opts in). Throws on invalid values like TOP_K.
+const QUESTION_PLACEMENT = parseQuestionPlacement(
+  argVal("question-placement") ?? process.env.ZENBRAIN_QUESTION_PLACEMENT ?? undefined,
+);
 
 const ANSWER_SYSTEM_PROMPT = `You answer a question about a user using only the provided memory facts.
 Output exactly two lines:
@@ -239,6 +256,11 @@ function resolveAblation(): Ablation {
   if (on("ZENBRAIN_EVIDENCE_DRILL")) {
     retrieval.evidenceDrillRounds = 1;
     flags.push("evidence-drill");
+  }
+  // QW-2 (2026-12-18): PLACE question-placement arm — labels the output files
+  // and runmeta so layout arms stay distinguishable from mechanism ablations.
+  if (QUESTION_PLACEMENT !== "end") {
+    flags.push(`qplace-${QUESTION_PLACEMENT}`);
   }
 
   return {
@@ -571,7 +593,14 @@ async function runQuestion(
       storeSessions,
       answerInContext,
     });
-    const userPrompt = `<memory>\n${memorySection || "(no facts retrieved)"}\n</memory>\n\nQuestion: ${q.question}`;
+    // QW-2 (2026-12-18): placement-aware prompt assembly ("end" reproduces the
+    // previous template byte-for-byte; start/middle reorder around the packet —
+    // the packet itself is untouched, so answer_in_context stays comparable).
+    const userPrompt = assemblePlacedQuestionPrompt({
+      question: q.question,
+      memorySection,
+      placement: QUESTION_PLACEMENT,
+    });
     const rawAnswer = await deps.caller({
       systemPrompt: ANSWER_SYSTEM_PROMPT,
       userPrompt,
@@ -640,7 +669,9 @@ async function runWithConcurrency<T, R>(
 
 async function main(): Promise<void> {
   const ablation = resolveAblation();
-  console.log(`# LongMemEval (REAL ENGINE) — ablation: ${ablation.label}, topK=${TOP_K}`);
+  console.log(
+    `# LongMemEval (REAL ENGINE) — ablation: ${ablation.label}, topK=${TOP_K}, questionPlacement=${QUESTION_PLACEMENT}`,
+  );
 
   const oracle = JSON.parse(await readFile(ORACLE_PATH, "utf8")) as LmeQuestion[];
   const selected = selectQuestions(oracle);
@@ -811,6 +842,7 @@ async function main(): Promise<void> {
         retrieval: ablation.retrieval,
         longTerm: ablation.longTerm,
         interferenceCosineThreshold: ablation.interferenceCosineThreshold,
+        questionPlacement: QUESTION_PLACEMENT,
         topK: TOP_K,
         selected: selected.length,
         byType,
