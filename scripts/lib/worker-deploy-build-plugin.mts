@@ -44,7 +44,6 @@ const QUICKJS_UNUSED_IMPORTS = [
 const QUICKJS_WASM_LOADER = `  const resolve = createRequire(import.meta.url).resolve;
   const sourceExecution = /\\.[cm]?ts$/u.test(new URL(import.meta.url).pathname);
   const compile = async (asset: string, sourceSpecifier: string) => {
-    // Packaged JavaScript includes the engine; its WASM assets belong to the plugin.
     const binary = sourceExecution
       ? resolve(sourceSpecifier)
       : new URL(\`../assets/\${asset}\`, codeModeWorkerUrl());
