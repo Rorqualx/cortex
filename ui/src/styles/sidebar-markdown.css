@@ -1,6 +1,12 @@
 /* Shared rich Markdown used by Chat, Skills, and agent file previews. */
 
+/* Document-like preview content opts back into text selection: the app shell
+   disables body-wide selection (base.css) so chrome drags don't select labels;
+   without this, preview text can't be highlighted or copied. Toggle summaries
+   keep their own user-select: none below. Mirrors the chat-text fix (text.css). */
 .sidebar-markdown {
+  -webkit-user-select: text;
+  user-select: text;
   color: var(--text);
   font-size: var(--control-ui-text-md);
   line-height: 1.6;
