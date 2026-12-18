@@ -5,7 +5,7 @@
  * compressed; user messages, system prompts, and assistant responses pass
  * through untouched.
  */
-import type { AgentMessage } from "../agents/runtime/index.js";
+import type { AgentMessage } from "../../packages/agent-core/src/types.js";
 import type { EntropyBucket } from "./entropy-estimator.js";
 
 // ---------------------------------------------------------------------------

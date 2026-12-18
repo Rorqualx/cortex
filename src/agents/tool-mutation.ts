@@ -11,6 +11,7 @@ import {
   normalizeOptionalString,
 } from "@openclaw/normalization-core/string-coerce";
 import { sha256Hex } from "../infra/crypto-digest.js";
+import type { FileTarget } from "./tool-error-summary.js";
 import { isLikelyMutatingToolName } from "./tool-mutation-names.js";
 import { isAutomationsToolName } from "./tools/automations-tool-name.js";
 import { isComputerObservationAction } from "./tools/computer-tool-shared.js";
@@ -131,10 +132,7 @@ const SHELL_EXPANSION_CHARS = new Set(["$", "*", "?", "[", "]", "{", "}", "~"]);
 // `buildToolActionFingerprint` stores raw path values in a `|`-delimited
 // string, so a path containing `|` could over-match (e.g. `/tmp/a|left` and
 // `/tmp/a|right` would both extract as `path=/tmp/a`).
-export type FileTarget = {
-  path?: string;
-  oldpath?: string;
-};
+export type { FileTarget };
 
 type ToolMutationState = {
   mutatingAction: boolean;
