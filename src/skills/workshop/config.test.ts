@@ -34,7 +34,7 @@ describe("resolveSkillWorkshopConfig", () => {
       },
     });
     expect(resolved).toEqual({
-      autonomous: { mode: "off" },
+      autonomous: { mode: "off", channelNotices: false },
       maxSkillBytes: 12_345,
     });
   });
