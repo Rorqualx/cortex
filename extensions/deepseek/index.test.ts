@@ -67,7 +67,14 @@ it("keeps standalone and onboarding defaults plain while captured values own cat
       manifest.modelCatalog.providers.deepseek.models.find((entry) => entry.id === row.id),
       "DeepSeek manifest model",
     );
-    expect(row).toMatchObject(raw);
+    // Fork: catalog-only retirement markers; runtime provider rows do not carry them.
+    expect(row).toMatchObject(
+      Object.fromEntries(
+        Object.entries(raw).filter(
+          ([key]) => key !== "status" && key !== "statusReason" && key !== "replacedBy",
+        ),
+      ),
+    );
     expect(row.compat).toStrictEqual(raw.compat);
   }
 
