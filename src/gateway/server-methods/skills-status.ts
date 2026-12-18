@@ -76,7 +76,9 @@ export const handleSkillsStatus = defineValidatedGatewayHandler(
           resolved,
           entry?.skillLibrarySelections,
         );
-        return report;
+        return params.projection === "names"
+          ? { skills: report.skills.map(({ name }) => ({ name })) }
+          : report;
       },
     );
   },

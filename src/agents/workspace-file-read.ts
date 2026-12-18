@@ -321,7 +321,10 @@ export async function loadWorkspaceBootstrapFiles(
   const agentId = Array.isArray(optsOrNames)
     ? undefined
     : (optsOrNames as { agentId?: string } | undefined)?.agentId;
-  const soulFilePath = await resolveAgentSoulFilePath(resolvedDir, agentId);
+  // Only a per-agent load waits on a lookup; the shared path keeps reads starting synchronously.
+  const soulFilePath = agentId
+    ? await resolveAgentSoulFilePath(resolvedDir, agentId)
+    : path.join(resolvedDir, DEFAULT_SOUL_FILENAME);
   const access = getAgentWorkspaceAccess(resolvedDir);
   const requested = WORKSPACE_BOOTSTRAP_FILENAMES.filter(
     (name) => names === undefined || names.includes(name),

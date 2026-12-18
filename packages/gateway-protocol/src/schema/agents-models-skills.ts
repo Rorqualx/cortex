@@ -298,6 +298,8 @@ export const ModelsProbeResultSchema = Type.Object(
 
 /** Reads installed skill status, optionally for a selected agent. */
 export const SkillsStatusParamsSchema = closedObject({
+  /** `names` returns only skill names, for pickers that do not need eligibility detail. */
+  projection: Type.Optional(Type.Literal("names")),
   agentId: Type.Optional(NonEmptyString),
   sessionKey: Type.Optional(NonEmptyString),
   /** Refresh file-backed discovery before reporting status after an explicit local change. */
