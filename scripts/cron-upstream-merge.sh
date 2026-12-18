@@ -182,7 +182,7 @@ freeze_upstream_ref() {
   UPSTREAM_REF="$sha"
 }
 
-# Bounded-batch target selection. When the fork is far behind, merging the full upstream
+# Bounded-batch target selection (LEGACY, opt-in since 2026-12-18). When the fork is far behind, merging the full upstream
 # tip in one shot produces a residual too large to resolve + land before a sibling cron
 # commit drifts main and ff-blocks it — the cron "falling behind" that never converges.
 # When far behind, retarget UPSTREAM_REF from the full tip to an intermediate commit at
@@ -192,19 +192,20 @@ freeze_upstream_ref() {
 # an intermediate first-parent commit is a real past state of upstream/main, so merging
 # it is a strict, well-defined prefix of the full merge (ancestor of the tip, descendant
 # of the base). Sets TRUE_BEHIND to the full first-parent distance for reporting; returns
-# 0 iff it retargeted (caller re-measures against the batch), 1 otherwise. Set
-# UPSTREAM_MERGE_BATCH_MAX=0 (or non-numeric) to disable batching and always take the tip.
+# 0 iff it retargeted (caller re-measures against the batch), 1 otherwise. Standing
+# default since 2026-12-18 is 0 (humpback mode - full-tip merges); set
+# UPSTREAM_MERGE_BATCH_MAX=<n> to re-enable bounded batches (legacy mode).
 apply_batch_cap() {
-  # Default 200 (standing default since 2026-08-27; was 160, 80, 40). One land closes ~cap
-  # commits per proof cycle (the huey proof dominates and is fixed regardless of batch size),
-  # so a bigger batch closes more per proof. Deploy is decoupled to the daily midnight cron
-  # (see land_and_deploy / UM_DEPLOY), so a land pays no per-tick deploy-crash tax and the
-  # session survives to report. The pairing move for cap=200 is the 12h job timeout (was 2h):
-  # the hours, not the commit count, are the slack, so a full-backlog resolve + proof + fix
-  # cycle is not clock-bound and a big batch can drain most backlogs in one land. Going much
-  # higher grows the per-cycle conflict set + the loss when a proof fails, so 200 is the
-  # balance point. Set UPSTREAM_MERGE_BATCH_MAX in the env to override.
-  local cap="${UPSTREAM_MERGE_BATCH_MAX:-200}"
+  # Default 0 since 2026-12-18 ("humpback mode": Joe replaced the incremental 200-commit
+  # grind with whole-delta catchup - the same strategy the sandbox/humpback experiment
+  # used). 0 (or non-numeric) disables the retarget below, so every cycle stages the
+  # ENTIRE remaining upstream delta in one staging branch; the residual is large during
+  # initial catchup and is resolved across ticks (the staging branch persists - CONTINUE
+  # resolving it, never re-stage over existing work). History: cap 200 from 2026-08-27
+  # (was 160, 80, 40) kept each landing small and ff-safe while proof cycles dominated
+  # the clock, but at ~750 commits/day upstream drift the grind took days to converge.
+  # Set UPSTREAM_MERGE_BATCH_MAX=<n> in the env to re-enable bounded batches (legacy).
+  local cap="${UPSTREAM_MERGE_BATCH_MAX:-0}"
   case "$cap" in ''|*[!0-9]*|0) return 1 ;; esac
   local base; base="$(git -C "$MAIN" merge-base main "$UPSTREAM_REF" 2>/dev/null)"
   [ -n "$base" ] || return 1
@@ -1424,8 +1425,21 @@ case "$cmd" in
     trap 'rm -rf "$UM_LOCK_DIR"; main_lock_release' EXIT
     ;;
 esac
+
+# Humpback-mode hold (2026-12-18): while a humpback promote is pending, no NEW merge
+# cycles start. The main session creates/removes $UM_TMP/openclaw-upstream-merge.hold.
+# Only route and stage-init are gated — in-flight stage-finish/finish-land complete
+# normally so a batch mid-cycle is never orphaned.
+hold_gate() {
+  if [ -f "$UM_TMP/openclaw-upstream-merge.hold" ]; then
+    ledger "HOLD active: $(head -c 200 "$UM_TMP/openclaw-upstream-merge.hold" 2>/dev/null | tr '\n' ' ')"
+    echo "UPSTREAM-MERGE HOLD: humpback promote gate active; deferring $cmd."
+    exit 0
+  fi
+}
 case "$cmd" in
   route)
+    hold_gate
     require_main_clean
     # Push accumulated sibling-cron commits (daily-research, forge, ...) to origin
     # before staging, so this cycle stages from a main in sync with origin and the
@@ -1455,7 +1469,7 @@ case "$cmd" in
     measure
     printf '%s\n' "$RESIDUAL_JSON"
     ;;
-  stage-init)   require_main_clean; stage_init "${2:-}";;
+  stage-init)   hold_gate; require_main_clean; stage_init "${2:-}";;
   stage-finish) stage_finish "${2:-}";;
   finish-land)  require_main_clean; finish_land "${2:-}";;
   *) echo "usage: cron-upstream-merge.sh {route|measure|stage-init <date>|stage-finish <date>|finish-land <date>}" >&2; exit 2;;
