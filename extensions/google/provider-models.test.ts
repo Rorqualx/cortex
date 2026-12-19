@@ -181,6 +181,21 @@ it.each(["gemini-4-flash", "gemini-4.1-flash-lite-preview", "gemini-4.1-pro-prev
   },
 );
 
+it.each(["gemini-helium", "gemini-helium-20261218"])(
+  "resolves the Gemini Helium family from the helium template (QW-1 2026-12-19)",
+  (id) => {
+    // 2026-12-19 release delta: Hydrogen's successor joins the forward-compat
+    // family list — the exact id and dated snapshots resolve from the helium
+    // template, and the id classifies as a Google text-generation model.
+    expectResolution(google, id, [template(google, "gemini-helium", reasoningModel)], {
+      api: "google-interactions",
+      ...reasoningModel,
+    });
+    expect(isGoogleGeminiTextModelId(id)).toBe(true);
+    expect(isGoogleTextGenerationModelId(id)).toBe(true);
+  },
+);
+
 it.each([
   ["gemini-4-neon-medium", "gemini-4-neon", "medium"],
   ["google/gemini-4-hydrogen-xhigh", "gemini-4-hydrogen", "xhigh"],

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isOpenRouterDeepSeekV4ModelId, stripOpenRouterRoutingSuffixes } from "./models.js";
+import {
+  isOpenRouterDeepSeekV4ModelId,
+  normalizeOpenRouterApiModelId,
+  stripOpenRouterRoutingSuffixes,
+} from "./models.js";
 
 describe("isOpenRouterDeepSeekV4ModelId", () => {
   it("matches namespaced DeepSeek V4 refs", () => {
@@ -25,4 +29,24 @@ it("strips only routing suffixes, keeping catalog variants", () => {
   expect(stripOpenRouterRoutingSuffixes("x-ai/grok-4:nitro:online")).toBe("x-ai/grok-4");
   expect(stripOpenRouterRoutingSuffixes("x-ai/grok-4:free:nitro")).toBe("x-ai/grok-4:free");
   expect(stripOpenRouterRoutingSuffixes("x-ai/grok-4:thinking")).toBe("x-ai/grok-4:thinking");
+});
+
+describe("normalizeOpenRouterApiModelId", () => {
+  it("expands the 2026-12-19 release-delta short ids to upstream slugs (QW-1)", () => {
+    // Curated convenience for the OpenRouter release delta: short family ids
+    // expand to the upstream API slugs (same pattern as the DeepSeek V4 ids).
+    expect(normalizeOpenRouterApiModelId("openrouter/intellect-4")).toBe(
+      "prime-intellect/intellect-4",
+    );
+    expect(normalizeOpenRouterApiModelId("openrouter/muse-glimmer-1.5")).toBe(
+      "meta/muse-glimmer-1.5",
+    );
+    // Bare family ids (no provider prefix) pass through unchanged.
+    expect(normalizeOpenRouterApiModelId("intellect-4")).toBe("intellect-4");
+    // Full upstream slugs pass through unchanged.
+    expect(normalizeOpenRouterApiModelId("prime-intellect/intellect-4")).toBe(
+      "prime-intellect/intellect-4",
+    );
+    expect(normalizeOpenRouterApiModelId("meta/muse-glimmer-1.5")).toBe("meta/muse-glimmer-1.5");
+  });
 });

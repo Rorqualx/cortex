@@ -17,6 +17,8 @@ const OPENROUTER_MODEL_PREFIX = "openrouter/";
 const OPENROUTER_SHORT_TO_API_MODEL_ID = new Map([
   ["deepseek-v4-flash", "deepseek/deepseek-v4-flash"],
   ["deepseek-v4-pro", "deepseek/deepseek-v4-pro"],
+  ["intellect-4", "prime-intellect/intellect-4"],
+  ["muse-glimmer-1.5", "meta/muse-glimmer-1.5"],
 ]);
 
 const OPENROUTER_ROUTING_SUFFIXES = new Set(["nitro", "floor", "exacto", "online"]);

@@ -17,6 +17,7 @@ const GEMINI_3_PRO_RE = /^gemini-3(?:\.\d+)?-pro(?:-|$)/;
 const GEMINI_3_FLASH_LITE_RE = /^gemini-3(?:\.\d+)?-flash-lite(?:-|$)/;
 const GEMINI_3_FLASH_RE = /^gemini-3(?:\.\d+)?-flash(?:-|$)/;
 const GEMINI_4_RE = /^gemini-4(?:[.-]|$)/;
+const GEMINI_HELIUM_RE = /^gemini-helium(?:-|$)/;
 const GEMINI_PRO_LATEST_ID = "gemini-pro-latest";
 const GEMINI_FLASH_LATEST_ID = "gemini-flash-latest";
 const GEMINI_FLASH_LITE_LATEST_ID = "gemini-flash-lite-latest";
@@ -26,6 +27,7 @@ const GEMINI_3_1_FLASH_LITE_TEMPLATE_IDS = ["gemini-3.1-flash-lite"] as const;
 const GEMINI_3_1_FLASH_TEMPLATE_IDS = ["gemini-3-flash-preview", "gemini-2.5-flash"] as const;
 const GEMINI_3_FLASH_ANTIGRAVITY_TEMPLATE_IDS = ["gemini-3-flash"] as const;
 const GEMINI_4_TEMPLATE_IDS = ["gemini-4-argon"] as const;
+const GEMINI_HELIUM_TEMPLATE_IDS = ["gemini-helium"] as const;
 const GOOGLE_PROVIDER_PREFIX = "google/";
 const GOOGLE_NON_TEXT_MODEL_ID_MARKERS = [
   "-image",
@@ -174,6 +176,10 @@ const GOOGLE_FORWARD_COMPAT_CASES: readonly GoogleForwardCompatCase[] = [
       GEMINI_3_1_FLASH_TEMPLATE_IDS,
       GEMINI_3_FLASH_ANTIGRAVITY_TEMPLATE_IDS,
     ],
+  },
+  {
+    match: (id) => GEMINI_HELIUM_RE.test(id),
+    family: [GEMINI_HELIUM_TEMPLATE_IDS, GEMINI_HELIUM_TEMPLATE_IDS],
   },
   {
     match: (id) => GEMINI_4_RE.test(id),

@@ -391,6 +391,103 @@ describe("runProviderModelDiscovery", () => {
     expect(row?.status).toBe("active");
   });
 
+  it("probes the 2026-12-19 OpenRouter release-delta watchlist ids (QW-1: INTELLECT-4, Glimmer)", async () => {
+    // Release delta (2026-12-18/19, verified on the OpenRouter models API):
+    // with no curated config catalog, the openrouter watchlist ids ride with
+    // the live /models ids. Here only "openrouter/auto" is listed, so both
+    // watchlist slugs harvest as probe-sourced rows the moment they answer a
+    // 1-token probe.
+    const { db } = await openTempDb();
+    const requested: string[] = [];
+    const fetchFn = vi.fn(async (url: unknown, init?: unknown) => {
+      const u = String(url);
+      if (u.endsWith("/chat/completions")) {
+        const body = JSON.parse(String((init as { body?: string }).body ?? "{}"));
+        if (body.reasoning_effort === "none") {
+          return new Response(
+            JSON.stringify({
+              model: body.model,
+              usage: { completion_tokens_details: { reasoning_tokens: 0 } },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        requested.push(String(body.model));
+        return new Response(JSON.stringify({ model: body.model }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return modelsResponse(["openrouter/auto"]);
+    });
+    const report = await runProviderModelDiscovery({
+      provider: "openrouter",
+      cfg: cfgWith({ openrouter: { baseUrl: "https://openrouter.ai/api/v1" } }),
+      nowMs: 1000,
+      db,
+      probeServed: true,
+      fetchFn: fetchFn as unknown as typeof fetch,
+      resolveEndpoint: () => ({ baseUrl: "https://openrouter.ai/api/v1", apiKey: "***" }),
+    });
+    // Watchlist ids first, then the live id (config absent → live ids used).
+    expect(requested).toEqual([
+      "prime-intellect/intellect-4",
+      "meta/muse-glimmer-1.5",
+      "openrouter/auto",
+    ]);
+    expect(report.probedAdded).toEqual(["prime-intellect/intellect-4", "meta/muse-glimmer-1.5"]);
+    for (const id of ["prime-intellect/intellect-4", "meta/muse-glimmer-1.5"]) {
+      const row = listDiscoveredModels(db, { provider: "openrouter" }).find(
+        (r) => r.modelId === id,
+      );
+      expect(row?.source).toBe("probe");
+      expect(row?.status).toBe("active");
+    }
+  });
+
+  it("probes gemini-helium alongside the google landscape watchlist (QW-1 2026-12-19)", async () => {
+    // Google first-party: Helium (Hydrogen's successor, released 2026-12-18)
+    // joins the google watchlist — probed every refresh even without a curated
+    // config catalog, and picked up the moment the API serves it.
+    const { db } = await openTempDb();
+    const requested: string[] = [];
+    const fetchFn = vi.fn(async (url: unknown, init?: unknown) => {
+      const u = String(url);
+      if (u.endsWith("/chat/completions")) {
+        const body = JSON.parse(String((init as { body?: string }).body ?? "{}"));
+        if (body.reasoning_effort === "none") {
+          return new Response(
+            JSON.stringify({
+              model: body.model,
+              usage: { completion_tokens_details: { reasoning_tokens: 0 } },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        requested.push(String(body.model));
+        return new Response(JSON.stringify({ model: body.model }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return modelsResponse(["gemini-2.5-flash"]);
+    });
+    const report = await runProviderModelDiscovery({
+      provider: "google",
+      cfg: cfgWith({ google: { baseUrl: "https://generativelanguage.googleapis.com/v1beta" } }),
+      nowMs: 1000,
+      db,
+      probeServed: true,
+      fetchFn: fetchFn as unknown as typeof fetch,
+      resolveEndpoint: () => ({
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+        apiKey: "***",
+      }),
+    });
+    expect(requested).toEqual(["gemini-3.5-flash", "gemini-helium", "gemini-2.5-flash"]);
+    expect(report.probedAdded).toEqual(["gemini-3.5-flash", "gemini-helium"]);
+  });
+
   it("stamps the advisory noThinkCompliant bit on upserted probe rows (QW1 2026-10-14)", async () => {
     // Empty-thinking audit: served ids the probe persists (unlisted) get a
     // second tiny completion with thinking disabled. Zero reasoning tokens →
