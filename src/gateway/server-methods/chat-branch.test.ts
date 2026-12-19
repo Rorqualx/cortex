@@ -21,8 +21,8 @@ let storePathForTest = "";
 // When true, the mock returns no entry (simulates a new thread with no session yet)
 let mockSessionMissing = false;
 
-vi.mock("../session-utils.js", () => ({
-  loadSessionEntry: () => {
+vi.mock("../session-utils-store-worker.js", () => ({
+  loadGatewaySessionEntryReadOnlyInWorker: async () => {
     if (mockSessionMissing) {
       return { entry: undefined, canonicalKey: SESSION_KEY, storePath: storePathForTest };
     }
@@ -106,7 +106,7 @@ async function callChatBranch(params: Record<string, unknown>): Promise<RespondC
     respond: (ok: boolean, payload?: unknown, error?: unknown) => {
       result = { ok, payload, error };
     },
-    context: {} as never,
+    context: { getRuntimeConfig: () => ({}) } as never,
   } as never);
   if (!result) {
     throw new Error("chat.branch did not respond");
@@ -123,7 +123,7 @@ async function callChatBranches(params: Record<string, unknown>): Promise<Respon
     respond: (ok: boolean, payload?: unknown, error?: unknown) => {
       result = { ok, payload, error };
     },
-    context: {} as never,
+    context: { getRuntimeConfig: () => ({}) } as never,
   } as never);
   if (!result) {
     throw new Error("chat.branches did not respond");
