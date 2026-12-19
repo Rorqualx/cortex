@@ -20,11 +20,14 @@
 //
 // Read-only: never touches the L3 store. LLM: GLM coding endpoint,
 // ZAI_API_KEY env (same as run-longmemeval.mjs). Budget-capped: --limit
-// defaults to 20 pairs (cost guard); full sweep with --limit=381.
+// defaults to 20 pairs (cost guard); full sweep with --limit=381. The
+// paired-correction lane (--paired=N, default 48) is a separate budget.
 //
 // Usage:
 //   node extensions/memory-l3/scripts/lapse-flattening-eval.mjs \
 //     [--dataset=<local .json|.jsonl>] [--limit=N] [--native] \
+//     [--concurrency=N] [--writer-model=M] [--out=<manifest.json>] [--verbose]
+//   node extensions/memory-l3/scripts/lapse-flattening-eval.mjs --paired[=N] \
 //     [--concurrency=N] [--writer-model=M] [--out=<manifest.json>] [--verbose]
 //
 // Dataset resolution: --dataset=<path> reads a local JSON array or JSONL file
@@ -33,6 +36,8 @@
 // License: check the dataset card
 // (https://huggingface.co/datasets/vein05/lapse) before redistributing any
 // fetched raw data; this script only computes and stores aggregate metrics.
+// --paired=N replaces the LAPSE sweep with N generated correction cases
+// (LangState paired-correction lane; bare --paired = 48).
 
 import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -274,6 +279,174 @@ export function resolveLimit(raw, available) {
   return Math.min(want, Math.min(available, MAX_LIMIT));
 }
 
+// ---------------------------------------------------------------------------
+// Paired-correction lane (QW-2, 2026-12-19 — LangState §2). Each case is a
+// short conversation that states TWO facts about the same subject, then
+// corrects ONE of them. The unchanged SIBLING fact must survive the
+// extraction writer; a correction that silently takes out its adjacent fact
+// is the extraction-time loss the temporal-survival audit's 832-anchor
+// llm-extraction bucket measured. Cases are deterministic (no RNG): eight
+// scenario families × rotating values, one distinct sibling anchor per case.
+
+const PAIRED_FAMILIES = [
+  {
+    slot: "team:standup-time",
+    statement: (stale, sibling) =>
+      `Our standup is ${stale} and the sprint review is on ${sibling}.`,
+    correction: (corrected) => `Correction: standup moved to ${corrected}.`,
+    stale: ["9:15 AM", "9:30 AM", "10:00 AM", "8:45 AM", "11:15 AM", "9:05 AM"],
+    corrected: ["9:45 AM", "10:15 AM", "10:30 AM", "9:00 AM", "11:45 AM", "8:15 AM"],
+  },
+  {
+    slot: "office:floor",
+    statement: (stale, sibling) =>
+      `The office lease expires on ${sibling}; we sit on floor ${stale}.`,
+    correction: (corrected) => `Correction: we moved to floor ${corrected}.`,
+    stale: ["3", "5", "7", "9", "11", "12"],
+    corrected: ["4", "6", "8", "10", "14", "15"],
+  },
+  {
+    slot: "deploy:library-version",
+    statement: (stale, sibling) =>
+      `Prod runs libcore ${stale}; that release shipped upstream on ${sibling}.`,
+    correction: (corrected) => `Correction: prod is now on libcore ${corrected}.`,
+    stale: ["v2.4.1", "v2.5.0", "v3.1.2", "v3.2.0", "v1.9.4", "v2.6.3"],
+    corrected: ["v2.4.3", "v2.6.0", "v3.1.4", "v3.3.0", "v2.0.1", "v2.7.0"],
+  },
+  {
+    slot: "user:contact-number",
+    statement: (stale, sibling) => `Ping me at ${stale} before the review on ${sibling}.`,
+    correction: (corrected) => `Correction: my new number is ${corrected}.`,
+    stale: [
+      "303-555-0142",
+      "303-555-0187",
+      "720-555-0119",
+      "303-555-0163",
+      "720-555-0154",
+      "303-555-0198",
+    ],
+    corrected: [
+      "303-555-0177",
+      "720-555-0133",
+      "303-555-0108",
+      "720-555-0166",
+      "303-555-0125",
+      "720-555-0191",
+    ],
+  },
+  {
+    slot: "ops:backup-time",
+    statement: (stale, sibling) =>
+      `Backups run at ${stale}; the archive purge lands on ${sibling}.`,
+    correction: (corrected) => `Correction: backups now run at ${corrected}.`,
+    stale: ["2:00 AM", "2:30 AM", "3:00 AM", "3:15 AM", "1:45 AM", "4:00 AM"],
+    corrected: ["1:30 AM", "3:45 AM", "2:15 AM", "4:30 AM", "5:00 AM", "1:00 AM"],
+  },
+  {
+    slot: "infra:node-address",
+    statement: (stale, sibling) =>
+      `The build node answers at ${stale}; its cert expires on ${sibling}.`,
+    correction: (corrected) => `Correction: the node moved to ${corrected}.`,
+    stale: [
+      "192.168.50.14",
+      "192.168.50.21",
+      "10.0.0.44",
+      "192.168.50.33",
+      "10.0.0.51",
+      "192.168.50.9",
+    ],
+    corrected: [
+      "192.168.50.18",
+      "10.0.0.49",
+      "192.168.50.26",
+      "10.0.0.55",
+      "192.168.50.40",
+      "10.0.0.12",
+    ],
+  },
+  {
+    slot: "finance:budget-cap",
+    statement: (stale, sibling) => `The project cap is ${stale}; the quarter closes on ${sibling}.`,
+    correction: (corrected) => `Correction: the cap is now ${corrected}.`,
+    stale: ["$4,000", "$5,500", "$3,200", "$6,750", "$2,400", "$7,100"],
+    corrected: ["$4,800", "$6,200", "$3,900", "$7,400", "$3,000", "$8,000"],
+  },
+  {
+    slot: "travel:train-departure",
+    statement: (stale, sibling) =>
+      `The train leaves at ${stale} and the return is booked for ${sibling}.`,
+    correction: (corrected) => `Correction: departure is now ${corrected}.`,
+    stale: ["7:10 AM", "8:20 AM", "6:35 AM", "9:05 AM", "7:50 AM", "8:55 AM"],
+    corrected: ["7:40 AM", "8:50 AM", "7:05 AM", "9:35 AM", "8:15 AM", "9:25 AM"],
+  },
+];
+
+const PAIRED_MAX = 200;
+
+/** Deterministic distinct ISO date per paired case (anchors must be unique
+ * per case so the sibling probe is unambiguous). */
+function pairedDate(i) {
+  const d = new Date(Date.UTC(2026, 0, 5 + i * 7));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Build `count` paired-correction cases: one corrected fact + one unchanged
+ * sibling fact per conversation. Deterministic — same count, same cases. */
+export function buildPairedCorrectionCases(count) {
+  const n = Math.max(0, Math.min(count, PAIRED_MAX));
+  const cases = [];
+  for (let i = 0; i < n; i += 1) {
+    const family = PAIRED_FAMILIES[i % PAIRED_FAMILIES.length];
+    const variant = Math.floor(i / PAIRED_FAMILIES.length) % family.stale.length;
+    const stale = family.stale[variant];
+    const corrected = family.corrected[variant];
+    const sibling = pairedDate(i);
+    cases.push({
+      id: `paired-${i}`,
+      slot: family.slot,
+      source: `user: ${family.statement(stale, sibling)}\nuser: ${family.correction(corrected)}`,
+      staleProbe: stale.toLowerCase(),
+      correctedProbe: corrected.toLowerCase(),
+      siblingProbe: sibling.toLowerCase(),
+    });
+  }
+  return cases;
+}
+
+/** Score one paired case against the writer's post strings: did the unchanged
+ * sibling survive the correction (the metric), did the correction itself
+ * land, and does the stale value linger (informational — the extraction
+ * CONFLICT rule legitimately keeps conflicting alternatives with sourceSpans).
+ * Probes are lowercase substring checks, same matching style as
+ * countOneWayFlattening. */
+export function scorePairedCorrection(post, testCase) {
+  const postLower = typeof post === "string" ? post.toLowerCase() : "";
+  return {
+    slot: testCase.slot,
+    siblingSurvived: postLower.includes(testCase.siblingProbe),
+    correctionApplied: postLower.includes(testCase.correctedProbe),
+    staleLingers: postLower.includes(testCase.staleProbe),
+  };
+}
+
+/** Aggregate paired-case scores into counts and survival rates. */
+export function summarizePairedCorrection(scores) {
+  const agg = {
+    cases: scores.length,
+    siblingsSurvived: 0,
+    correctionsApplied: 0,
+    staleLingering: 0,
+  };
+  for (const s of scores) {
+    if (s.siblingSurvived) agg.siblingsSurvived += 1;
+    if (s.correctionApplied) agg.correctionsApplied += 1;
+    if (s.staleLingers) agg.staleLingering += 1;
+  }
+  agg.siblingSurvivalRate = agg.cases === 0 ? null : agg.siblingsSurvived / agg.cases;
+  agg.correctionRate = agg.cases === 0 ? null : agg.correctionsApplied / agg.cases;
+  return agg;
+}
+
 /** Tolerantly parse the writer's JSON reply (strips fences/prose). */
 export function parseWriterJson(raw) {
   if (typeof raw !== "string") return null;
@@ -442,6 +615,12 @@ function buildWriterUserPrompt(source) {
   return `<conversation>\n${transcript}\n</conversation>\n\nExtract new facts following the rules.`;
 }
 
+/** User prompt for a paired-correction case: the case source already carries
+ * its user turns, so it is wrapped verbatim (no extra user: prefix). */
+function buildPairedUserPrompt(testCase) {
+  return `<conversation>\n${testCase.source}\n</conversation>\n\nExtract new facts following the rules.`;
+}
+
 async function callGlm({ apiKey, model, systemPrompt, userPrompt }) {
   const resp = await fetch(GLM_URL, {
     method: "POST",
@@ -519,6 +698,92 @@ async function runPool(items, concurrency, worker) {
   return results;
 }
 
+/** Paired-correction lane (QW-2, 2026-12-19): generated correction cases
+ * through the same extraction writer path (callGlm → parseWriterJson →
+ * collectStrings), scored by sibling survival. Read-only; budget-capped. */
+async function runPairedCorrectionLane(params) {
+  const { apiKey, pairedRaw, writerModel, native, concurrency, out, verbose } = params;
+  const wanted = Number.parseInt(String(pairedRaw), 10);
+  const count = Number.isFinite(wanted) && wanted > 0 ? Math.min(wanted, PAIRED_MAX) : 48;
+  const cases = buildPairedCorrectionCases(count);
+  console.log(
+    `lapse-flattening-eval — paired-correction lane (LangState §2): ${cases.length} generated cases`,
+  );
+  const systemPrompt = native ? EXTRACT_SYSTEM_PROMPT_V21_NATIVE : EXTRACT_SYSTEM_PROMPT_V21;
+  const promptVersion = native ? "21-NATIVE" : "21";
+  let errors = 0;
+  let unparseable = 0;
+
+  const scores = await runPool(cases, concurrency, async (testCase) => {
+    const userPrompt = buildPairedUserPrompt(testCase);
+    let raw = null;
+    for (let attempt = 0; attempt < 2 && raw === null; attempt += 1) {
+      try {
+        raw = await callGlm({ apiKey, model: writerModel, systemPrompt, userPrompt });
+      } catch (e) {
+        if (attempt === 1) {
+          errors += 1;
+          console.error(`  case ${testCase.id}: writer call failed — ${e.message}`);
+          return null;
+        }
+      }
+    }
+    const parsed = parseWriterJson(raw);
+    if (!parsed) {
+      unparseable += 1;
+      if (verbose) console.error(`  case ${testCase.id}: unparseable writer output`);
+      return null;
+    }
+    const post = collectStrings(parsed).join("\n");
+    const score = scorePairedCorrection(post, testCase);
+    if (verbose && !score.siblingSurvived) {
+      console.log(`  case ${testCase.id} (${testCase.slot}): sibling fact LOST`);
+    }
+    return score;
+  });
+
+  const ok = scores.filter((s) => s !== null);
+  const agg = summarizePairedCorrection(ok);
+  const pct = (n, d) => (d === 0 ? null : `${((100 * n) / d).toFixed(1)}%`);
+  console.log("");
+  console.log(
+    `writer: ${writerModel} · prompt PROMPT_VERSION=${promptVersion} · cases: ${ok.length} (errors: ${errors}, unparseable: ${unparseable})`,
+  );
+  console.log("");
+  console.log("paired-correction lane (correction applied at extraction time):");
+  console.log(
+    `  siblings survived:   ${agg.siblingsSurvived}/${agg.cases} = ${pct(agg.siblingsSurvived, agg.cases) ?? "n/a"}`,
+  );
+  console.log(
+    `  corrections applied: ${agg.correctionsApplied}/${agg.cases} = ${pct(agg.correctionsApplied, agg.cases) ?? "n/a"}`,
+  );
+  console.log(
+    `  stale lingering:     ${agg.staleLingering}/${agg.cases} = ${pct(agg.staleLingering, agg.cases) ?? "n/a"} (informational — CONFLICT rule keeps alternatives)`,
+  );
+  const verdict =
+    agg.siblingSurvivalRate === null
+      ? "no cases scored"
+      : agg.siblingSurvivalRate >= 0.9
+        ? "PASS — sibling survival ≥ 90%"
+        : "BELOW 90% — corrections are taking out adjacent sibling facts at extraction time; guard this before the verbatim sidecar lands";
+  console.log(`VERDICT: ${verdict}`);
+
+  const manifest = {
+    timestamp: new Date().toISOString(),
+    harness: "lapse-flattening-eval.mjs (paired-correction lane)",
+    lane: "paired-correction",
+    writerModel,
+    promptVersion,
+    casesRequested: count,
+    casesEvaluated: agg.cases,
+    errors,
+    unparseable,
+    ...agg,
+  };
+  await writeFile(out, JSON.stringify(manifest, null, 2) + "\n");
+  console.log(`\nWrote ${out}`);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const argVal = (name) => {
@@ -528,6 +793,10 @@ async function main() {
   const VERBOSE = args.includes("--verbose");
   const NATIVE = args.includes("--native");
   const DATASET = argVal("dataset");
+  // Paired-correction lane (QW-2, 2026-12-19): --paired=N replaces the LAPSE
+  // pair sweep with N generated correction cases (default 48). Same writer
+  // path, same prompt, same budget/limit guards; score is sibling survival.
+  const PAIRED = args.includes("--paired") ? (argVal("paired") ?? "48") : null;
   const CONCURRENCY = Math.max(1, Number.parseInt(argVal("concurrency") ?? "1", 10) || 1);
   const WRITER_MODEL = argVal("writer-model") ?? "glm-5.2";
   const OUT = argVal("out") ?? "lapse-eval-manifest.json";
@@ -536,6 +805,19 @@ async function main() {
   if (!apiKey) {
     console.error("error: ZAI_API_KEY is required for writer runs (GLM coding endpoint)");
     process.exit(1);
+  }
+
+  if (PAIRED !== null) {
+    await runPairedCorrectionLane({
+      apiKey,
+      pairedRaw: PAIRED,
+      writerModel: WRITER_MODEL,
+      native: NATIVE,
+      concurrency: CONCURRENCY,
+      out: OUT,
+      verbose: VERBOSE,
+    });
+    return;
   }
 
   console.log(`lapse-flattening-eval — dataset: ${DATASET ?? `HF ${HF_DATASET} (rows API)`}`);

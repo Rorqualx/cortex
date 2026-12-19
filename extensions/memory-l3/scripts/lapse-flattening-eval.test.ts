@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  buildPairedCorrectionCases,
   classifyLostParticiple,
   collectStrings,
   countOneWayFlattening,
@@ -11,7 +12,9 @@ import {
   parseLapseRow,
   parseWriterJson,
   resolveLimit,
+  scorePairedCorrection,
   summarize,
+  summarizePairedCorrection,
 } from "./lapse-flattening-eval.mjs";
 
 // LAPSE flattening regression eval (QW-1, 2026-12-05): pure-helper unit tests
@@ -225,5 +228,78 @@ describe("prompt-copy sync guard", () => {
   it("embedded prompt carries the SOURCE_SPAN evidence rule", async () => {
     const evalSrc = await readFile(join(here, "lapse-flattening-eval.mjs"), "utf8");
     expect(evalSrc).toContain("- SOURCE_SPAN:");
+  });
+});
+
+describe("paired-correction lane (QW-2 2026-12-19)", () => {
+  it("builds 48 deterministic cases: one corrected fact + one sibling per case", () => {
+    const cases = buildPairedCorrectionCases(48);
+    expect(cases).toHaveLength(48);
+    // Deterministic: same input → same cases.
+    expect(buildPairedCorrectionCases(48)).toEqual(cases);
+    // Each case: two user turns (statement + correction) and three probes.
+    for (const c of cases) {
+      expect(c.source).toMatch(/^user: .+\nuser: Correction: /u);
+      expect(c.source).toContain(" ");
+      expect(c.staleProbe.length).toBeGreaterThan(0);
+      expect(c.correctedProbe.length).toBeGreaterThan(0);
+      expect(c.siblingProbe.length).toBeGreaterThan(0);
+      // Probes are stored lowercase (scoring is case-insensitive).
+      expect(c.siblingProbe).toBe(c.siblingProbe.toLowerCase());
+    }
+    // Sibling anchors are unique per case (unambiguous probes).
+    expect(new Set(cases.map((c) => c.siblingProbe)).size).toBe(48);
+    // Every family appears (8 families round-robin).
+    expect(new Set(cases.map((c) => c.slot)).size).toBe(8);
+  });
+
+  it("caps the case count and tolerates non-positive input", () => {
+    expect(buildPairedCorrectionCases(0)).toHaveLength(0);
+    expect(buildPairedCorrectionCases(-3)).toHaveLength(0);
+    expect(buildPairedCorrectionCases(500)).toHaveLength(200);
+  });
+
+  it("scores sibling survival, correction application, and stale lingering", () => {
+    const [first] = buildPairedCorrectionCases(1);
+    // Writer kept the sibling AND the corrected value, dropped the stale one.
+    const good = scorePairedCorrection(
+      `Sprint review on ${first.siblingProbe}. Standup moved to ${first.correctedProbe}.`,
+      first,
+    );
+    expect(good.siblingSurvived).toBe(true);
+    expect(good.correctionApplied).toBe(true);
+    expect(good.staleLingers).toBe(false);
+    // Correction took out the adjacent sibling fact (the measured failure).
+    const lostSibling = scorePairedCorrection(`Standup moved to ${first.correctedProbe}.`, first);
+    expect(lostSibling.siblingSurvived).toBe(false);
+    expect(lostSibling.correctionApplied).toBe(true);
+    // Stale value still present (CONFLICT rule can legitimately keep it).
+    const both = scorePairedCorrection(
+      `Standup at ${first.staleProbe}; also ${first.correctedProbe}; review ${first.siblingProbe}.`,
+      first,
+    );
+    expect(both.staleLingers).toBe(true);
+    expect(both.siblingSurvived).toBe(true);
+    // Non-string post never throws and scores as total loss.
+    const none = scorePairedCorrection(null, first);
+    expect(none.siblingSurvived).toBe(false);
+  });
+
+  it("summarizes paired scores into counts and rates", () => {
+    const cases = buildPairedCorrectionCases(2);
+    const scores = [
+      { slot: cases[0].slot, siblingSurvived: true, correctionApplied: true, staleLingers: false },
+      { slot: cases[1].slot, siblingSurvived: false, correctionApplied: true, staleLingers: true },
+    ];
+    const agg = summarizePairedCorrection(scores);
+    expect(agg).toMatchObject({
+      cases: 2,
+      siblingsSurvived: 1,
+      correctionsApplied: 2,
+      staleLingering: 1,
+      siblingSurvivalRate: 0.5,
+      correctionRate: 1,
+    });
+    expect(summarizePairedCorrection([]).siblingSurvivalRate).toBeNull();
   });
 });
