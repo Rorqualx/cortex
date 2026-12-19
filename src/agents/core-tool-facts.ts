@@ -89,6 +89,7 @@ export const CORE_TOOL_DEFINITIONS = [
     [
       ["memory_search", { pluginBuilt: true }],
       ["memory_get", { replay: "both", pluginBuilt: true }],
+      ["memory_reports", { factoryFamily: "openclaw" }],
       ["personal_instructions", { profiles: ["coding", "messaging"], factoryFamily: "openclaw" }],
     ],
   ),
@@ -111,6 +112,7 @@ export const CORE_TOOL_DEFINITIONS = [
     ["session_status", { profiles: ["minimal", "coding", "messaging"] }],
     ["suggest_task", { profiles: ["coding"], runGranted: true }],
     ["dismiss_task", { profiles: ["coding"], runGranted: true }],
+    ["session_awareness", { profiles: ["coding"] }],
   ]),
   ...coreTools(
     "github",
@@ -138,6 +140,15 @@ export const CORE_TOOL_DEFINITIONS = [
   ]),
   ...coreTools("automation", { profiles: [], includeInOpenClawGroup: true }, [
     [AUTOMATIONS_TOOL_NAME, { profiles: ["coding"] }],
+    ["workboard_list", { profiles: ["coding", "messaging"] }],
+    ["workboard_read", { profiles: ["coding", "messaging"] }],
+    ["workboard_specify", { profiles: ["coding", "messaging"] }],
+    ["workboard_decompose", { profiles: ["coding", "messaging"] }],
+    ["workboard_heartbeat", { profiles: ["coding", "messaging"] }],
+    ["workboard_complete", { profiles: ["coding", "messaging"] }],
+    ["workboard_block", { profiles: ["coding", "messaging"] }],
+    ["workboard_research_sync", { profiles: ["coding"] }],
+    ["workboard_research_stage", { profiles: ["coding"] }],
     ["gateway", { profiles: ["minimal", "coding", "messaging"] }],
     ["plugins", { profiles: ["coding"] }],
     ["openclaw"],
@@ -158,6 +169,7 @@ export const CORE_TOOL_DEFINITIONS = [
       "skill_workshop",
       { executionLocation: "gateway", factoryFamily: undefined, pluginBuilt: true },
     ],
+    ["skill_forge"],
     ["skill_library", { executionLocation: "gateway", runGranted: true }],
     ["skills_search", { replay: "blind" }],
     ["skills_read", { replay: "blind" }],
@@ -170,6 +182,17 @@ export const CORE_TOOL_DEFINITIONS = [
     ["transcripts", { profiles: [], includeInSectionGroup: false, includeInOpenClawGroup: false }],
     ["tts", { profiles: [] }],
     ["pdf", { profiles: [], replay: "recorded" }],
+  ]),
+  ...coreTools("delegation", { profiles: ["coding"], includeInOpenClawGroup: true }, [
+    ["delegate_code"],
+    ["delegate_review"],
+    ["delegate_research"],
+    ["delegate_generic"],
+    ["delegate_plan"],
+    ["delegate_vision"],
+    ["delegate_explore"],
+    ["delegate_swarm"],
+    ["delegate_academic"],
   ]),
 ];
 
