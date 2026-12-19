@@ -358,7 +358,83 @@ export async function prepareToolCallExecution(
 
 export type ToolPlanState = {
   executionStarted: boolean;
+  preemptSignal?: AbortSignal;
 };
+
+const INTERRUPTED_BY_STEERING_TEXT =
+  "Tool execution was interrupted to handle a new user message. It was not completed.";
+
+export function resolvePreemptableToolSignal(
+  tool: AgentTool,
+  runSignal: AbortSignal | undefined,
+  preemptSignal: AbortSignal | undefined,
+): AbortSignal | undefined {
+  if (tool.preemptable !== true || !preemptSignal) {
+    return runSignal;
+  }
+  return runSignal ? AbortSignal.any([runSignal, preemptSignal]) : preemptSignal;
+}
+
+export function preemptReadyExecution(
+  execution: ReadyToolCallExecution,
+  preemptSignal: AbortSignal,
+  runSignal: AbortSignal | undefined,
+): ReadyToolCallExecution {
+  const interrupted = (executionStarted: boolean): ExecutedToolCallOutcome => ({
+    result: { content: [{ type: "text", text: INTERRUPTED_BY_STEERING_TEXT }], details: {} },
+    isError: false,
+    executionStarted,
+  });
+  return {
+    ...execution,
+    async execute(onImplementationStart) {
+      if (preemptSignal.aborted) {
+        execution.dispose();
+        return interrupted(false);
+      }
+      let preempted = false;
+      let started = false;
+      let onAbort = () => {};
+      const abortedFirst = new Promise<"preempted">((resolve) => {
+        onAbort = () => resolve("preempted");
+        preemptSignal.addEventListener("abort", onAbort, { once: true });
+      });
+      const real = execution.execute(() => {
+        if (!preempted) {
+          started = true;
+          onImplementationStart?.();
+        }
+      });
+      try {
+        const settled = await Promise.race([
+          real.then(
+            (outcome) => ({ outcome }),
+            (error: unknown) => ({ error }),
+          ),
+          abortedFirst,
+        ]);
+        if (
+          settled === "preempted" ||
+          ("outcome" in settled &&
+            settled.outcome.isError &&
+            preemptSignal.aborted &&
+            !runSignal?.aborted)
+        ) {
+          preempted = true;
+          real.catch(() => {});
+          execution.dispose();
+          return interrupted(started);
+        }
+        if ("error" in settled) {
+          throw settled.error;
+        }
+        return settled.outcome;
+      } finally {
+        preemptSignal.removeEventListener("abort", onAbort);
+      }
+    },
+  };
+}
 
 export type ReadyPreparedToolCall = PreparedToolCall & { execution: ReadyToolCallExecution };
 

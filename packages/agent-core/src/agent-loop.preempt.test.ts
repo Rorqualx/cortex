@@ -1,16 +1,9 @@
 // Covers cooperative steering-preemption of in-flight tool batches.
 import { describe, expect, it } from "vitest";
-import { agentLoop } from "./agent-loop.js";
+import { runAgentLoop } from "./agent-loop.js";
 import { Agent } from "./agent.js";
 import type { AssistantMessage, Message, Model, ToolResultMessage } from "./llm.js";
-import type {
-  AgentContext,
-  AgentEvent,
-  AgentLoopConfig,
-  AgentMessage,
-  AgentTool,
-  StreamFn,
-} from "./types.js";
+import type { AgentContext, AgentLoopConfig, AgentMessage, AgentTool, StreamFn } from "./types.js";
 
 const model: Model = {
   id: "test-model",
@@ -72,14 +65,6 @@ function scriptedStreamFn(messages: AssistantMessage[]): StreamFn {
   };
 }
 
-async function collect(stream: AsyncIterable<AgentEvent>): Promise<AgentEvent[]> {
-  const events: AgentEvent[] = [];
-  for await (const event of stream) {
-    events.push(event);
-  }
-  return events;
-}
-
 function toolResultMessages(result: AgentMessage[]): ToolResultMessage[] {
   return result.filter((m): m is ToolResultMessage => m.role === "toolResult");
 }
@@ -126,19 +111,17 @@ describe("agentLoop steering preemption", () => {
     } as unknown as AgentTool;
 
     const { config, context } = preemptConfig({ tool: hangTool, steerText: "actually stop" });
-    const stream = agentLoop(
+    const result = await runAgentLoop(
       [{ role: "user", content: "run hang", timestamp: 1 }],
       context,
       config,
+      () => {},
       undefined,
       scriptedStreamFn([
         assistant([{ type: "toolCall", id: "t1", name: "hang", arguments: {} }], "toolUse"),
         assistant([{ type: "text", text: "ok, stopped" }], "stop"),
       ]),
     );
-
-    await collect(stream);
-    const result = await stream.result();
 
     const toolResults = toolResultMessages(result);
     expect(toolResults).toHaveLength(1);
@@ -164,19 +147,17 @@ describe("agentLoop steering preemption", () => {
     } as unknown as AgentTool;
 
     const { config, context } = preemptConfig({ tool: editTool, steerText: "wait" });
-    const stream = agentLoop(
+    const result = await runAgentLoop(
       [{ role: "user", content: "run edit", timestamp: 1 }],
       context,
       config,
+      () => {},
       undefined,
       scriptedStreamFn([
         assistant([{ type: "toolCall", id: "t1", name: "edit", arguments: {} }], "toolUse"),
         assistant([{ type: "text", text: "done" }], "stop"),
       ]),
     );
-
-    await collect(stream);
-    const result = await stream.result();
 
     const toolResults = toolResultMessages(result);
     expect(toolResults).toHaveLength(1);

@@ -10,6 +10,8 @@ import {
   prepareToolCallExecution,
   prepareResolvedToolCall,
   launchParallelToolCalls,
+  preemptReadyExecution,
+  resolvePreemptableToolSignal,
   type ToolPlanState,
   type FinalizedToolCallEntry,
   type ReadyPreparedToolCall,
@@ -267,7 +269,10 @@ async function runLoop(
         }
       }
 
-      const toolPlan: ToolPlanState = { executionStarted: false };
+      const toolPlan: ToolPlanState = {
+        executionStarted: false,
+        preemptSignal: config.beginToolBatchPreempt?.(),
+      };
       const streamedSteering = createStreamedSteeringConfig(config);
       const streamed = await streamAgentResponse(
         state.context,
@@ -748,14 +753,22 @@ async function prepareToolCallEntry(
           .slice(0, batch.assistantMessage.content.indexOf(toolCall))
           .some((item) => item.type === "toolCall" && item.async === true),
     },
-    batch.signal,
+    resolvePreemptableToolSignal(preparation.tool, batch.signal, batch.toolPlan.preemptSignal),
     batch.emit,
     batch.isLocalError,
     batch.config.toolInterruptions,
   );
-  return execution.kind === "immediate"
-    ? await finalizeExecutedToolCall(batch, preparation, execution.outcome, preparation.args)
-    : { ...preparation, execution };
+  if (execution.kind === "immediate") {
+    return await finalizeExecutedToolCall(batch, preparation, execution.outcome, preparation.args);
+  }
+  const { preemptSignal } = batch.toolPlan;
+  return {
+    ...preparation,
+    execution:
+      preemptSignal && preparation.tool.preemptable === true
+        ? preemptReadyExecution(execution, preemptSignal, batch.signal)
+        : execution,
+  };
 }
 
 async function resolveToolCallTool(
