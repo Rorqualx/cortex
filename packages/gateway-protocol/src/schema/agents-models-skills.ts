@@ -33,7 +33,8 @@ export {
   type AgentsCreateParams,
   type AgentsCreateResult,
 } from "./agents-create.js";
-export { SkillWorkshopDraftSchema } from "./skill-workshop-drafts.js";
+import { SkillWorkshopDraftSchema } from "./skill-workshop-drafts.js";
+export { SkillWorkshopDraftSchema };
 export type { SkillWorkshopDraft } from "./skill-workshop-drafts.js";
 
 export { AgentsListParamsSchema, type AgentsListParams } from "./agents-list-session-placement.js";
@@ -565,10 +566,11 @@ export const SkillsWorkshopListParamsSchema = closedObject({
 
 export const SkillsWorkshopListResultSchema = closedObject({
   agentId: NonEmptyString,
-  mode: Type.Union([Type.Literal("off"), Type.Literal("auto")]),
+  mode: Type.Union([Type.Literal("off"), Type.Literal("propose"), Type.Literal("auto")]),
   root: NonEmptyString,
   skills: Type.Array(SkillWorkshopSkillSummarySchema),
   archived: Type.Array(SkillWorkshopArchivedSkillSchema),
+  drafts: Type.Optional(Type.Array(SkillWorkshopDraftSchema)),
 });
 
 /** Pages the Workshop change feed newest first. */
@@ -588,6 +590,7 @@ export const SkillsWorkshopReadParamsSchema = closedObject({
   name: NonEmptyString,
   filePath: Type.Optional(NonEmptyString),
   versionId: Type.Optional(NonEmptyString),
+  draftId: Type.Optional(NonEmptyString),
 });
 
 export const SkillsWorkshopReadResultSchema = closedObject({
