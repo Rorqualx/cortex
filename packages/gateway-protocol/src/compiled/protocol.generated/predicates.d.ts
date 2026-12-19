@@ -627,6 +627,16 @@ export function isUsersLinkEmailResult(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").UsersLinkEmailResultSchema
 >;
+export function isUsersCreateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UsersCreateParamsSchema
+>;
+export function isUsersCreateResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UsersCreateResultSchema
+>;
 export function isUsersMergeParams(
   value: unknown,
 ): value is import("typebox").Static<

@@ -42,22 +42,6 @@ CREATE TABLE "acp_sessions" (
   PRIMARY KEY ("session_key")
 );
 
-CREATE TABLE "activity_events" (
-  "event_id" text COLLATE "C" NOT NULL,
-  "ts" bigint NOT NULL,
-  "agent_id" text COLLATE "C",
-  "session_key" text COLLATE "C",
-  "run_id" text COLLATE "C",
-  "group_key" text COLLATE "C",
-  "kind" text COLLATE "C" NOT NULL,
-  "status" text COLLATE "C" NOT NULL,
-  "title" text COLLATE "C" NOT NULL,
-  "detail_json" text COLLATE "C",
-  "metrics_json" text COLLATE "C",
-  "created_at" bigint NOT NULL,
-  PRIMARY KEY ("event_id")
-);
-
 CREATE TABLE "agent_database_leases" (
   "lease_id" text COLLATE "C" NOT NULL,
   "agent_id" text COLLATE "C" NOT NULL,
@@ -646,23 +630,6 @@ CREATE TABLE "migration_sources" (
   PRIMARY KEY ("source_key")
 );
 
-CREATE TABLE "model_catalog_discovered" (
-  "provider" text COLLATE "C" NOT NULL,
-  "model_id" text COLLATE "C" NOT NULL,
-  "ref" text COLLATE "C" NOT NULL,
-  "merge_key" text COLLATE "C" NOT NULL,
-  "name" text COLLATE "C",
-  "status" text COLLATE "C" NOT NULL DEFAULT 'active',
-  "source" text COLLATE "C" NOT NULL DEFAULT 'models',
-  "created_remote_ms" bigint,
-  "first_seen_at_ms" bigint NOT NULL,
-  "last_seen_at_ms" bigint NOT NULL,
-  "deprecated_at_ms" bigint,
-  "raw_json" text COLLATE "C" NOT NULL,
-  "updated_at" bigint NOT NULL,
-  PRIMARY KEY ("provider", "model_id")
-);
-
 CREATE TABLE "native_hook_relay_bridges" (
   "relay_id" text COLLATE "C" NOT NULL,
   "pid" bigint NOT NULL,
@@ -1083,44 +1050,6 @@ CREATE TABLE "template_workspace_files" (
   PRIMARY KEY ("agent_id", "target_path")
 );
 
-CREATE TABLE "vault_secret" (
-  "name" text COLLATE "C" NOT NULL,
-  "host_allowlist_json" text COLLATE "C" NOT NULL,
-  "header_template" text COLLATE "C" NOT NULL DEFAULT '',
-  "value_iv" text COLLATE "C" NOT NULL,
-  "value_cipher" text COLLATE "C" NOT NULL,
-  "value_tag" text COLLATE "C" NOT NULL,
-  "approval_policy" text COLLATE "C" NOT NULL DEFAULT 'ask',
-  "auth_kind" text COLLATE "C" NOT NULL DEFAULT 'bearer',
-  "auth_config_json" text COLLATE "C" NOT NULL DEFAULT '{}',
-  "credential_type" text COLLATE "C",
-  "description" text COLLATE "C",
-  "cred_revision" bigint,
-  "created_at" bigint NOT NULL,
-  "updated_at" bigint NOT NULL,
-  PRIMARY KEY ("name")
-);
-
-CREATE TABLE "vault_secret_grant" (
-  "name" text COLLATE "C" NOT NULL,
-  "host" text COLLATE "C" NOT NULL,
-  "decision" text COLLATE "C" NOT NULL,
-  "granted_at" bigint NOT NULL,
-  PRIMARY KEY ("name", "host")
-);
-
-CREATE TABLE "vault_session" (
-  "name" text COLLATE "C" NOT NULL,
-  "host" text COLLATE "C" NOT NULL,
-  "token_iv" text COLLATE "C" NOT NULL,
-  "token_cipher" text COLLATE "C" NOT NULL,
-  "token_tag" text COLLATE "C" NOT NULL,
-  "expires_at" bigint NOT NULL,
-  "secret_revision" bigint,
-  "created_at" bigint NOT NULL,
-  PRIMARY KEY ("name", "host")
-);
-
 CREATE TABLE "web_push_subscriptions" (
   "endpoint_hash" text COLLATE "C" NOT NULL,
   "subscription_id" text COLLATE "C" NOT NULL,
@@ -1134,36 +1063,6 @@ CREATE TABLE "web_push_subscriptions" (
   "updated_at_ms" bigint NOT NULL,
   PRIMARY KEY ("endpoint_hash"),
   UNIQUE ("subscription_id")
-);
-
-CREATE TABLE "workboard_boards" (
-  "id" text COLLATE "C" NOT NULL,
-  "version" bigint NOT NULL DEFAULT 1,
-  "data" text COLLATE "C" NOT NULL,
-  PRIMARY KEY ("id")
-);
-
-CREATE TABLE "workboard_card_attachments" (
-  "id" text COLLATE "C" NOT NULL,
-  "card_id" text COLLATE "C" NOT NULL,
-  "version" bigint NOT NULL DEFAULT 1,
-  "data" text COLLATE "C" NOT NULL,
-  "content" bytea DEFAULT NULL,
-  PRIMARY KEY ("id")
-);
-
-CREATE TABLE "workboard_cards" (
-  "id" text COLLATE "C" NOT NULL,
-  "version" bigint NOT NULL DEFAULT 1,
-  "data" text COLLATE "C" NOT NULL,
-  PRIMARY KEY ("id")
-);
-
-CREATE TABLE "workboard_notification_subscriptions" (
-  "id" text COLLATE "C" NOT NULL,
-  "version" bigint NOT NULL DEFAULT 1,
-  "data" text COLLATE "C" NOT NULL,
-  PRIMARY KEY ("id")
 );
 
 CREATE TABLE "worker_environment_credentials" (
@@ -1459,10 +1358,6 @@ CREATE INDEX "idx_acp_sessions_resume_agent" ON "acp_sessions" (("resume_agent_s
 
 CREATE INDEX "idx_acp_sessions_state_activity" ON "acp_sessions" (("state") ASC, ("last_activity_at") DESC, ("session_key") ASC);
 
-CREATE INDEX "idx_activity_events_agent_ts" ON "activity_events" (("agent_id") ASC NULLS FIRST, ("ts") DESC, ("event_id") ASC);
-
-CREATE INDEX "idx_activity_events_ts" ON "activity_events" (("ts") DESC, ("event_id") ASC);
-
 CREATE INDEX "idx_apns_registrations_updated" ON "apns_registrations" (("updated_at_ms") DESC, ("node_id") ASC);
 
 CREATE INDEX "idx_audit_events_agent_sequence" ON "audit_events" (("agent_id") ASC NULLS FIRST, ("sequence") DESC);
@@ -1573,8 +1468,6 @@ CREATE INDEX "idx_migration_sources_path" ON "migration_sources" (("source_path"
 
 CREATE INDEX "idx_migration_sources_run" ON "migration_sources" (("last_run_id") ASC, ("source_path") ASC);
 
-CREATE INDEX "idx_model_catalog_discovered_provider_status" ON "model_catalog_discovered" (("provider") ASC, ("status") ASC, ("model_id") ASC);
-
 CREATE INDEX "idx_native_hook_relay_bridges_expires" ON "native_hook_relay_bridges" (("expires_at_ms") ASC, ("relay_id") ASC);
 
 CREATE INDEX "idx_official_external_plugin_catalog_snapshots_updated" ON "official_external_plugin_catalog_snapshots" (("updated_at_ms") DESC, ("feed_url") ASC);
@@ -1638,8 +1531,6 @@ CREATE INDEX "idx_task_runs_cron_source_order" ON "task_runs" (("source_id") ASC
 CREATE INDEX "idx_task_runs_runtime_run" ON "task_runs" (("runtime") ASC, ("run_id") ASC NULLS FIRST, ("source_id") ASC NULLS FIRST, ("created_at") ASC, ("task_id") ASC);
 
 CREATE INDEX "idx_web_push_subscriptions_updated" ON "web_push_subscriptions" (("updated_at_ms") DESC, ("subscription_id") ASC);
-
-CREATE INDEX "idx_workboard_card_attachments_card_id" ON "workboard_card_attachments" (("card_id") ASC);
 
 CREATE UNIQUE INDEX "idx_worker_environments_provider_lease" ON "worker_environments" (("provider_id") ASC, ("lease_id") ASC) WHERE "lease_id" IS NOT NULL;
 

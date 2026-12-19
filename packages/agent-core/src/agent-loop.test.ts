@@ -3790,6 +3790,107 @@ describe("public runner context isolation", () => {
       ),
     );
   });
+
+  it("does not let an older steer interrupt a tool when delayed input arrives", async () => {
+    const tool = makeTool("first");
+    const execute = tool.execute;
+    tool.interruptible = true;
+    tool.execute = async (...args) => {
+      agent.admitSteeringMessage({ ...steer, content: "later" }, "after-tool")();
+      return execute(...args);
+    };
+    const { agent, requests } = captureAgent([tool], {
+      steeringMode: "all",
+      streamFn: createTurnSequenceStream(
+        [[makeCall("first")], [{ type: "text", text: "ok" }]],
+        [],
+        (_, turn) => {
+          if (turn === 1) {
+            agent.steer(steer);
+          }
+        },
+      ),
+    });
+    await agent.prompt("read a file");
+    expect(requests[1]?.slice(-3)).toMatchObject([
+      { role: "toolResult", isError: false },
+      steer,
+      { role: "user", content: "later" },
+    ]);
+  });
+
+  it.each([
+    { held: "a live-taken steer", liveTaken: true, ran: names },
+    { held: "an undelivered steer", liveTaken: false, ran: [] as string[] },
+    {
+      held: "a steer waiting for the tool",
+      liveTaken: false,
+      ran: [] as string[],
+      afterTool: true,
+    },
+  ])("decides a later batch with $held", async ({ liveTaken, ran, afterTool = false }) => {
+    const log: string[] = [];
+    const live = { role: "user" as const, content: "held steer", timestamp: 1 };
+    const later = { role: "user" as const, content: "arrived later", timestamp: 3 };
+    const early = { ...makeCall("early"), async: true as const };
+    const calls = [early, ...names.map((name) => makeCall(name))];
+    const earlySettled = createDeferred();
+    const turns = [
+      [{ type: "text" as const, text: "ok" }],
+      [{ type: "text" as const, text: "done" }],
+    ];
+    const requests: Message[][] = [];
+    const { agent } = captureAgent([makeTool("early"), ...trackedTools(log)], {
+      streamFn: (_model, context, options) => {
+        requests.push(context.messages.slice());
+        const stream = createAssistantMessageEventStream();
+        if (requests.length > 1) {
+          finishMessageStream(stream, makeAssistantMessage(turns.shift() ?? []));
+          return stream;
+        }
+        void Promise.resolve().then(async () => {
+          if (liveTaken || afterTool) {
+            options?.onActiveResponse?.({
+              steer: async () => true,
+              needsContinuation: () => false,
+            });
+          }
+          agent.admitSteeringMessage(live, afterTool ? "after-tool" : undefined)();
+          await Promise.resolve();
+          await Promise.resolve();
+          stream.push({ type: "start", partial: makeAssistantMessage([]) });
+          stream.push({
+            type: "toolcall_end",
+            contentIndex: 0,
+            toolCall: early,
+            partial: makeAssistantMessage([early]),
+          });
+          await earlySettled.promise;
+          await setImmediate();
+          agent.steer(later);
+          finishMessageStream(stream, makeAssistantMessage(calls));
+        });
+        return stream;
+      },
+    });
+    agent.subscribe((event) => {
+      if (
+        event.type === "message_end" &&
+        event.message.role === "toolResult" &&
+        event.message.toolCallId === "early"
+      ) {
+        earlySettled.resolve();
+      }
+    });
+    await agent.prompt("read three files");
+
+    expect(log.slice(0, 2)).toEqual(liveTaken ? parallelStart : []);
+    const results = agent.state.messages.filter((message) => message.role === "toolResult");
+    expect(results.slice(1)).toMatchObject(expectedResults(ran));
+    expect(requests).toHaveLength(3);
+    expect(requests[1]?.at(-1)).toMatchObject({ content: "held steer" });
+    expect(requests[2]?.at(-1)).toMatchObject({ content: "arrived later" });
+  });
 });
 
 /* oxlint-disable max-lines -- TODO: split this grandfathered oversized file. */

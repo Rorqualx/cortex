@@ -84,6 +84,7 @@ type ReplyOperationResult = Exclude<ControllerReplyOperationResult, { kind: "yie
 export type ReplyTurnKind = "visible" | "queued_followup";
 
 type ReplyMessageInjectionOwner = {
+  readonly ownerSettlement: Promise<void>;
   readonly backendIdentity: object;
   readonly toolAuthorityFingerprint?: string;
   readonly requesterPrincipalKey?: string;
@@ -502,6 +503,8 @@ export type SessionControllerInput = {
   mailbox: SessionControllerMailbox;
   readonly custody: SessionControllerSourceCustody;
   readonly settlement: ReturnType<typeof createDeferredCore<void>>;
+  /** A steering source can retire before the turn that consumed its attachments. */
+  consumingTurnSettlement?: Promise<void>;
   sourceSessionId?: string;
   target?: SessionTarget;
   source?: FollowupRun;
@@ -528,6 +531,8 @@ export type SessionControllerInput = {
   /** Queued behind an operation whose cleanup is exhausted; shown on its pending input. */
   queuedBehindStuckRun?: true;
   steer?: {
+    timing?: ReplyBackendQueueMessageOptions["steeringTiming"];
+    requestedAtSequence?: number;
     retry: (
       target: ReplyMessageInjectionTarget,
       assertCurrent: () => void,
@@ -614,6 +619,8 @@ export type SessionControllerMailbox = {
 
 export type SessionControllerSourceAdapter = {
   admittedOperatorAuthority?: AdmittedRunOperatorAuthority;
+  /** Sender ceiling of the admitted run, kept for restart recovery. */
+  permissionCeiling?: SessionPermissionMode;
   initiatingPersonalOperator?: AdmittedRunOperatorAuthority;
   readonly scope?: string;
   readonly authority?: { assertCurrent?(): void; signal?: AbortSignal };

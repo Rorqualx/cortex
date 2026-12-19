@@ -74,6 +74,19 @@ export function preferredSlotIdForKey(slotKey: PluginSlotKey): string {
   return PREFERRED_SLOT_BY_KEY[slotKey] ?? DEFAULT_SLOT_BY_KEY[slotKey];
 }
 
+export function providesWorkspaceMemoryFeatures(
+  origin: string,
+  id: string,
+  memorySlot: string | null | undefined,
+): boolean {
+  return (
+    origin === "bundled" &&
+    id === defaultSlotIdForKey("memory") &&
+    Boolean(memorySlot) &&
+    memorySlot !== id
+  );
+}
+
 /** Raw `plugins.slots[key]`: `none` turns the slot off, blank leaves it unset. */
 export function normalizeSlotValue(value: unknown): string | null | undefined {
   const trimmed = normalizeOptionalString(value);

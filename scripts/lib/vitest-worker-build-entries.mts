@@ -276,6 +276,7 @@ export const preservedModuleBuildAssets = [
 export const vitestWorkerBuildEntries = {
   "legacy-config-binding-repair.runtime":
     "src/commands/doctor/shared/legacy-config-binding-repair.runtime.ts",
+  "subagent-registry.runtime": "src/agents/subagents/registry/subagent-registry.runtime.ts",
   ...createRuntimeProcessBuildEntries([
     ...runtimeProcessBuildEntrypoints,
     benchSessionHistoryEntrypoint,

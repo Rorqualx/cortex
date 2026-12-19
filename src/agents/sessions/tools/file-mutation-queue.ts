@@ -6,6 +6,7 @@ import { getAgentToolExecutionContext } from "../../../../packages/agent-core/sr
  * independent files to run in parallel. When session-awareness is enabled,
  * also checks for cross-session write conflicts before allowing mutations.
  */
+import { assertNotOpenClawIdKey } from "../../openclaw-id-key-path.js";
 import { resolveIdentityPathViaExistingAncestorSync } from "../../../infra/boundary-path.js";
 import {
   checkReadBeforeMutation,
@@ -30,8 +31,13 @@ export async function resolveFileMutationQueueKey(
   resolveQueueKey?: (absolutePath: string, signal?: AbortSignal) => string | Promise<string>,
   signal?: AbortSignal,
 ): Promise<string> {
-  return await (resolveQueueKey?.(filePath, signal) ??
-    resolveIdentityPathViaExistingAncestorSync(filePath));
+  assertNotOpenClawIdKey(filePath);
+  if (resolveQueueKey) {
+    return await resolveQueueKey(filePath, signal);
+  }
+  const identity = resolveIdentityPathViaExistingAncestorSync(filePath);
+  assertNotOpenClawIdKey(identity);
+  return identity;
 }
 
 type FileMutationQueueGuardOptions = {

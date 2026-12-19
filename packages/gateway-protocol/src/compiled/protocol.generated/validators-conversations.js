@@ -28,6 +28,8 @@ export {
   isUsersSelfResult,
   isUsersLinkEmailParams,
   isUsersLinkEmailResult,
+  isUsersCreateParams,
+  isUsersCreateResult,
   isUsersMergeParams,
   isUsersMergeResult,
   isUsersLinkChannelIdentityParams,

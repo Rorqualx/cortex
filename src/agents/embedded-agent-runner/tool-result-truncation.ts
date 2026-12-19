@@ -571,6 +571,7 @@ export function truncateOversizedToolResultsInMessages(
   maxCharsOverride?: number,
   aggregateMaxCharsOverride?: number,
   projectionState?: ToolResultPromptProjectionState,
+  preview = false,
 ): {
   messages: AgentMessage[];
   truncatedCount: number;
@@ -595,7 +596,7 @@ export function truncateOversizedToolResultsInMessages(
     aggregateBudgetChars,
     protectTrailingToolResults: Boolean(projectionState),
   });
-  if (projectionState) {
+  if (projectionState && !preview) {
     for (const [index, originalMessage] of messages.entries()) {
       const projectedMessage = plan.messages[index];
       const projectionKey = projection?.keys[index];
@@ -606,7 +607,11 @@ export function truncateOversizedToolResultsInMessages(
           projectedMessage?.role === "toolResult" &&
           projectedMessage !== originalMessage
         ) {
-          recordToolResultPromptProjection(projectionState, projectionKey, projectedMessage);
+          plan.messages[index] = recordToolResultPromptProjection(
+            projectionState,
+            projectionKey,
+            projectedMessage,
+          );
         }
       }
     }
@@ -663,9 +668,8 @@ export function restoreCacheTtlToolResultProjections(
     projectionState.sourceHashByKey.set(key, sourceHash);
     projectionState.frozen.add(key);
     if (texts) {
-      projectionState.replacements.set(key, {
-        content: freezeTrustedJsonSnapshot(texts.map((text) => ({ type: "text" as const, text }))),
-      });
+      Object.freeze(texts);
+      projectionState.replacements.set(key, { texts });
     }
   }
   for (const { key, ...mark } of checkpoint.snapshot.prunedToolResults) {

@@ -137,6 +137,9 @@ export type SandboxContext = {
 
   /** Run-owned filesystem projection prepared before synchronous tool assembly. */
   fsPreparation?: SandboxFsPreparation;
+  placement?: true;
+  /** Paired node hosting a placed session; its commands are reviewed as host=node commands. */
+  placementNodeId?: string;
 };
 
 export type SandboxWorkspaceInfo = {

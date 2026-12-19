@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { renderTranscriptsMarkdown, summarizeTranscripts } from "./summary.js";
+import { renderTranscriptsMarkdown } from "./summary.js";
+import { summarizeTranscripts } from "./summary.test-helpers.js";
 import type { TranscriptsSummary } from "./summary.js";
 
 const ESC = "\u001b";
