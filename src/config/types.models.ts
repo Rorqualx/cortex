@@ -1,7 +1,7 @@
 import type { ModelInferenceCapabilities } from "@openclaw/model-catalog-core/model-catalog-types";
 import type { z } from "zod";
 import type { ModelDataMediaInputConfig } from "../../packages/llm-core/src/model-data.js";
-import type { OpenAICompletionsCompat, RawModelCostConfig } from "../llm/types.js";
+import type { RawModelCostConfig } from "../llm/types.js";
 import type { ModelApi } from "./model-config-vocabulary.js";
 import type { AgentRuntimePolicyConfig } from "./types.agents-shared.js";
 import type { ConfiguredModelProviderRequest } from "./types.provider-request.js";
@@ -47,13 +47,6 @@ export type ModelDefinitionConfig = Omit<
   agentRuntime?: AgentRuntimePolicyConfig;
   compat?: ModelCompatConfig;
   mediaInput?: ModelMediaInputConfig;
-  /**
-   * Internal provenance: reasoning effort metadata (compat effort fields and
-   * thinkingLevelMap) was copied from the provider's live model catalog rather
-   * than authored in operator config. Runtime-refreshed provider capabilities
-   * may replace those fields. Never parsed from user config; never projected
-   * to clients.
-   */
   catalogReasoningEfforts?: boolean;
 };
 
@@ -88,6 +81,7 @@ export type ModelProviderConfig = Omit<
   params?: Record<string, unknown>;
   /** Optional local service to start before calling this provider. */
   localService?: ModelProviderLocalServiceConfig;
+  /** Secret-bearing headers merged into provider requests. */
   headers?: Record<string, SecretInput>;
   request?: ConfiguredModelProviderRequest;
   agentRuntime?: AgentRuntimePolicyConfig;

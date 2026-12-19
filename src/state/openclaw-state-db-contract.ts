@@ -79,6 +79,23 @@ export const FIRST_USE_STATE_INDEXES = [
   "outbound_message_progress_occurred_idx",
   "outbound_message_progress_run_occurred_idx",
 ] as const;
+export const FORK_STATE_TABLES = [
+  "workboard_cards",
+  "workboard_boards",
+  "workboard_notification_subscriptions",
+  "workboard_card_attachments",
+  "model_catalog_discovered",
+  "vault_secret",
+  "vault_secret_grant",
+  "vault_session",
+  "activity_events",
+] as const;
+export const FORK_STATE_INDEXES = [
+  "idx_workboard_card_attachments_card_id",
+  "idx_model_catalog_discovered_provider_status",
+  "idx_activity_events_ts",
+  "idx_activity_events_agent_ts",
+] as const;
 export const LAZY_ADDITIVE_STATE_TABLES = [
   ...FIRST_USE_STATE_TABLES,
   "agent_provenance",
@@ -97,6 +114,7 @@ export const LAZY_ADDITIVE_STATE_TABLES = [
   "session_inbox",
   "worker_environment_ssh_fallback_ports",
   "worker_session_placement_moves",
+  ...FORK_STATE_TABLES,
 ] as const;
 export const LAZY_ADDITIVE_STATE_INDEXES = [
   ...FIRST_USE_STATE_INDEXES,
@@ -108,6 +126,7 @@ export const LAZY_ADDITIVE_STATE_INDEXES = [
   "skill_workshop_changes_cursor_id_idx",
   "idx_skill_workshop_changes_agent_time",
   "idx_session_inbox_open",
+  ...FORK_STATE_INDEXES,
 ] as const;
 export const OPENCLAW_SQLITE_BUSY_TIMEOUT_MS = 5_000;
 export const OPENCLAW_DATABASE_SCHEMA_DOCS_URL =

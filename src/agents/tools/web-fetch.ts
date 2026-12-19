@@ -591,6 +591,7 @@ export function createWebFetchTool(options?: {
         };
         const fetchWebPayload = async (): Promise<Record<string, unknown>> => {
           const start = Date.now();
+          const execPolicy = loadPolicy();
           async function fetchProviderPayload(
             urlToFetch: string,
             accept?: (providerText: string) => boolean,
@@ -678,6 +679,12 @@ export function createWebFetchTool(options?: {
 
           const { response: res, release, signal: extractionSignal = signal } = directFetch;
           try {
+            // A redirect may have landed on a denied host even when the requested URL was
+            // allowed. The connection already happened; this stops content from a denied
+            // final host being returned.
+            if (finalUrl !== url && evaluateWebPolicy(finalUrl, execPolicy) === "forbidden") {
+              throw webEgressBlockedError(finalUrl, true);
+            }
             if (!res.ok) {
               throwIfFetchAborted(signal);
               const payload = await fetchProviderPayload(url);
@@ -873,6 +880,13 @@ export function createWebFetchTool(options?: {
         };
         const runWebFetch = async (): Promise<Record<string, unknown>> => {
           throwIfFetchAborted(signal);
+          // Egress allowlist (optional `[web]` section of ~/.openclaw/exec-policy.toml).
+          // Checked before cache/network so a denied host is never served from cache or
+          // fetched. loadPolicy() is cached by file hash, so the post-redirect re-check in
+          // fetchWebPayload sees the same policy.
+          if (evaluateWebPolicy(url, loadPolicy()) === "forbidden") {
+            throw webEgressBlockedError(url, false);
+          }
           const parsedUrl = URL.parse(url);
           if (!parsedUrl || !["http:", "https:"].includes(parsedUrl.protocol)) {
             throw new Error("Invalid URL: must be http or https");
@@ -883,6 +897,7 @@ export function createWebFetchTool(options?: {
           const cacheDiscriminators = [
             cacheScope ? `sandbox:${cacheScope}` : "",
             `user-agent:${sha256Hex(userAgent)}`,
+            `readability:${readabilityEnabled}`,
             providerCacheKey ? `provider:${providerCacheKey}` : "",
             ssrfPolicy ? `ssrf-policy:${sha256Hex(JSON.stringify(ssrfPolicy))}` : "",
             useTrustedEnvProxy ? "trusted-env-proxy" : "",
@@ -940,5 +955,19 @@ export function createWebFetchTool(options?: {
   };
   return setToolTerminalPresentation(tool, (_params, result) =>
     formatWebFetchTerminalPresentation(result),
+  );
+}
+
+function webEgressBlockedError(url: string, redirected: boolean): Error {
+  let host = url;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    /* keep the raw url in the message */
+  }
+  const how = redirected ? `redirected to ${host}, which is` : `${host} is`;
+  return new Error(
+    `Web fetch blocked by egress policy: ${how} not allowed. ` +
+      `Add it to the [web] allow list in ~/.openclaw/exec-policy.toml.`,
   );
 }

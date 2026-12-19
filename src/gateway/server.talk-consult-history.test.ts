@@ -12,8 +12,8 @@ import {
   type MockInstance,
 } from "vitest";
 import { createDeferred } from "../../test/helpers/promise.js";
-import { extractText } from "../../ui/src/lib/chat/message-extract.ts";
 import { buildChatMarkdown } from "../../ui/src/pages/chat/export.ts";
+import { extractText } from "../../ui/src/ui/chat/message-extract.ts";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope-config.js";
 import * as embeddedAgent from "../agents/embedded-agent.js";
 import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";

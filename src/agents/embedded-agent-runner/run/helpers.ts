@@ -5,8 +5,6 @@ import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 import { generateSecureToken } from "../../../infra/secure-random.js";
 import type { AssistantHistoryMessage } from "../../../llm/types.js";
 import { resolveRawAssistantAnswerText } from "../../../shared/assistant-answer-text.js";
-import type { AssistantMessage } from "../../../llm/types.js";
-import { extractAssistantTextForPhase } from "../../../shared/chat-message-content.js";
 import { resolveAgentConfig } from "../../agent-scope-config.js";
 import { extractAssistantVisibleText } from "../../embedded-agent-utils.js";
 import type { FailoverReason } from "../../failover/signal.js";
@@ -244,6 +242,10 @@ export function resolveReportedModelRef(params: {
   };
 }
 
+function hasCallUsage(usage: NormalizedUsage | undefined): boolean {
+  return usage?.usageReport !== undefined || hasNonzeroUsage(usage);
+}
+
 export function resolveLatestCallUsage(params: {
   currentAttemptCandidates: readonly (NormalizedUsage | undefined)[];
   carriedUsage: NormalizedUsage | undefined;
@@ -252,10 +254,10 @@ export function resolveLatestCallUsage(params: {
   currentAttempt: NormalizedUsage | undefined;
   latest: NormalizedUsage | undefined;
 } {
-  const currentAttempt = params.currentAttemptCandidates.find(hasNonzeroUsage);
+  const currentAttempt = params.currentAttemptCandidates.find(hasCallUsage);
   return {
     currentAttempt,
-    latest: [currentAttempt, params.carriedUsage, params.transcriptFallback].find(hasNonzeroUsage),
+    latest: [currentAttempt, params.carriedUsage, params.transcriptFallback].find(hasCallUsage),
   };
 }
 
@@ -287,7 +289,7 @@ export function buildUsageAgentMetaFields(params: {
     usage.total = params.lastTurnTotal;
   }
   const latestUsage = normalizeUsage(params.latestUsage);
-  const lastCallUsage = [latestUsage, params.lastRunPromptUsage].find(hasNonzeroUsage);
+  const lastCallUsage = [latestUsage, params.lastRunPromptUsage].find(hasCallUsage);
   const promptTokens = deriveContextPromptTokens({
     lastCallUsage,
   });
@@ -330,7 +332,7 @@ export function buildErrorAgentMeta(params: {
       : {}),
     ...(usageMeta.usage ? { usage: usageMeta.usage } : {}),
     ...(usageMeta.lastCallUsage ? { lastCallUsage: usageMeta.lastCallUsage } : {}),
-    ...(usageMeta.promptTokens ? { promptTokens: usageMeta.promptTokens } : {}),
+    ...(usageMeta.promptTokens !== undefined ? { promptTokens: usageMeta.promptTokens } : {}),
     ...(usageMeta.costUsd !== undefined ? { costUsd: usageMeta.costUsd } : {}),
   };
 }

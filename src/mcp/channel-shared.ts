@@ -4,13 +4,6 @@ import {
 } from "@openclaw/normalization-core/string-coerce";
 import { z } from "zod";
 
-/**
- * Shared channel MCP contracts and normalization helpers.
- *
- * These shapes are intentionally smaller than raw Gateway payloads so MCP tools
- * can return stable structured content without exposing every session detail.
- */
-/** Controls whether the MCP server advertises Claude channel extensions. */
 export type ClaudeChannelMode = "off" | "on" | "auto";
 
 export type ConversationDescriptor = {
@@ -56,6 +49,8 @@ type SessionRow = {
 /** Minimal Gateway response shape used by conversation listing. */
 export type SessionListResult = {
   sessions?: SessionRow[];
+  nextOffset?: number | null;
+  hasMore?: boolean;
 };
 
 /** Minimal Gateway response shape used by conversation lookup. */
@@ -235,7 +230,6 @@ export function matchEventFilter(event: QueueEvent, filter: WaitFilter): boolean
   return "sessionKey" in event && event.sessionKey === filter.sessionKey;
 }
 
-/** Return non-text content blocks from a raw message payload. */
 export function extractAttachmentsFromMessage(message: unknown): unknown[] {
   if (!message || typeof message !== "object") {
     return [];

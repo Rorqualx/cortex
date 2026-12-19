@@ -3,11 +3,13 @@ import {
   normalizeLowercaseStringOrEmpty,
   normalizeOptionalString,
 } from "@openclaw/normalization-core/string-coerce";
+import { GATEWAY_CLIENT_IDS } from "../../../packages/gateway-protocol/src/client-info.js";
 import {
   ErrorCodes,
   errorShape,
   type SystemInfoResult,
   validateSystemInfoParams,
+  validateSystemsHistoryParams,
 } from "../../../packages/gateway-protocol/src/index.js";
 import { validatePresenceActivityParams } from "../../../packages/gateway-protocol/src/schema/presence.js";
 import {
@@ -18,15 +20,20 @@ import { listAgentIds } from "../../agents/agent-scope.js";
 import { preparedModelRuntimeConfigsMatch } from "../../agents/prepared-model-runtime.js";
 import { readUtilityModelSetting } from "../../agents/utility-model-setting.js";
 import { resolveUtilityModelRefForAgent } from "../../agents/utility-model.js";
+import {
+  captureSessionEventTargetForHost,
+  enqueueSessionEventForHost,
+} from "../../auto-reply/reply/session-event-handoff.js";
 import { tryResolveLegacyCompatibilityAgentId } from "../../config/legacy.default-agent-owner.js";
 import { resolveGatewayPort, resolveStateDir } from "../../config/paths.js";
 import { resolveSystemMainSessionTarget } from "../../config/sessions.js";
+import { captureSessionActorStorageOwner } from "../../config/sessions/session-actor-storage-binding.js";
 import { resolveAdvertisedLanHostCore } from "../../infra/advertised-lan-host.js";
 import { loadOrCreateProcessDeviceIdentityAsync } from "../../infra/device-identity-async.js";
 import { publicKeyRawBase64UrlFromPem } from "../../infra/device-identity.js";
 import { tryReadDiskSpace } from "../../infra/disk-space.js";
+import { setLegacyHeartbeatsEnabled } from "../../infra/heartbeat-compat.js";
 import { getLastHeartbeatEvent } from "../../infra/heartbeat-events.js";
-import { requestHeartbeat, setHeartbeatsEnabled } from "../../infra/heartbeat-wake.js";
 import { readHostFreeMemoryBytes } from "../../infra/host-memory.js";
 import { getMachineDisplayName } from "../../infra/machine-name.js";
 import { resolveRuntimeOsLabel } from "../../infra/os-summary.js";
@@ -42,15 +49,20 @@ import {
 } from "../../infra/system-events.js";
 import { listSystemPresence, updateSystemPresence } from "../../infra/system-presence.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { monotonicNow } from "../../shared/monotonic-time.js";
 import { resolveGatewayAuthToken } from "../auth-token-resolution.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
+import { hasGatewayAdminScope } from "../operator-scopes.js";
+import { acceptsPresenceDeltas, createPresenceReset } from "../presence-delivery.js";
 import { createPresenceRecipientProjection } from "../presence-projection.js";
 import { getGatewayProcessInstanceId } from "../process-instance.js";
 import { readPreparedCatalog } from "../server-model-catalog-auth.js";
+import { getPresenceVersion } from "../server/health-state.js";
 import { readGatewayProcessVitals } from "../server/process-vitals.js";
 import { resolveRequestedSessionAgentId } from "../session-request-agent.js";
 import { getSessionRowProjection } from "../session-row-projection-access.js";
 import { loadGatewaySessionEntryReadOnlyInWorker } from "../session-utils-store-worker.js";
+import { respondError } from "./response.js";
 import { readGatewayRequestMutationAuthority } from "./session-mutation-guards.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
 import { assertValidParams, defineValidatedGatewayMethod } from "./validation.js";
@@ -69,7 +81,10 @@ function resolveCachedAdvertisedLanHost(): Promise<string | null> {
   return advertisedLanHostPromise;
 }
 
-async function collectSystemInfo(context: GatewayRequestContext): Promise<SystemInfoResult> {
+async function collectSystemInfo(
+  context: GatewayRequestContext,
+  includePaths: boolean,
+): Promise<SystemInfoResult> {
   const { cpuCount, cpuModel } = cpuInfoSnapshot;
   const [oneMinute = 0, fiveMinutes = 0, fifteenMinutes = 0] = os.loadavg();
   const loadAverage: [number, number, number] = [oneMinute, fiveMinutes, fifteenMinutes];
@@ -77,12 +92,12 @@ async function collectSystemInfo(context: GatewayRequestContext): Promise<System
   if (
     !stateDiskSnapshot ||
     stateDiskSnapshot.stateDir !== stateDir ||
-    Date.now() >= stateDiskSnapshot.expiresAt
+    monotonicNow() >= stateDiskSnapshot.expiresAt
   ) {
     stateDiskSnapshot = {
       stateDir,
       disk: tryReadDiskSpace(stateDir),
-      expiresAt: Date.now() + 30_000,
+      expiresAt: monotonicNow() + 30_000,
     };
   }
   const { disk } = stateDiskSnapshot;
@@ -90,7 +105,7 @@ async function collectSystemInfo(context: GatewayRequestContext): Promise<System
   const port = resolveGatewayPort(config);
   const [lanAddress, disks] = await Promise.all([
     resolveCachedAdvertisedLanHost(),
-    readSystemDisks(),
+    includePaths ? readSystemDisks() : undefined,
   ]);
   const soleAgentId = tryResolveLegacyCompatibilityAgentId(config);
   const defaultAgentUtilityModel: SystemInfoResult["defaultAgentUtilityModel"] =
@@ -115,6 +130,7 @@ async function collectSystemInfo(context: GatewayRequestContext): Promise<System
             ? resolveUtilityModelRefForAgent({
                 cfg: prepared.config,
                 agentId: soleAgentId,
+                catalog: prepared,
                 metadataSnapshot: prepared.metadataSnapshot,
               })
             : undefined;
@@ -158,24 +174,24 @@ async function collectSystemInfo(context: GatewayRequestContext): Promise<System
     pid: process.pid,
     processInstanceId: getGatewayProcessInstanceId(),
     uptimeMs: Math.round(process.uptime() * 1000),
+    hostUptimeMs: Math.round(os.uptime() * 1000),
     cpuCount,
     ...(cpuModel ? { cpuModel } : {}),
     ...(loadAverage.some((value) => value !== 0) ? { loadAverage } : {}),
     memoryTotalBytes: os.totalmem(),
     memoryFreeBytes: readHostFreeMemoryBytes(),
     ...readGatewayProcessVitals(context.getEventLoopHealth),
-    // Keep the existing state-volume reading when native discovery is unavailable;
-    // an empty successful discovery intentionally stays empty.
-    disks:
-      disks ??
-      (disk?.totalBytes != null && disk.totalBytes > 0
-        ? [{ path: stateDir, totalBytes: disk.totalBytes, availableBytes: disk.availableBytes }]
-        : undefined),
+    disks: !includePaths
+      ? undefined
+      : (disks ??
+        (disk?.totalBytes != null && disk.totalBytes > 0
+          ? [{ path: stateDir, totalBytes: disk.totalBytes, availableBytes: disk.availableBytes }]
+          : undefined)),
     ...(disk?.totalBytes != null
       ? {
           diskTotalBytes: disk.totalBytes,
           diskAvailableBytes: disk.availableBytes,
-          diskPath: stateDir,
+          ...(includePaths ? { diskPath: stateDir } : {}),
         }
       : {}),
     defaultAgentUtilityModel,
@@ -228,21 +244,29 @@ export const systemHandlers: GatewayRequestHandlers = {
   "last-heartbeat": ({ respond }) => {
     respond(true, getLastHeartbeatEvent(), undefined);
   },
-  "set-heartbeats": ({ params, respond }) => {
+  "set-heartbeats": async (options) => {
+    const { params, respond, context } = options;
     const enabled = params.enabled;
     if (typeof enabled !== "boolean") {
-      respond(
-        false,
-        undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          "invalid set-heartbeats params: enabled (boolean) required",
-        ),
+      respondError(
+        respond,
+        ErrorCodes.INVALID_REQUEST,
+        "invalid set-heartbeats params: enabled (boolean) required",
       );
       return;
     }
-    setHeartbeatsEnabled(enabled);
-    respond(true, { ok: true, enabled }, undefined);
+    try {
+      const authority = readGatewayRequestMutationAuthority(options);
+      await setLegacyHeartbeatsEnabled(
+        context.getRuntimeConfig(),
+        context.cron,
+        enabled,
+        authority.assertCurrent,
+      );
+      respond(true, { ok: true, enabled }, undefined);
+    } catch (error) {
+      respondError(respond, ErrorCodes.INVALID_REQUEST, String(error));
+    }
   },
   "presence.activity": defineValidatedGatewayMethod(
     "presence.activity",
@@ -253,33 +277,45 @@ export const systemHandlers: GatewayRequestHandlers = {
     },
   ),
   "system-presence": async (options) => {
-    const { respond, client, context } = options;
+    const { respond, client, context, params } = options;
     const projection = getSessionRowProjection(context);
-    while (projection?.needsMembershipPreparation()) {
+    if (projection?.needsMembershipPreparation()) {
       await projection.prepareMembership();
       readGatewayRequestMutationAuthority(options).assertCurrent();
     }
+    const source = listSystemPresence();
     const presence = createPresenceRecipientProjection({
       cfg: context.getRuntimeConfig(),
-      presence: listSystemPresence(),
+      presence: source,
       projection,
     })(client);
-    respond(true, presence, undefined);
+    if (client && params.snapshot === true && acceptsPresenceDeltas(client)) {
+      client.presenceSnapshot = undefined;
+      respond(true, createPresenceReset(source, presence, getPresenceVersion()), undefined);
+    } else {
+      respond(true, presence, undefined);
+    }
   },
-  "system.info": async ({ params, respond, context }) => {
+  "system.info": async ({ params, respond, context, client }) => {
     if (!assertValidParams(params, validateSystemInfoParams, "system.info", respond)) {
       return;
     }
-    respond(true, await collectSystemInfo(context), undefined);
+    respond(true, await collectSystemInfo(context, hasGatewayAdminScope(client)), undefined);
+  },
+  "systems.history": ({ params, respond, context }) => {
+    if (!assertValidParams(params, validateSystemsHistoryParams, "systems.history", respond)) {
+      return;
+    }
+    respond(true, context.nodeRegistry.hostStatsHistory.read(params, Date.now()), undefined);
   },
   "system-event": async (options) => {
-    const { params, respond, context } = options;
+    const { params, respond, context, client } = options;
     if (!assertValidParams(params, validateSystemEventParams, "system-event", respond)) {
       return;
     }
     const text = normalizeOptionalString(params.text) ?? "";
     if (!text) {
-      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "text required"));
+      respondError(respond, ErrorCodes.INVALID_REQUEST, "text required");
       return;
     }
     const requestedSessionKey = normalizeOptionalString(params.sessionKey);
@@ -296,12 +332,13 @@ export const systemHandlers: GatewayRequestHandlers = {
       : resolveSystemMainSessionTarget(cfg);
     const { agentId: eventOwnerAgentId, sessionKey } = systemTarget;
     const wake = params.wake === true;
+    const authority = readGatewayRequestMutationAuthority(options);
     const isNodePresenceLine = text.startsWith("Node:");
     if (wake && isNodePresenceLine) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "wake is not supported for node presence events"),
+      respondError(
+        respond,
+        ErrorCodes.INVALID_REQUEST,
+        "wake is not supported for node presence events",
       );
       return;
     }
@@ -311,44 +348,57 @@ export const systemHandlers: GatewayRequestHandlers = {
       );
       const configuredAgentIds = listAgentIds(cfg).map(normalizeAgentId);
       if (!configuredAgentIds.includes(requestedAgentId)) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `Unknown agent id "${requestedAgentId}"`),
-        );
+        respondError(respond, ErrorCodes.INVALID_REQUEST, `Unknown agent id "${requestedAgentId}"`);
         return;
       }
-      // A targeted wake starts a model run. Require a live persisted session
-      // so malformed keys cannot create phantom work under agent defaults.
-      const authority = readGatewayRequestMutationAuthority(options);
+      const memory = captureSessionActorStorageOwner(
+        { agentId: requestedAgentId, sessionKey: requestedSessionKey },
+        { assertCurrent: authority.assertCurrent, authorize: authority.assertCurrent },
+      );
       authority.assertCurrent();
-      const targetSession = (
-        await loadGatewaySessionEntryReadOnlyInWorker({
-          cfg,
-          key: requestedSessionKey,
-          agentId: requestedAgentId,
-          assertActive: authority.assertCurrent,
-        })
-      ).entry;
+      const targetSession = memory
+        ? memory.owner?.readSession(requestedSessionKey, memory.authority)?.entry
+        : (
+            await loadGatewaySessionEntryReadOnlyInWorker({
+              cfg,
+              key: requestedSessionKey,
+              agentId: requestedAgentId,
+              assertActive: authority.assertCurrent,
+            })
+          ).entry;
       if (!targetSession || targetSession.archivedAt !== undefined) {
-        respond(
-          false,
-          undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `Unknown or archived session "${requestedSessionKey}"`,
-          ),
+        respondError(
+          respond,
+          ErrorCodes.INVALID_REQUEST,
+          `Unknown or archived session "${requestedSessionKey}"`,
         );
         return;
       }
     }
+    const assertAcceptanceCurrent = () => {
+      authority.assertCurrent();
+      if (cfg !== context.getRuntimeConfig()) {
+        throw new Error("System event configuration changed during admission; retry the request");
+      }
+    };
+    const eventTarget =
+      wake && eventOwnerAgentId
+        ? await captureSessionEventTargetForHost(eventOwnerAgentId, sessionKey, {
+            assertCaptureCurrent: assertAcceptanceCurrent,
+          })
+        : undefined;
+    assertAcceptanceCurrent();
     const reason = params.reason;
     const lastInputSeconds = params.tags?.includes(SYSTEM_PRESENCE_CLEAR_LAST_INPUT_TAG)
       ? null
       : params.lastInputSeconds;
     const presenceUpdate = updateSystemPresence({
       text,
-      deviceId: params.deviceId,
+      deviceId:
+        params.deviceId ??
+        (isNodePresenceLine && client?.connect.client.id === GATEWAY_CLIENT_IDS.MACOS_APP
+          ? client.connect.device?.id
+          : undefined),
       instanceId: params.instanceId,
       host: params.host,
       ip: params.ip,
@@ -411,26 +461,25 @@ export const systemHandlers: GatewayRequestHandlers = {
           );
         }
       }
+    } else if (wake && eventOwnerAgentId && eventTarget) {
+      const receipt = enqueueSessionEventForHost(text, {
+        source: "session",
+        agentId: eventOwnerAgentId,
+        sessionKey,
+        expectedTarget: eventTarget,
+        createIfMissing: requestedSessionKey ? undefined : true,
+        assertAcceptanceCurrent,
+      });
+      const accepted = await receipt.accepted;
+      if (!accepted.ok) {
+        throw new Error(accepted.error);
+      }
     } else {
       const eventOptions = { sessionKey };
       enqueueSystemEventWithReceipt(
         text,
         eventOwnerAgentId ? withSystemEventOwner(eventOptions, eventOwnerAgentId) : eventOptions,
       );
-      if (wake) {
-        // Targeted admin events may need a proactive response. Carry the exact
-        // session through the wake so its delivery context, not main, wins.
-        requestHeartbeat({
-          source: "notifications-event",
-          intent: "immediate",
-          // The dispatcher recognizes "wake" as a payload-bearing run, so an
-          // empty monitor scratch cannot suppress this queued system event.
-          reason: "wake",
-          ...(!requestedSessionKey && eventOwnerAgentId ? { agentId: eventOwnerAgentId } : {}),
-          sessionKey,
-          heartbeat: { target: "last" },
-        });
-      }
     }
     context.publishPresence();
     respond(true, { ok: true }, undefined);

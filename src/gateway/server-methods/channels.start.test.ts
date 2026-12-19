@@ -200,47 +200,32 @@ describe("channelsHandlers channels.stop", () => {
 
   it("stops a channel account without clearing auth state", async () => {
     const stopChannel = vi.fn(async () => undefined);
-    const respond = vi.fn();
-
-    await expectDefined(
-      channelsHandlers["channels.stop"],
-      'channelsHandlers["channels.stop"] test invariant',
-    )(
-      createOptions(
-        { channel: "whatsapp" },
-        {
-          respond,
-          context: {
-            getRuntimeConfig: mocks.getRuntimeConfig,
-            stopChannel,
-            getRuntimeSnapshot: vi.fn(
-              (): ChannelRuntimeSnapshot => ({
-                channels: {},
-                channelAccounts: {
-                  whatsapp: {
-                    "default-account": {
-                      accountId: "default-account",
-                      running: false,
-                    },
-                  },
-                },
-              }),
-            ),
-          } as unknown as GatewayRequestHandlerOptions["context"],
-        },
-      ),
+    const options = createOptions(
+      { channel: "whatsapp" },
+      {
+        stopChannel,
+        getRuntimeSnapshot: vi.fn((): ChannelRuntimeSnapshot => ({
+          channels: {},
+          channelAccounts: {
+            whatsapp: {
+              "default-account": {
+                accountId: "default-account",
+                running: false,
+              },
+            },
+          },
+        })),
+      },
     );
+
+    await invoke("stop", options);
 
     expect(stopChannel).toHaveBeenCalledWith("whatsapp", "default-account");
-    expect(respond).toHaveBeenCalledWith(
-      true,
-      {
-        channel: "whatsapp",
-        accountId: "default-account",
-        stopped: true,
-      },
-      undefined,
-    );
+    expectReply(options.respond, {
+      channel: "whatsapp",
+      accountId: "default-account",
+      stopped: true,
+    });
   });
 });
 

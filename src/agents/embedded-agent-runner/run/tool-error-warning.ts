@@ -1,6 +1,11 @@
-import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
+import {
+  normalizeOptionalLowercaseString,
+  normalizeOptionalString,
+} from "@openclaw/normalization-core/string-coerce";
+import { type ReplyPayload, setReplyPayloadMetadata } from "../../../auto-reply/reply-payload.js";
 import type { VerboseLevel } from "../../../auto-reply/thinking.js";
 import { formatToolAggregateParts } from "../../../auto-reply/tool-meta.js";
+import { hasMeaningfulAutomationResult } from "../../../infra/agent-run-registry.automation.js";
 import { formatInlineCodeSpan } from "../../../shared/markdown-code.js";
 import { isSkillReadRecoveryMessage } from "../../../skills/skill-read-error.js";
 import { resolveToolDisplay } from "../../tool-display.js";
@@ -9,6 +14,19 @@ import {
   summarizeToolValidationError,
   type ToolErrorSummary,
 } from "../../tool-error-summary.js";
+import { isLikelyMutatingToolName } from "../../tool-mutation.js";
+
+type ToolErrorWarningPolicy = {
+  showWarning: boolean;
+  includeDetails: boolean;
+};
+
+export type ToolErrorWarningReplyState = {
+  hasUserFacingReply: boolean;
+  hasUserFacingErrorReply: boolean;
+  hasUserFacingFailureAcknowledgement: boolean;
+  suppressToolErrorWarnings?: boolean | (() => boolean | undefined);
+};
 
 function formatWarningToolLabel(
   toolName: string,
@@ -20,16 +38,12 @@ function formatWarningToolLabel(
   return detail ? `${label}: ${detail}` : label;
 }
 
-export function buildFailureWarning(params: {
+function formatToolErrorWarningText(params: {
   lastToolError: ToolErrorSummary;
-  hasUserFacingReply: boolean;
-  verboseLevel?: VerboseLevel;
+  includeDetails: boolean;
   useMarkdown: boolean;
-}): string | undefined {
-  if (params.hasUserFacingReply) {
-    return undefined;
-  }
-  const includeDetails = params.verboseLevel === "full";
+}): string {
+  const { includeDetails } = params;
   const toolName = params.lastToolError.dispatchedToolName ?? params.lastToolError.toolName;
   const { errorCode, meta } = params.lastToolError;
   if (isSkillReadRecoveryMessage(params.lastToolError.error)) {
@@ -103,6 +117,52 @@ export function buildFailureWarning(params: {
     params.useMarkdown,
   );
   return `⚠️ ${toolSummary} ${failureVerb}${errorSuffix}`;
+}
+
+/** The run's tool-failure warning payload, unless a user-facing reply already answered it. */
+export function createToolFailureWarningPayload(params: {
+  lastToolError: ToolErrorSummary;
+  hasUserFacingReply: boolean;
+  replyState?: Omit<ToolErrorWarningReplyState, "hasUserFacingReply">;
+  runId?: string;
+  runStopReason?: string;
+  verboseLevel?: VerboseLevel;
+  useMarkdown: boolean;
+}): ReplyPayload | undefined {
+  if (params.runStopReason === "restart") {
+    return setReplyPayloadMetadata({ text: "Gateway restarting…" }, { hostNotice: true });
+  }
+  const hasUserFacingReply =
+    params.hasUserFacingReply || hasMeaningfulAutomationResult(params.runId);
+  const failure = params.replyState
+    ? buildFailureWarning({
+        lastToolError: params.lastToolError,
+        ...params.replyState,
+        hasUserFacingReply,
+        verboseLevel: params.verboseLevel,
+        useMarkdown: params.useMarkdown,
+      })
+    : hasUserFacingReply
+      ? undefined
+      : {
+          text: formatToolErrorWarningText({
+            lastToolError: params.lastToolError,
+            includeDetails: params.verboseLevel === "full",
+            useMarkdown: params.useMarkdown,
+          }),
+          nonTerminalToolErrorWarning: false,
+        };
+  if (!failure) {
+    return undefined;
+  }
+  const warning = setReplyPayloadMetadata(
+    { text: failure.text, isError: true },
+    { toolErrorWarning: { toolName: params.lastToolError.toolName } },
+  );
+  if (hasUserFacingReply && failure.nonTerminalToolErrorWarning) {
+    setReplyPayloadMetadata(warning, { nonTerminalToolErrorWarning: true });
+  }
+  return warning;
 }
 
 function formatExecLikeFailureSubject(meta: string | undefined, markdown: boolean): string {
@@ -294,4 +354,64 @@ function formatConciseExecExitSuffix(error: string | undefined): string {
     /\b(?:command\s+)?(?:failed\s+with\s+exit\s+code|exited\s+with\s+code|exit(?:ed)?\s+code|exit\s+status)\s+(-?\d+)\b/iu,
   )?.[1];
   return code ? ` (exit ${code})` : "";
+}
+
+function resolveToolErrorWarningPolicy(
+  params: ToolErrorWarningReplyState & {
+    lastToolError: ToolErrorSummary;
+    verboseLevel?: VerboseLevel;
+  },
+): ToolErrorWarningPolicy {
+  const normalizedToolName = normalizeOptionalLowercaseString(params.lastToolError.toolName) ?? "";
+  let toolErrorWarningOverride: boolean | undefined;
+  let dynamicToolErrorWarningsDisabled = false;
+  if (typeof params.suppressToolErrorWarnings === "function") {
+    toolErrorWarningOverride = params.suppressToolErrorWarnings();
+    dynamicToolErrorWarningsDisabled = toolErrorWarningOverride === false;
+  } else {
+    toolErrorWarningOverride = params.suppressToolErrorWarnings;
+  }
+  const includeDetails = !dynamicToolErrorWarningsDisabled && params.verboseLevel === "full";
+  if (toolErrorWarningOverride === true) {
+    return { showWarning: false, includeDetails };
+  }
+  if (normalizedToolName === "sessions_send") {
+    return { showWarning: false, includeDetails };
+  }
+  if (isExecLikeToolName(params.lastToolError.toolName)) {
+    return { showWarning: !params.hasUserFacingReply, includeDetails };
+  }
+  if (params.lastToolError.terminalDiagnostic?.kind === "process") {
+    return { showWarning: !params.hasUserFacingReply, includeDetails };
+  }
+  const isMutatingToolError =
+    params.lastToolError.mutatingAction ?? isLikelyMutatingToolName(params.lastToolError.toolName);
+  if (isMutatingToolError) {
+    return {
+      showWarning: !params.hasUserFacingErrorReply && !params.hasUserFacingFailureAcknowledgement,
+      includeDetails,
+    };
+  }
+  return { showWarning: !params.hasUserFacingReply, includeDetails };
+}
+
+export function buildFailureWarning(
+  params: ToolErrorWarningReplyState & {
+    lastToolError: ToolErrorSummary;
+    verboseLevel?: VerboseLevel;
+    useMarkdown: boolean;
+  },
+): { text: string; nonTerminalToolErrorWarning: boolean } | undefined {
+  const warningPolicy = resolveToolErrorWarningPolicy(params);
+  if (!warningPolicy.showWarning) {
+    return undefined;
+  }
+  return {
+    text: formatToolErrorWarningText({
+      lastToolError: params.lastToolError,
+      includeDetails: warningPolicy.includeDetails,
+      useMarkdown: params.useMarkdown,
+    }),
+    nonTerminalToolErrorWarning: params.lastToolError.middlewareError === true,
+  };
 }

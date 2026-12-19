@@ -354,13 +354,131 @@ Reading the catalog and searching ClawHub require `operator.read`. Installing,
 enabling, disabling, or removing a plugin and changing MCP servers require
 `operator.admin`; those actions stay disabled for read-only operators.
 
-ClawHub installs run through the Gateway and keep the same trust, integrity,
-and plugin-install policy checks as other Gateway-mediated installs. Installing
-or removing plugin code requires a Gateway restart. Enabling or disabling an
-installed plugin can apply without a restart when the plugin and current
-Gateway runtime support it; otherwise the UI reports that a restart is
-required. OAuth-backed MCP connectors need a one-time
-`openclaw mcp login <name>` from the CLI after they are added.
+While an agent works, completed commentary or preambles appear inline in the
+conversation when the model and runtime provide them. Narration keeps its
+formatting and position alongside tool activity; the working indicator remains
+a separate status for execution, startup, or approval. After a session is idle,
+a new run starts its own Working timer, including when it starts outside the
+Dashboard; earlier tool activity remains in the conversation. **Keep commentary** in
+the chat view menu controls whether commentary stays visible after the run,
+not whether the active run’s narration survives a history refresh. Completed
+dashboard turns collapse their narration and tool activity under **Worked for …**
+above the answer, with durations such as **Worked for 2m 3s**.
+Expanding it restores the sequence with the existing tool-call groups and shows
+the total tool-call count. When no run duration is available, the heading reads
+**Worked** rather than estimating from message timestamps. Failures and other
+non-success outcomes remain visible even when collapsed, such as
+**Worked for 2m 3s · 2 failed**.
+
+Still-streaming assistant text stays at the bottom of its run, below saved output, and
+takes its transcript position once saved.
+
+While steering waits for a running tool, the message appears as an ordinary user
+bubble. Waiting steers are delivered together, so one small **Send now** link
+appears under the newest steer that can interrupt. Session writers can click it
+to interrupt supported running tools and deliver the waiting steers sooner,
+keeping the same agent run alive. The model receives a tool result explaining
+the user interruption. The link sits in the slot the message's footer actions use
+once it is delivered, so spacing stays the same.
+
+While the agent is writing, the label below your message says "The agent
+will see this before its next reply." The current reply can still finish
+first. This label also appears during an automation in the chat or when
+the runtime cannot report tool activity. When the runtime reports a tool
+that is still running, the label reads **Waiting for the current step to
+finish**. If **Send now** is refused, the message keeps its status without a
+separate error.
+
+Tools that cannot be interrupted safely include Code Mode aggregate tools and
+native or remote backends, which do not support tool-only interruption.
+
+Accepted steering messages keep their saved transcript positions. Earlier saved
+output stays above the message; later answers and live output appear below it,
+including when the same run continues after steering. Reloading or reconnecting
+does not move the message to the end of that run. Unsaved assistant text remains
+one live tail until saved rows replace it; the UI does not split or rewrite
+stored assistant messages.
+
+Consecutive tool activity shares one expandable log, including when background
+work resumes in a new run. Visible messages, media, and conversation markers
+keep their place and separate logs; live response text and the working indicator
+stay outside the log. Grouping changes only the presentation, not the transcript.
+
+Inter-session messages appear as compact **updates from** activity rows instead
+of chat bubbles. Consecutive updates from the same source share one row; other
+messages and conversation markers keep them separate. Select the row to show
+the original messages and timestamps in one step, or select the source name to
+open that session. Search results and reply navigation reveal the matching
+messages. This changes only presentation, not stored messages or run ownership.
+
+When an incoming message causes an unstarted tool call to be skipped, its card
+and work summary show **Skipped**, including after reloading the conversation.
+Approval blocks and tool failures keep their separate outcomes. A failed command
+with a reported zero exit code still shows **failed** in its summary and expanded
+result. Nonzero exit codes remain visible as diagnostics; captured output and
+reported exit facts are unchanged.
+
+Failed replies show one action at the right of the heading: **Open Models** when
+the provider rejects the saved key or reports a billing problem, **Start a new
+session** when the harness needs an update, and **Try again** otherwise. A compact
+**Copy error** icon beside the title appears on hover or keyboard focus, and
+stays visible on touch devices. **Details** appears only when the diagnostic
+contains more than the visible summary. To change models, use the model picker
+in the composer; retrying continues from the existing conversation without
+replaying the original request. Internal updates that return no answer keep their
+failed-run diagnostics without adding a retry notice to an already successful
+conversation. When a background subagent result could not be delivered, it
+appears under **Couldn’t deliver subagent result** (or **Couldn’t deliver subagent results**). Expand
+the entry to read it. If the reply itself was waiting for that subagent and
+could not finish, its failure notice stays in the conversation. Other text-only notices
+the Gateway posts into a conversation, such as a task result that could not
+reach the chat or a model that was reverted after a failure, appear as
+**System** rows.
+
+Open **Panels**, then choose **Subagents** to inspect child runs, including swarm
+workers. **Details** also lists the conversation's subagents and opens a selected
+child. Both entry points support keyboard navigation. An empty conversation starts
+with the panel closed. New running batches stay collapsed until you open the panel;
+closing it keeps it closed for that batch.
+Finished results stay open until you close them. While the parent waits on
+subagents, the conversation keeps each child’s claw, name, and current activity
+together in one clickable row. A single muted timer at the far right shows total
+time since your message, including subagent waits, when that request is known.
+There is no second status line above the composer. When the conversation uses
+a fallback wait indicator instead of named child activity, its clock measures
+the current idle interval from the parent’s latest recorded run end, independently
+of loaded handoff history. Active children alone do not invent a wait for a
+parent that has never run.
+The panel requests working and finished children separately. Each parent initially
+shows up to 100 working children and ten finished children. Children waiting on
+their own descendants stay in the working group. Use **Show more working agents**
+or **Show more finished agents** to load another page. The count shows how many
+rows are loaded. It shows elapsed time and available tool activity,
+and opens each child's existing view-only transcript beside the parent. Running
+rows show public tool progress when available, otherwise the current tool step's
+purpose (such as an exec call's title) or the run's latest status summary, along
+with the call count. When only part of a long history is loaded, the count is a
+lower bound such as **40+ calls**. Avatar-free child transcripts do not reserve
+empty avatar columns, and narrow panes use compact horizontal insets while wide
+transcripts retain the reading-width limit. It does not add rows to the left
+sidebar. Follow delegated work in the **Subagents** panel rather than a separate
+inline task tracker. A directly
+opened child page offers **Open parent session**. The `/subagents list`,
+`/subagents info <id|#>`, and `/subagents log <id|#>` commands remain available.
+
+Open **Processes** from the chat header's **Layout** menu or the side-panel **+**
+menu to inspect the conversation's background exec commands. It is separate from
+**Subagents**. Running and retained finished processes show status and elapsed
+time. **Finished** starts collapsed; click its heading to expand or collapse the
+list. A process shows its supplied title, or a short command name if it has no title.
+Selecting it shows recent output. The command itself is in the tool call's details
+in chat. Output redirected to a file does not appear in this pane. **Stop** targets that exact
+process, not the parent conversation or another command with the same name.
+Details and Processes panels viewing the same session share one observation and
+refresh when its background processes change. Changes are batched over five seconds;
+a safety refresh runs after a minute without an update. Hidden panels and browser
+tabs stop refreshing. Output follows the process owner's temporary
+retention limits; viewing it does not drain output waiting for the agent.
 
 The page intentionally focuses on inventory, discovery, install, enablement,
 and removal. Use [`openclaw plugins`](/cli/plugins) for arbitrary npm, git, or
@@ -390,7 +508,122 @@ for installation-specific behavior and [Run history and reports](/cli/update#run
 for inspecting a run from the Gateway host. In the signed macOS app, an app-owned
 local Gateway still uses **Update Mac app + Gateway** and the native update flow.
 
-## Apps and extensions
+Choose **Create new agent** in the agent selector to open a name-and-avatar
+dialog. Enter a name and choose or generate a Blobster avatar. On submission,
+the agent appears first in the list and its own chat opens immediately while
+OpenClaw checks that inference is usable. If the check fails, OpenClaw explains
+the problem and does not create an agent. After verification, it saves the agent
+and a greeting that uses its name, then asks you to choose one role. The agent
+follows up by asking for more detail about your goal before helping. Every
+message stays in that conversation; leaving and returning resumes the same
+chat. Its stable internal ID can appear in the URL, but never as its display
+name or subtitle. The latest created agent stays first after a reload.
+
+The selector starts with **Create new agent**, using a plus-circle icon, followed
+by **Show all** when multiple agents are available. Compact avatar-and-name rows
+fill a bounded, scrollable list. Each row's settings gear opens that agent's
+existing settings without switching the selected agent. Reopening the menu
+brings the selected agent into view.
+
+## Download files
+
+Files search is case-insensitive, including the Greek sigma forms `Σ`, `σ`, and
+`ς`. Search comparison leaves saved filenames and file contents unchanged;
+punctuation and spaces inside the query still match literally.
+
+When a reply file is too large to attach, its card offers **Find in Files** if it has a filename
+and you can search the current session’s Files. This uses the filename as a search hint. Choose
+the intended file by its folder, then use **Download file**. The search does not
+select a same-named file automatically or grant access to a moved, deleted, or
+restricted file. Existing attachment limits stay in effect.
+
+Chat filename links first try the named path. If a bare filename is missing there,
+the preview opens a nested file only when a complete workspace search finds exactly
+one matching filename. Ambiguous or incomplete searches keep the missing-file error;
+use an explicit path to select the intended file.
+
+Viewing a shared conversation does not grant access to its host workspace files.
+If your role requires a sandbox, those file links show a read-specific restriction.
+Ask the owner to download and share the file, then attach it to your own session.
+Creating a new session alone does not transfer the file or change access.
+
+Links to managed attachments already delivered in the current chat open the saved
+artifact in the file reader. Click the link or focus it and press **Enter** or
+**Space**. The reader uses your current session access and the original retained
+artifact, even when its attachment card is outside the loaded history window.
+It does not recreate the file or read a same-named workspace file. If the artifact
+is no longer available or your access has changed, the reader shows an error.
+Reconnect and retry an offline link. If the attachment is unavailable in the chat,
+ask the sender to share it again.
+
+Opening a file collapses the file tree to make room for its preview. Use **Toggle
+file tree** to browse another file, or **Show in Files** to reveal the current file
+in its folder with the **All** filter.
+
+The **Session files** group lists files the agent produced outside the project
+tree together with the images and attachments in the loaded transcript. Use the
+control beside its heading to switch between **List** and **Grid** and to sort by
+**Default**, **Date**, **Name**, or **Type**. Default keeps the Gateway's file
+order followed by attachments in transcript order. Date puts the most recently
+modified files and most recently sent attachments first; entries without a
+recorded time, such as artifacts, follow in default order. Each image is named
+after its original filename, its description, or a readable file name from its
+source, or **Image** when it has none. When several attachments from the chat
+share a name, each keeps that name and the list shows its position among them in
+the default order, such as **2 of 3**.
+The grid shows image previews once they load and large file icons for other
+files; unnamed images show their picture without a caption. The choice is
+remembered in this browser for every session's Files panel. The project tree
+keeps its folder structure.
+
+Image previews load as their rows scroll into view. Selecting an image whose
+preview is still loading opens the viewer as soon as it arrives. An image that
+can't be loaded shows its error; **Retry** appears only when loading it again
+can help, such as a missing or interrupted download, and never while an image
+is still loading. On a phone, the error is a mark on the row: tap it to read the
+reason. The list doesn't move when it appears.
+
+Use **Show in chat** beside an attachment to jump to the message that shared it.
+If a transcript search is filtering the conversation, the jump clears the filter
+so you can read the original message.
+
+The **Review** file menu offers **Edit file** when the file reader confirms editing
+is available. Readable files keep **Open file** and their supported Markdown and
+source views when editing is unavailable; downloads remain available from the preview.
+
+If the **Files** panel shows a listing error, select **Retry** to load the current
+folder or search again. This keeps the session and query in place; access checks
+still apply, and a failed retry displays its error.
+
+In the **Files** panel, hover over a file or focus its row to reveal **Download file**
+next to Preview and Copy path. The same action is available in the file preview
+toolbar. It saves the original file through your browser without opening another
+page; unsaved editor changes are not included. Files stream directly to the browser's
+download manager, with no separate download-size cap. The inline-preview limit
+still applies, but files too large to preview retain their download action.
+Folders are not downloadable. Downloads require the Control UI and its Gateway
+connection to share an origin (including a same-origin Gateway proxy).
+
+Detected PDFs opened from chat file links or the Files panel use the same
+browser-native preview as PDF attachments, up to 16 MiB. In browsers that support
+these settings, the PDF fits the preview pane's width and opens with page
+thumbnails collapsed. Preview failures and larger PDFs retain **Download file**.
+The generic text and image inline-preview limit is unchanged.
+Refreshing unchanged file metadata keeps the PDF reader's page and scroll
+position. The preview still reads fresh bytes and checks file access; changed
+contents reload the document, and selecting a different source replaces it.
+
+Downloads use the session's existing file-read access, including managed repository
+workspaces. Provider-backed node workspaces whose bridge only supports whole-file
+reads do not yet support downloads. Authorization errors appear in the UI; transfer
+progress and failures appear in your browser's download manager.
+
+To add an open file to your next message, choose **Attach to session** from the
+file toolbar's **⋯** menu. The file appears in the existing message draft; it is
+sent only when you send that message. Clean files use their original bytes.
+Text files with unsaved editor changes attach the current edited text without
+saving the file. Existing upload permissions and attachment size limits apply.
+Switching the file or session cancels a pending read.
 
 Open **Apps** from the sidebar **More** menu, the command palette, or the
 sidebar agent menu (**Get the apps**), or use `/apps` relative to the
@@ -1506,7 +1739,117 @@ The Control UI is static files; the WebSocket target is configurable and can dif
 }
 ```
 
-Remote access setup details: [Remote access](/gateway/remote).
+If you paste a setup code from **Devices → Connect a device → Copy setup code** into **Gateway secret**, the UI shows an inline hint before you connect. Paste that code into **Settings → Gateway** in the OpenClaw mobile app. For the Control UI, run `openclaw gateway auth-token --show` in an interactive terminal on the Gateway host and paste the shared token instead. If a connection with a setup code is rejected for a token or password mismatch, the login screen repeats this guidance.
+
+Local onboarding generates a Gateway secret in token mode by default, without a token/password picker, and preserves existing password mode. Use `--gateway-auth password` or `--gateway-password <value>` for explicit password setup; Tailscale Funnel requires password mode. If the Gateway starts in token mode without a configured token, it generates an ephemeral runtime token for that process instead. The runtime token is not written to config, so it cannot be recovered and a loopback browser without that token is rejected. Run `openclaw doctor --generate-gateway-token`, restart the Gateway, then run `openclaw gateway auth-token --show` in an interactive terminal and paste the output into **Gateway secret**. If Windows PowerShell reports that running scripts is disabled, start those commands through [npm's `openclaw.cmd`](/platforms/windows#powershell-execution-policy) instead of changing the execution policy.
+
+<a id="agents-home" />
+
+## Agents and Templates
+
+Use the agent selector to open an agent's chat or its settings gear to configure
+that agent. Per-agent settings remain at `/settings/agents/<id>`.
+
+The agent's **Automations** panel shows loading placeholders for its initial
+scheduler and jobs reads independently, and an empty state only after its jobs
+read succeeds. Failed summary reads show **Failed** instead of an unexplained
+`n/a`, with the cause available on the value. Failed jobs reads show an error
+with **Refresh** available; previously loaded jobs remain visible while a
+refresh is pending or fails.
+
+To discover official Templates, open the agent switcher from the avatar at the top
+of the left rail, choose **New agent**, then select **Browse templates**
+next to the dialog’s Close button. You can also open
+**Customize → Templates** (find **Customize** in **Pages** if it is not pinned)
+or visit `/templates`.
+Templates are available by default, without a Labs switch. An explicit
+`gateway.controlUi.experimental.templates: false` hides the Templates entries and
+direct visits to discovery or details. The former `/agents` overview is removed.
+
+To browse sessions across agents, choose the **Show all** tile in the agent
+switcher. It appears with two or more agents and groups their own avatars: two
+overlap diagonally, three or four form a two-column grid, and five or more show
+three avatars plus a remaining-agent count. This enables **team mode**, a browser
+preference that is off by default. The top row becomes a workspace header with
+the configured Gateway display name, or **OpenClaw**, and a small static OpenClaw mark.
+Both modes use the same selector: **Create new agent**, **Show all**, then compact
+agent rows with a settings gear on the right. Choosing a gear opens that agent's
+configuration without selecting it. The selected row has an avatar ring. Help
+and its links remain in the account menu. Pinned sessions stay in **Pages**, using
+their agent's avatar as the icon.
+Other sessions appear under collapsible agent headers in configured roster order,
+which stays stable as activity changes. **Home** disappears from Pages: click an agent header's avatar or name to
+open that agent's main chat. The separate collapse control only folds its sessions.
+The accented rail **+** below the workspace mark, labeled **New session**, opens the New session composer directly with your last-selected agent.
+The selection is remembered in this browser for each Gateway; you can choose a
+different agent inside the composer.
+Each group's **+** opens a composer for that specific agent, appearing on hover or keyboard focus and remaining visible on touch devices. Selecting a session switches the active
+agent for chat. Choose a named agent tile in the workspace menu to leave team
+mode with that agent selected, restoring the agent chip and Home row.
+
+Choosing **Show all** defaults the shared page scope to **All agents**. That scope,
+including an explicit **All agents** selection, is saved in this browser for each
+gateway. It survives reloads and switching to another gateway and back, even if
+you open a different agent's chat in team mode. Choosing a named agent tile leaves
+team mode and scopes pages to that agent. You can still choose a narrower page
+scope while in team mode; navigating between pages does not reset that choice.
+Automations, Dashboards, Sessions, and Usage support all-agent views, with
+agent identity shown on mixed-agent rows. In Settings, choose an agent below the
+sidebar title to keep the same target across Agents, Models, Memory, and Skills.
+Global settings remain global. Skill Workshop uses the agent selected through
+chat; open an agent's main chat from its group header to select it. Chat actions
+always belong to the conversation's agent.
+
+Choose **All sessions** from an agent group’s options menu to open the Sessions
+page filtered to that agent. See [Sidebar navigation](/web/control-ui/sessions-and-sidebar#sidebar-navigation)
+for group controls and filtering.
+
+Agent names and avatars follow agent and identity updates. While a configured avatar image loads,
+the avatar keeps its tinted background with no face or text. The image appears when ready;
+an emoji or generated face appears only when no image is configured or the image fails to load.
+Agents without an advertised image use their fallback without probing an avatar route.
+Repeated views reuse prepared avatar thumbnails; updating the avatar refreshes its thumbnail.
+Profiles with an uploaded photo or a linked email (for a Gateway-proxied Gravatar) request the
+versioned profile image; profiles with neither use initials without probing an image route. Authenticated
+misses for current profile revisions, agent avatars, and resolved workspace icons can remain in
+the browser cache for up to one minute. New profile and agent image revisions use a new URL.
+This behavior is shared by the roster, agent switcher, identity chips, settings, and chat.
+
+Current Work applies complete session events without a periodic list refresh.
+Uncertain membership and reconnects still fetch an authoritative list. Activity
+History retains its one-minute fallback for people counts and pulse aggregates.
+
+Activity and previews in the sidebar roster refresh on session events
+and Gateway reconnects. Reusing cached ancestry for the selected session does not
+trigger another list read. Events collect in a randomized four-to-five-second window
+that later events cannot postpone, spreading automatic reads across browsers.
+After an automatic read, the next waits three times its duration,
+bounded between five and 15 seconds. Navigation, reconnects, and explicit refreshes
+bypass that delay. When both are visible, they share one activity window and
+one refresh, so opening **Agents** while team mode is visible does not duplicate requests. Activity loading
+stops when neither roster is visible. Team mode's owner and status filters reuse
+this window instead of also loading a separate sidebar list; **Involving me**
+still selects membership on the Gateway. Unchanged rows reuse the sidebar's
+revision-based responses. Each refresh reads at most 300 sessions
+across agents, loading pinned sessions first and then the most recent sessions.
+Pinned sessions count toward that limit. The open conversation stays visible even
+when it falls outside the window. Other older chats stay out of the grouped sidebar.
+The working indicator and latest available assistant reply include visible,
+non-archived chats beyond the window. Replies from system and subagent sessions
+do not appear in the preview.
+
+## What each page covers
+
+- [Connect and pair](/web/control-ui/connect-and-pair) — pair a browser or phone, reach the UI over Tailscale, and fix a blank page.
+- [Sessions and sidebar](/web/control-ui/sessions-and-sidebar) — sidebar zones, session menus, and the New session page.
+- [Systems workspace](/web/control-ui/sessions-and-sidebar#systems-workspace) — contextual machine navigation, a fleet command center, and per-machine charts.
+- [Chat](/web/control-ui/chat) — composer controls, the session rail, transcript rendering, and hosted embeds.
+- [Panels and docks](/web/control-ui/panels) — Ask OpenClaw, the Home dock, the operator terminal, and the browser panel.
+- [Settings](/web/control-ui/settings) — identity, appearance, plugins, updates, MCP, activity, and meetings.
+- [Feature and RPC reference](/web/control-ui/feature-reference) — every capability with the Gateway RPC behind it.
+- [Offline and reconnect](/web/control-ui/offline-and-reconnect) — what survives a dropped connection.
+- [Security model](/web/control-ui/security-model) — content security policy, media route auth, and approval links.
+- [Build and develop](/web/control-ui/development) — build the UI and run the dev server against a Gateway.
 
 Running the Gateway in Docker? See [Using the Control UI browser](/install/docker#using-the-control-ui-browser) for the browser-equipped image and setup requirements.
 

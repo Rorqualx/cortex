@@ -87,16 +87,256 @@ a replacement value for them. Other fields retain their ordinary update behavior
 array changes nothing. Clients using this argument need a Gateway version that
 supports explicit appearance clearing; older Gateways do not implement this reset.
 
+`workboard.cards.list` returns up to 100 cards, with claim tokens redacted. When
+`nextCursor` is present, pass that `{ position, createdAt, id }` object as `after`
+with the same filters to request the next page. The final page omits `nextCursor`.
+The first page returns `revision`; repeat the same query with
+`{ sinceRevision: revision }` for `{ unchanged: true, revision }` when current.
+`sinceRevision` does not apply to continuation pages. CLI lists follow all pages
+automatically; full-population reads remain available to explicit tool and
+internal export workflows.
+The revision includes the store epoch and, for scoped queries, the normalized
+`boardId` and requested `sessionKey`. The optional `sessionKey` filter takes a
+nonempty canonical session key and selects cards linked directly, through their
+execution, or through a recorded attempt or event. It can be combined with
+`boardId`; omitting it pages across all cards in the selected board scope. Selection happens in the
+database before card notes, comments, events, and other details are loaded.
+Ordinary keys and Matrix/Signal structural segments compare without case;
+opaque peer IDs and catalog source identifiers retain their exact identity. The
+Control UI and server filter share `normalizeSessionKeyForComparison` from
+`@openclaw/normalization-core`, exposed to the plugin through
+`openclaw/plugin-sdk/session-key-runtime`. Candidate matching reads only session-link
+fields before loading matching cards. Reconnects request a fresh snapshot of the
+same scope. `plugin.workboard.changed` includes
+an event `revision` and a separate `cardsRevision`: session-fact notifications
+advance the event sequence without invalidating unchanged cards.
+
+## Sessions board
+
+Use a Sessions board to see where your conversations stand without creating
+cards. By default, it includes sessions from all configured agents with activity
+in the last 72 hours and excludes archived sessions, automation (cron) sessions,
+system sessions, dock conversations, and each agent's home session. Subagent
+sessions are included by default. Under **Edit board**, choose which optional
+session types to show. These settings apply to this board for everyone and do
+not change other boards.
+
+To hide one conversation, open its tile menu and choose **Hide from this board**.
+Hiding changes this board for everyone, but does not delete or archive the
+session, remove its column pin, or change other boards. To show a hidden session
+again, ask the Board agent. It reappears only if it still matches the board's
+scope and active filters.
+
+Each session appears in exactly one column. Open a tile to continue its conversation; the tile also shows
+its agent, run state, observer headline when available, pull requests, and recent
+activity. Message previews are plain text: Markdown formatting and HTML are removed,
+link labels are retained, and whitespace is collapsed before the 400-character limit.
+Tiles link up to four pull requests, ordered by open, draft, merged,
+then closed state, with a count for any additional pull requests. The agent and
+people filters apply to all authorized sessions before paging without changing
+the saved board scope. **Load more sessions** extends the view in pages of 100
+and appears below the board when more matching sessions are available.
+
+Dock conversations stay excluded even when automation is included.
+
+To focus a Sessions board on specific work, open **Advanced** when creating or editing it.
+You can select specific sessions or filter by sidebar group, linked project, or text in the
+session title. The section starts collapsed. When a board has filters, the collapsed row
+lists them.
+
+Filters apply together: a "Mobile" group filter and an "iOS" title filter show only
+sessions in that group with a matching title. New matching sessions appear
+automatically unless you choose **Only selected sessions**. Removing a session
+from the board does not archive or delete it. Saving in **Edit board** updates only
+the filters you changed. If the Board agent or another operator changed other filters
+while the dialog was open, those changes stay on the board.
+
+The Board agent can set the same filters. Pass `scope` when creating a board with
+`kind: "sessions"`, or read the board first and send the full updated `scope` to
+`workboard_sessions_board_update`. Omit `includeSessionKeys` to include all eligible sessions,
+or pass an empty array to select none. `group` and `projectId` match exact values. Use an
+empty string for `group` to match ungrouped sessions. `titleContains` is case-insensitive. These filters do not
+override visibility, age, or archive settings.
+
+**People filter:** Choose **Everyone** (the default), **Involving me**, or a person
+beside the agent filter. Involving me shows sessions you own or previously prompted;
+a person selects their profile associations. The choice is remembered per viewer,
+device, Gateway, and board. It does not change the shared board, rules, or
+the Board agent. API clients can pass `view: { agentId?: string, involvingMe?: boolean,
+involvingProfileId?: string, includePeople?: boolean }` to
+`workboard.sessionsBoard.read`; `includePeople` returns the people facet for the picker.
+
+Columns are rules over Gateway-owned run state, observer health, and
+pull-request state. Run state comes from the live run registry and queued inputs;
+a saved `running` status without an active run is idle. Health comes from the Gateway session observer: live digests
+for sessions someone is watching in the Control UI, and a terminal digest when an
+observed run ends. Sessions nobody watches have no health, so they match only run
+and pull-request rules. Reads follow the current caller's session visibility; board specs and
+pins follow the Gateway's trusted-operator model. Interactive edits are admitted
+under the caller's live authority immediately before the write. Agent tools require explicitly
+submitted session references to be readable, including references already saved on a board.
+Trusted operator edits validate new references and retain existing picks when their facts
+are temporarily unavailable.
+Agent tools receive the dock's `agentSessionKey` only when their session policy
+allows reading it.
+An edit that omits unreadable saved references preserves them. Sandboxed agents
+can recall eligible shared sessions created by the authenticated requester when
+the current conversation is private, subject to the same session and
+agent-to-agent policies as the core history tool. Draft and incognito sessions
+never enter a Sessions board or its facts reads.
+
+New Sessions boards use these columns, in this order:
+
+| Column      | Rule                                                              |
+| ----------- | ----------------------------------------------------------------- |
+| Needs input | Observer health is `waiting-on-user`.                             |
+| Stuck       | Observer health is `stuck` or `failed`, or run state is `failed`. |
+| Working     | Run is active.                                                    |
+| In review   | A pull request is open or draft.                                  |
+| Merged      | A pull request is merged.                                         |
+| Done        | Observer health is `done`. This is also the fallback column.      |
+
+Placement uses an operator pin when its column still exists, then the first
+matching column in saved order, then the fallback column. `match` accepts one
+rule or an any-of array such as Stuck's
+`[{health:["stuck","failed"]},{run:["failed"]}]`, with every field within a rule
+required to match. Values within a field are alternatives. Column names
+and descriptions help people understand the board; `match` rules decide placement.
+
+Drag a session into another column, or ask the Board agent to move it, to pin
+its placement. When you drag a tile, it appears in the destination with **Moving…**
+while the Gateway saves the pin. If the move is rejected, the board shows the
+last confirmed placement and the error. Pins remain in effect when session
+facts change. If a pinned column is removed, the board applies its rules again.
+
+Facts update live from session changes, with automatic board rereads at most once
+every five seconds. Card-only changes do not reload Sessions boards, and category-only
+session updates reload them only when a board filters by group. The Gateway selects the authorized roster once and reuses
+immutable facts for unchanged sessions. The board keeps one frozen snapshot per
+board and people view, replacing only rows whose facts changed. Live run state,
+background previews, and time-dependent subagent state remain current; profile,
+configuration, topology, and access changes refresh authorization. Age-window and
+unavailable-PR retry deadlines still refresh the snapshot. Tool callers obtain
+their own caller-scoped roster; sharing never expands session visibility.
+`workboard.sessionsBoard.read` returns up to 100 sessions, a `total` matching count,
+and a `revision`. Pass the string `nextCursor` as `after` with the same board and
+view to continue; the final page omits `nextCursor`. Repeat a first-page query with
+`{ sinceRevision: revision }` for `{ unchanged: true, revision }` when current.
+Continuation pages ignore `sinceRevision`. Pages reflect current session state;
+if a cursor's session is no longer present, the request returns an explicit
+refresh error. Refresh reconciles sessions reordered between page requests.
+Reconnects and view changes request a fresh first page. The Workboard change event's
+`sessionsRevision` advances for board edits, operator pins, and session fact
+invalidations independently of `cardsRevision`.
+
+Pull-request facts come from the Gateway's shared PR owner, independently of
+which sessions appear in a Control UI sidebar. Reads use prepared Gateway facts
+without waiting for Git or pull-request requests. Missing snapshots load in waves through
+that owner's bounded background loader and announce a board change when ready.
+Waves deferred by the load limit retry promptly without entering failure
+backoff, and unrelated run or presentation events keep prepared snapshots
+intact.
+If PR facts become unavailable or GitHub rate limits requests, the Gateway's
+selected-facts owner retains the last ready PR list for board cards and column
+rules while updating run state and health. Failed PR reads retry per session, starting after one minute
+and doubling to a 15-minute maximum. A successful read resets the delay.
+Redaction changes omit retained PR titles until fresh source text is available,
+without changing known PR states or their retry schedule.
+An inline warning appears when session facts fail to load or GitHub rate limits
+pull request updates. Background PR loading updates tiles silently as facts
+arrive. A failed facts read keeps the last known facts
+and placement; sessions with no known facts use the fallback column with reason
+`facts-unavailable`. A session whose available facts match no rule also uses that
+reason while its pull-request facts are unknown. Opening a board starts any needed
+background refresh. Shared snapshots reuse prepared facts until a publication,
+redaction change, board age-window expiry, or a pull-request retry becomes due; failure fallback
+retains the last known facts. If redaction rules change during a facts outage,
+the board discards retained text while keeping known run, health, and PR states.
+
+When the Control UI host supports a session dock, **Board agent** opens a
+conversation beside the board. Its first use creates and saves a dedicated
+conversation named **Sessions board · &lt;board name&gt;**. This is a dock conversation:
+it stays out of session lists, Involving me views, and people counts. Open it from
+the **Board agent** button. Its human creator, sharing, and sandbox rules are the
+same as an ordinary conversation.
+
+For boards with an older Board agent conversation, the next **Board agent** use
+creates a new dock conversation and saves its reference. The old conversation
+keeps its history and remains an ordinary session that you can archive; its
+creation surface and provenance are not rewritten.
+
+The Board agent is the only model used by the board, invoked on demand to change
+columns, rules, scope, or pins using these tools:
+
+| Tool                              | Arguments and behavior                                                                                                        |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `workboard_sessions_board_read`   | Optional `boardId`; returns board, columns, sessions, and any warning.                                                        |
+| `workboard_sessions_board_update` | Optional `boardId`, plus `columns` or `scope`. `columns` replaces the complete ordered list; retain ids when renaming labels. |
+| `workboard_sessions_board_move`   | Optional `boardId`, required `sessionKey` and `columnId`; pins that session's placement.                                      |
+
+These three tools are available to every agent once the plugin is enabled; unlike
+the card tools they need no `tools.allow` entry, so the Board agent works out of
+the box. Read and move follow the calling agent's [session-tool visibility](/concepts/session-tool),
+including `tools.sessions.visibility` and `tools.agentToAgent`. Sessions outside
+that scope cannot be read or pinned, including by the Board agent.
+Omit `boardId` only when exactly one Sessions board exists. The dock attaches page
+context to the conversation, but plugin tools do not receive that context as a
+structured argument. With several Sessions boards, the agent must pass the board
+id from that context or from `workboard_boards`.
+
+Specs allow 2–12 columns with unique lowercase slug ids (1–48 characters), labels
+(1–60), and descriptions (1–400). Exactly one column must have `fallback: true`.
+Optional colors use the board palette. In addition to the session filters above,
+`scope` accepts `agentIds`,
+`hiddenSessionKeys`, `includeArchived`, `includeAutomation`, `includeHome`,
+`includeSubagents`, and a positive `maxAgeHours` (default: 72).
+`includeSubagents` defaults to `true`; the other three boolean options default to
+`false`. A scope update replaces the whole scope: read the board first and keep
+the fields you are not changing. To hide sessions, add their exact keys to
+`hiddenSessionKeys` (up to 500). Remove a key to show that session again or send
+an empty list to clear all exclusions. Rules can match `health`, `run`
+(`active`, `idle`, `failed`), `pullRequest` (`none`, `open`, `draft`, `merged`,
+`closed`), and `archived`. Unknown pull-request state does not count as `none`.
+
+The Gateway methods are `workboard.sessionsBoard.read` (`operator.read`) and
+`workboard.sessionsBoard.update` and `.move` (`operator.write`). All require
+`boardId`. Update takes a `patch` object with the spec fields, including the
+dock's `agentSessionKey`; move additionally requires `sessionKey` and `columnId`.
+Move returns the first page of the updated board, with the same 100-session limit,
+`total`, and optional `nextCursor` as read.
+Create with `workboard.boards.upsert` and `kind: "sessions"`, or with
+`workboard_board_create`. Changing an existing board's kind is rejected.
+
+Workboard stores board specs and operator pins in SQLite. Session status,
+observer digests, and pull-request state remain owned by the Gateway. On plugin
+startup, older automatic placements are removed; operator pins are preserved.
+Boards whose rules still match the previous defaults receive the new run-based
+rules; only the old default column order is reordered. Customized rules, labels,
+descriptions, and custom column order are preserved.
+Sessions boards never hold cards: card creation, capture, and dispatch reject a
+Sessions board destination. Deleting one removes its pins without deleting any
+sessions or its Board agent conversation.
+
 ## Card fields
 
-| Field       | Values                                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------------------------- |
-| `status`    | `triage`, `backlog`, `todo`, `scheduled`, `ready`, `running`, `review`, `blocked`, `done`                     |
-| `priority`  | `low`, `normal`, `high`, `urgent`                                                                             |
-| `labels`    | free-form strings                                                                                             |
-| `agentId`   | optional assigned agent                                                                                       |
-| linked refs | optional task, run, session, or source URL                                                                    |
-| `execution` | optional metadata for a Codex/Claude run started from the card (engine, mode, model, session, run id, status) |
+| Field       | Values                                                                                                                                 |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`     | required, up to 180 characters                                                                                                         |
+| `notes`     | optional, up to 4000 characters                                                                                                        |
+| `status`    | `triage`, `backlog`, `todo`, `scheduled`, `ready`, `running`, `review`, `blocked`, `done`                                              |
+| `priority`  | `low`, `normal`, `high`, `urgent`                                                                                                      |
+| `labels`    | free-form strings, up to 40 characters each; duplicates are removed and only the first 12 distinct labels are kept, extras are dropped |
+| `agentId`   | optional assigned agent                                                                                                                |
+| linked refs | optional task, run, session, or source URL                                                                                             |
+| `execution` | optional metadata for a Codex/Claude run started from the card (engine, mode, model, session, run id, status)                          |
+
+Values over a length limit are rejected with an error such as `labels must be 40 characters or fewer.`
+Labels after the 12th distinct one are ignored without being checked, so an over-long label in that
+position does not cause an error.
+When creating cards (for example with `workboard_create`), `parents` (card ids, up to 120 characters
+each) and `skills` (up to 80 characters each) accept at most 20 distinct entries; more
+are rejected. You can use the full ID or a unique prefix for each parent. If a prefix
+matches more than one card, use a longer prefix or the full ID.
 
 Cards also carry compact metadata:
 
@@ -164,6 +404,11 @@ resulting run id and session key back onto the card. Each linked
 execution also records an attempt summary (engine, mode, model, run id,
 timestamps, status, rolling failure count) so repeated failures stay visible.
 
+If a worker starts but Workboard cannot immediately save its run and session
+link, the start action still opens the session that accepted the work. The
+card keeps its last recorded identity until Workboard reconciles it with
+worker activity. A pending link does not mean you need to start another worker.
+
 The Control UI reads lifecycle from the card's linked session. Card status changes are persisted by the Gateway-side Workboard
 plugin using the linked run and session lifecycle (see
 [Session lifecycle sync](#session-lifecycle-sync)).
@@ -203,6 +448,19 @@ pending record is resolved in place without losing its identity or timestamp. A 
 already has the same terminal status is reused unchanged. Completion proof without
 `proofId` remains append-only, so a later retry cannot rewrite older history merely because
 its command or note is identical.
+
+Completion validates its proof, artifacts, and notification before saving the card.
+A validation failure leaves the card unchanged. Completion notifications preserve
+the full execution run ID, including IDs longer than 120 characters. Run IDs are limited
+to 512 characters across execution admission, launch metadata, worker logs, and
+notification subscriptions. Use a shorter ID if admission rejects it; IDs are never
+truncated. Metadata trimming preserves the completion's new notification and proof,
+discarding older history as needed. If those records cannot fit, completion fails
+without saving the card.
+
+A `running` card already counts toward its assigned agent's [active card limit](#worker-selection).
+That agent can use `workboard_claim` to claim the card without taking another slot
+if it has no claim. Claiming new work still requires a free slot.
 
 Claimed cards reject agent-tool mutations from other agents unless the caller
 holds the claim token returned by `workboard_claim`. Every card returned by an
@@ -307,10 +565,12 @@ An archived worker session is a separate pre-claim refusal: dispatch also
 attempts to write recovery guidance to the card's worker log, without using a
 retry. Restore the worker session to continue it.
 
-If a worker cannot be started after a card is claimed, Workboard blocks the
-card, clears the claim, records the run-start failure, and appends a worker
-log line - visible in the Control UI, CLI JSON, agent tools, and card
-diagnostics.
+If a worker fails to start after Workboard claims the card, check `startFailures`
+in that dispatch's JSON output for the reason. If Workboard records the block,
+it clears the claim and saves the reason in the card comments. To read the error
+for a blocked attempt later, reopen the card, select **Details**, and find the
+attempt under **Technical details**. This failure does not add a separate
+worker-log entry.
 
 ### Entry points
 

@@ -1,7 +1,7 @@
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { truncateUtf16Safe } from "@openclaw/normalization-core/utf16-slice";
 
-export const MAX_TOOL_SCHEMA_DECLARATION_CHARS = 32_768;
+export const MAX_TOOL_SCHEMA_DECLARATION_CHARS = 40_960;
 
 const MAX_COMPACT_INPUT_HINT_CHARS = 300;
 const MAX_COMPACT_OUTPUT_HINT_CHARS = 800;

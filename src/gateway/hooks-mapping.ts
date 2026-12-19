@@ -1,6 +1,4 @@
-import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -94,14 +92,6 @@ type HookMappingResult =
 
 export const HOOK_MAPPING_FAN_OUT_MAX_ITEMS = 200;
 
-// Body bound for gmail-path hooks, derived from the producer contract OpenClaw
-// itself provisions: gog posts up to 100 history records per push (gogcli
-// internal/cmd/gmail_watch_types.go defaultHistoryMaxResults) with each body
-// truncated to hooks.gmail.maxBytes. Reserve JSON-escaping (up to ~3x for
-// escaped control chars) plus header/snippet/label overhead per message. A
-// rejected batch is never retried smaller: gog rewinds its history cursor and
-// Pub/Sub redelivers the same batch forever, so undersizing this bound wedges
-// inbound mail permanently (#120278).
 const GMAIL_HOOK_BATCH_MAX_MESSAGES = 100;
 const GMAIL_HOOK_JSON_ESCAPING_FACTOR = 3;
 const GMAIL_HOOK_PER_MESSAGE_OVERHEAD_BYTES = 8 * 1024;
@@ -509,11 +499,8 @@ async function loadTransform(transform: HookMappingTransformResolved): Promise<H
     return cached;
   }
   const generation = transformCacheBustVersion;
-  const revision = createHash("sha256")
-    .update(await readFile(transform.modulePath))
-    .digest("hex");
   const mod: Record<string, unknown> = await import(
-    `${pathToFileURL(transform.modulePath).href}?v=${revision}`
+    `${pathToFileURL(transform.modulePath).href}?t=${generation}`
   );
   const fn = resolveTransformFn(mod, transform.exportName);
   if (generation === transformCacheBustVersion) {

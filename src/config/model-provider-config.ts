@@ -111,6 +111,7 @@ export function isBuiltInModelProviderOverlayId(providerId: string): boolean {
   return BUILT_IN_MODEL_PROVIDER_OVERLAY_IDS.has(normalizeProviderId(providerId));
 }
 
+/** Indexes configured model rows after caller-owned model-id normalization. */
 export function resolveMergedModelProviderModels<T extends { id: string }>(params: {
   models: readonly T[] | undefined;
   normalizeModelId: (modelId: string) => string | undefined;

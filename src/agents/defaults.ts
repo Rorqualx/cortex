@@ -1,12 +1,6 @@
 import type { ProviderRuntimeModel } from "../plugins/provider-runtime-model.types.js";
 import type { ModelCatalogSnapshot } from "./model-catalog.types.js";
 
-
-// Defaults for agent metadata when upstream does not supply them.
-/**
- * Provider that qualifies a bare model id written without a provider (`gpt-6` → `openai/gpt-6`).
- * Parsers take it as `defaultProvider`; it never selects a model. No configured model means none.
- */
 export const DEFAULT_PROVIDER = "openai";
 export const DEFAULT_CONTEXT_TOKENS = 200_000;
 export const DEFAULT_MODEL_MAX_TOKENS = 32_768;

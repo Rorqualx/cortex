@@ -215,8 +215,8 @@ export function detectSkillWorkshopToolPolicyDiagnostic(params: {
   const capabilityProfile = resolveConversationCapabilityProfile({
     config: params.config,
     agentId,
-    modelProvider: model.provider,
-    modelId: model.model,
+    modelProvider: model?.provider,
+    modelId: model?.model,
   });
   const availability = resolveSkillWorkshopToolPolicyAvailability({
     config: params.config,

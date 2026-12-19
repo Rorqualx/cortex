@@ -8,7 +8,7 @@ import {
   readNonBlankString,
 } from "@openclaw/normalization-core/string-coerce";
 import { normalizeOptionalAccountId } from "../routing/account-id.js";
-import { sanitizeAgentId } from "../routing/session-key.js";
+import { normalizeAgentIdStrict, sanitizeAgentId } from "../routing/session-key.js";
 import { shouldDefaultCronDeliveryToAnnounce } from "./delivery-defaults.js";
 import { parseDeliveryInput } from "./delivery-field-schemas.js";
 import { normalizeCronInferenceBinding } from "./inference-binding.js";
@@ -190,9 +190,6 @@ function coerceDelivery(delivery: UnknownRecord) {
     }
   }
   if ("completionDestination" in next && next.completionDestination !== null) {
-    // Null is an explicit clear signal in patches. Completion destinations support
-    // webhook and announce modes; other shapes are discarded before they can
-    // persist as ambiguous config.
     const completionDestination = isRecord(next.completionDestination)
       ? coerceCompletionDestination(next.completionDestination)
       : null;
@@ -295,13 +292,24 @@ function normalizeWakeMode(raw: unknown) {
 
 export function normalizeCronJobInput(
   raw: unknown,
-  options: NormalizeOptions = { applyDefaults: false },
+  options: NormalizeOptions & { validateAgentId?: boolean } = { applyDefaults: false },
 ): UnknownRecord | null {
   if (!isRecord(raw)) {
     return null;
   }
   const base = snapshotOwnCronRecord(raw);
   const next = snapshotOwnCronRecord(base);
+
+  function normalizeTarget(value: string, field: "agentId" | "owner.agentId") {
+    if (!options.validateAgentId) {
+      return sanitizeAgentId(value);
+    }
+    const id = normalizeAgentIdStrict(value);
+    if (!id.ok) {
+      throw new TypeError(`Invalid ${field}. Use an agent ID from agents.list.`);
+    }
+    return id.value;
+  }
 
   for (const field of ["declarationKey", "displayName"] as const) {
     if (field in base && typeof base[field] === "string") {
@@ -323,7 +331,7 @@ export function normalizeCronJobInput(
     );
     if (agentId || sessionKey || accountId) {
       next.owner = {
-        ...(agentId ? { agentId: sanitizeAgentId(agentId) } : {}),
+        ...(agentId ? { agentId: normalizeTarget(agentId, "owner.agentId") } : {}),
         ...(sessionKey ? { sessionKey } : {}),
         ...(accountId ? { accountId } : {}),
       };
@@ -360,7 +368,7 @@ export function normalizeCronJobInput(
     if (typeof base[field] === "string") {
       const trimmed = base[field].trim();
       if (trimmed) {
-        next[field] = field === "agentId" ? sanitizeAgentId(trimmed) : trimmed;
+        next[field] = field === "agentId" ? normalizeTarget(trimmed, field) : trimmed;
       } else {
         delete next[field];
       }
@@ -514,6 +522,7 @@ export function normalizeCronJobCreate(
   return normalizeCronJobInput(raw, {
     applyDefaults: true,
     ...options,
+    validateAgentId: true,
   }) as CronJobCreate | null;
 }
 
@@ -524,5 +533,6 @@ export function normalizeCronJobPatch(
   return normalizeCronJobInput(raw, {
     applyDefaults: false,
     ...options,
+    validateAgentId: true,
   }) as CronJobPatch | null;
 }

@@ -43,6 +43,7 @@ import {
   TSDOWN_PACKAGES_CACHE_INPUT,
   listTsdownOutputRoots,
   resolveTsdownBuildPlan,
+  resolveTsdownEnv,
 } from "./tsdown-build.mts";
 
 const nodeBin = resolveNodeRuntimeExecutable() ?? process.execPath;
@@ -147,7 +148,6 @@ export const BUILD_ALL_STEPS: BuildAllStep[] = [
   tsxStep("check-plugin-sdk-exports", "scripts/check-plugin-sdk-exports.mts"),
   {
     ...nodeStep("ui:build", ["scripts/ui.js", "build"]),
-    env: { OPENCLAW_CONTROL_UI_REQUIRE_PLUGIN_DISTRIBUTIONS: "1" },
     // The UI owner caches its bundles and refreshes release identity before publication.
     cache: undefined,
   },
@@ -425,8 +425,6 @@ export function resolveBuildAllEnvironment(
     now,
     readGitCommit,
   });
-  // Older installed updaters already send this marker to candidate builds.
-  // Updates need runtime artifacts; explicit declaration/package builds still win.
   if (buildEnv.OPENCLAW_UPDATE_IN_PROGRESS === "1") {
     buildEnv[RUN_NODE_SKIP_DTS_BUILD_ENV] ??= "1";
     // Published updaters can still pass the serving checkout's source root.
@@ -568,9 +566,10 @@ export async function runBuildAllSteps(
   params.signal?.throwIfAborted();
   await preflightInstalledSourceArtifacts(params.env ?? process.env);
   params.signal?.throwIfAborted();
+  const inputEnv = resolveBuildAllEnvironment(params.env);
   const { env: buildEnv, heapShortfall } = resolveBuildAllTsdownPlan(
     profile,
-    resolveBuildAllEnvironment(params.env),
+    inputEnv,
     params.memoryLimit,
   );
   const steps = params.steps ?? resolveBuildAllSteps(profile, buildEnv);
@@ -703,7 +702,19 @@ export async function runBuildAllSteps(
         stepToRun = cacheHitStep;
       }
       logger.error(`[build-all] ${step.label}${reusedCache ? " (cache restored)" : ""}`);
-      const invocation = resolveBuildAllStep(stepToRun, { env: buildEnv, deferIsolatedAssets });
+      const invocation = resolveBuildAllStep(stepToRun, {
+        // Preserve caller tuning and the assigned heap. The shared resolver
+        // checks current headroom before expanding the SDK Go budget.
+        env:
+          step.label === "write-plugin-sdk-entry-dts"
+            ? resolveTsdownEnv(
+                inputEnv,
+                { ...params.memoryLimit, env: buildEnv },
+                "sdk-declarations",
+              )
+            : buildEnv,
+        deferIsolatedAssets,
+      });
       invalidateInputStamps();
       const result = await runStep(invocation);
       params.signal?.throwIfAborted();

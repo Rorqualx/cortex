@@ -28,6 +28,7 @@ import {
   readDebugProxyChildUpstreamEnv,
   resolveEnabledDebugProxySettings,
 } from "../proxy-capture/env.js";
+import { runInDetachedAsyncContext } from "../shared/detached-async-context.js";
 import { isRetryableProviderHttpStatus } from "./failover/retry-evidence.js";
 import { acquireProviderRequestSlot } from "./provider-concurrency-gate.js";
 import {
@@ -342,7 +343,9 @@ export function buildGuardedModelFetch(
       (swappedEgress.headers && init ? { ...init, headers: swappedEgress.headers } : init);
     const baseSignal = baseInit?.signal ?? undefined;
     const timeoutSignal =
-      requestTimeoutMs === undefined ? undefined : AbortSignal.timeout(requestTimeoutMs);
+      requestTimeoutMs === undefined
+        ? undefined
+        : runInDetachedAsyncContext(() => AbortSignal.timeout(requestTimeoutMs));
     const localServiceSignal =
       baseSignal && timeoutSignal
         ? AbortSignal.any([baseSignal, timeoutSignal])

@@ -489,6 +489,7 @@ export async function finalizeCronRun(params: {
     spawnOnlyHandoff,
     sourceDeliveryOutcome,
     deliveryBestEffort: prepared.input.job.delivery?.bestEffort === true,
+    dropReplyMedia: prepared.input.dropReplyMedia,
     deliveryPayloads,
     synthesizedText,
     ttsAuto: prepared.cronSession.sessionEntry.ttsAuto,

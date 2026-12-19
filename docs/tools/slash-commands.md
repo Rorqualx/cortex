@@ -76,6 +76,36 @@ without changing the old transcript. `/stop` records the command with its abort
 notice. `/btw` and `/side` remain ephemeral; ordinary message edits and deletions
 do not rewrite transcript history.
 
+## Fork a conversation
+
+Use /fork [title] in a Telegram forum topic to create a sibling topic in the
+same supergroup. Thread bindings must be enabled and the bot needs **Manage
+Topics**. DMs, channel-direct topics, and unthreaded groups are not supported.
+The original topic keeps its session; future replies in the new topic use the
+copied session. The new topic has the same supergroup audience.
+
+A new fork of a group or channel session records that room; scheduled runs the
+fork owns use the room's tool policy.
+
+The new topic starts with a literal recap of the last three available visible
+text messages. This recap is not the context limit: the session fork inherits the
+existing conversation snapshot. Hidden reasoning and tool output are not posted.
+Links and mentions in copied excerpts do not notify people or expand previews.
+A busy source forks through its last completed turn, not an in-flight partial
+answer. A fork does not clone the workspace or undo file and external effects.
+
+In the Control UI, typed `/fork [title]` uses the same operation as **Fork
+conversation** and selects the new session. Inherited messages already appear in
+history, so the UI does not insert a duplicate recap. **Fork from here** remains
+the separate message-level action that cuts before the selected user message.
+
+Session ancestry and the exact inherited history cut use the existing session
+fork records. Channel setup and recap delivery can fail independently: the
+command reports whether the copied session, native thread, and recap were
+confirmed. A known copied session or created thread is retained after a later
+failure. Check that outcome and the thread list before retrying; do not assume a
+failed acknowledgment means nothing was created.
+
 <a id="config" />
 
 ## Configuration
@@ -404,6 +434,7 @@ QQBot-only: `/bot-ping`, `/bot-version`, `/bot-help`, `/bot-upgrade`, `/bot-logs
 User-invocable skills are exposed as slash commands:
 
 - `/skill <name> [input]` always works as the generic entrypoint.
+- A [Skill Library](/tools/skills#personal-skills-on-a-shared-gateway) import slug also works with `/skill` when it matches one visible skill. Exact command and skill names take precedence.
 - Skills may register as direct commands using their declared skill name.
 - Native skill-command registration is controlled by `commands.nativeSkills` and
   `channels.<provider>.commands.nativeSkills`.
@@ -607,8 +638,9 @@ tool output).
 
 Unlike a normal message:
 
-- Uses the current session as background context.
-- In Codex harness sessions, runs as an ephemeral Codex side thread.
+- Runs as a fork of the current session: same model, history, and prompt prefix.
+- Runs only read-only tools; tools that change files or state are refused.
+- In Codex harness sessions, runs as an ephemeral Codex side thread with the parent thread's native tools instead.
 - Does **not** change future session context.
 - Is not written to transcript history.
 
@@ -644,7 +676,7 @@ See [BTW side questions](/tools/btw) for the full behavior.
     - Inline shortcuts (`/help`, `/commands`, `/status`, `/whoami`) also work embedded in normal messages and are stripped before the model sees the remaining text.
     - In Control UI, every non-skill slash command can be selected in the middle of a draft. The command runs separately, only the command invocation is removed, and the surrounding draft remains unsent.
     - In Control UI (WebChat), selecting a skill from slash completion inserts the existing `$skill-name` reference into the message (for example, `Please use $weather to check Sydney`).
-    - Inline command dispatch follows the same connection, permission, and confirmation checks as sending that command by itself. Typing slash-like prose without selecting or submitting the completion does not execute it.
+    - Inline commands require explicit menu selection and the usual connection, permission, and confirmation checks. Otherwise, Enter sends slash-like prose as one message.
     - On external channels, unauthorized text command-only messages are silently ignored. Inline `/...` tokens are treated as plain text. Native `/compact` returns an authorization refusal when a channel-admitted sender cannot use the command. Reset denials show a permission reply only when the request and reply stay in WebChat.
 
   </Accordion>

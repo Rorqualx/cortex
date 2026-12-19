@@ -9,7 +9,7 @@
  */
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import type { EngineConnection } from "../../infra/sql-connection.js";
+import type { DatabaseSync } from "node:sqlite";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { OPENCLAW_SQLITE_BUSY_TIMEOUT_MS } from "../../state/openclaw-state-db.js";
 import { resolveOpenClawStateSqliteDir } from "../../state/openclaw-state-db.paths.js";
@@ -58,13 +58,13 @@ CREATE TABLE IF NOT EXISTS reacquisition_daily (
 );`;
 
 // Single-slot per-path handle cache; lifecycle-owned for the process.
-const cachedDatabases = new Map<string, EngineConnection>();
+const cachedDatabases = new Map<string, DatabaseSync>();
 
 function resolveDir(dir?: string): string {
   return dir ?? resolveOpenClawStateSqliteDir();
 }
 
-function openDb(dir?: string): EngineConnection {
+function openDb(dir?: string): DatabaseSync {
   const baseDir = resolveDir(dir);
   const pathname = path.join(baseDir, DB_FILE);
   const cached = cachedDatabases.get(pathname);
@@ -73,7 +73,7 @@ function openDb(dir?: string): EngineConnection {
   }
   mkdirSync(baseDir, { recursive: true });
   const sqlite = requireNodeSqlite();
-  const db = new sqlite.EngineConnection(pathname);
+  const db = new sqlite.DatabaseSync(pathname);
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA synchronous = NORMAL;");
   db.exec(`PRAGMA busy_timeout = ${OPENCLAW_SQLITE_BUSY_TIMEOUT_MS};`);

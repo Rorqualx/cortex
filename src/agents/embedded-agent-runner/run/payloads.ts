@@ -1,6 +1,11 @@
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { TOOL_REPEAT_LIMIT_CODE } from "../../../../packages/agent-core/src/tool-repeat-guard.js";
 import type { SourceReplyDeliveryMode } from "../../../auto-reply/get-reply-options.types.js";
+import {
+  createHeartbeatToolResponsePayload,
+  getHeartbeatToolNotificationText,
+  type HeartbeatToolResponse,
+} from "../../../auto-reply/heartbeat-tool-response.js";
 import { buildProviderLoginRecovery } from "../../../auto-reply/provider-login-recovery.js";
 import {
   addReplyPayloadMediaFailures,
@@ -13,14 +18,16 @@ import {
 } from "../../../auto-reply/reply-payload.js";
 import { parseReplyDirectives } from "../../../auto-reply/reply/reply-directives.js";
 import type { ReasoningLevel, ThinkLevel, VerboseLevel } from "../../../auto-reply/thinking.js";
+import { HEARTBEAT_TOKEN } from "../../../auto-reply/tokens.js";
+import { formatToolAggregate } from "../../../auto-reply/tool-meta.js";
 import { applyAssistantDeliveryDirectives } from "../../../config/sessions/transcript-assistant-delivery.js";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 import { readAgentAssistantSource } from "../../../infra/agent-events.js";
-import { hasMeaningfulAutomationResult } from "../../../infra/agent-run-registry.automation.js";
 import { hasReplyPayloadContent } from "../../../interactive/payload.js";
 import type { AssistantHistoryMessage } from "../../../llm/types.js";
 import { resolveRawAssistantAnswerText } from "../../../shared/assistant-answer-text.js";
 import { readAssistantTextBlocksForPhase } from "../../../shared/chat-message-content.js";
+import { resolveProviderFailure } from "../../../shared/provider-failure-notice.js";
 import { sanitizeAssistantVisibleText } from "../../../shared/text/assistant-visible-text.js";
 import { trimTextPreservingCode } from "../../../shared/text/text-projection.js";
 import { extractTtsDirectiveFacts } from "../../../tts/directive-facts.js";
@@ -30,7 +37,7 @@ import {
 } from "../../agent-run-terminal-reply.js";
 import { withAgentTerminalPayloadSnapshot } from "../../agent-terminal-snapshot.js";
 import { classifyOAuthRefreshFailure } from "../../auth-profiles/oauth-refresh-failure.js";
-import { classifyAssistantFailoverReason } from "../../embedded-agent-helpers/assistant-message-failures.js";
+import { resolveAssistantFailoverFacts } from "../../embedded-agent-helpers/assistant-message-failures.js";
 import {
   formatAssistantErrorText,
   formatUserFacingAssistantErrorText,
@@ -51,16 +58,18 @@ import {
   extractAssistantVisibleText,
 } from "../../embedded-agent-utils.js";
 import { isTimeoutErrorMessage } from "../../failover/classify.js";
+import { classifySpecificProviderAccessFailure } from "../../failover/provider-access-failure.js";
 import type { PreparedProviderFailoverOwner } from "../../failover/provider-patterns.js";
 import { renderRateLimitRetryExhaustion } from "../../failover/user-copy.js";
 import type { ReplyDeliveryState } from "../../reply-completion.js";
-import type { ToolErrorSummary } from "../../tool-error-summary.js";
+import type { ToolErrorSummary, ToolRecoverySummary } from "../../tool-error-summary.js";
 import {
   hasCompletedMessagingToolDeliveryEvidence,
   hasVisibleCommittedMessagingToolDeliveryEvidence,
 } from "../delivery-evidence.js";
 import { buildSourceReplyPayloadState } from "./source-reply-payloads.js";
-import { buildFailureWarning } from "./tool-error-warning.js";
+import { createToolFailureWarningPayload } from "./tool-error-warning.js";
+import { hasExplicitMutatingToolFailureAcknowledgement } from "./tool-failure-acknowledgement.js";
 import type { EmbeddedRunAttemptResult } from "./types.js";
 
 function renderNativeAssistantReply(
@@ -116,9 +125,12 @@ export function buildEmbeddedRunPayloads(params: {
   currentAssistant?: AssistantHistoryMessage | null;
   agentTerminal?: EmbeddedRunAttemptResult["agentTerminal"];
   lastToolError?: ToolErrorSummary;
+  lastToolRecovery?: ToolRecoverySummary;
+  suppressToolErrorWarnings?: boolean | (() => boolean | undefined);
   config?: OpenClawConfig;
   sandboxRuntime?: EmbeddedRunAttemptResult["sandboxRuntime"];
   isCronTrigger?: boolean;
+  isHeartbeatTrigger?: boolean;
   sessionKey: string;
   provider?: string;
   providerOwner?: PreparedProviderFailoverOwner;
@@ -141,8 +153,20 @@ export function buildEmbeddedRunPayloads(params: {
   deferAssistantTimeoutError?: boolean;
   rateLimitRetriesExhausted?: number;
   didSendDeterministicApprovalPrompt?: boolean;
+  heartbeatToolResponse?: HeartbeatToolResponse;
 }): ReplyPayload[] {
   const sourceReplyPending = params.sourceReplyDeliveryState === "pending";
+  const heartbeatToolResponse = sourceReplyPending ? undefined : params.heartbeatToolResponse;
+  const heartbeatTerminalToolFailure =
+    !sourceReplyPending &&
+    params.isHeartbeatTrigger === true &&
+    params.lastToolError &&
+    params.lastToolError.mutatingAction === true
+      ? { toolName: params.lastToolError.toolName }
+      : undefined;
+  if (heartbeatToolResponse && !heartbeatTerminalToolFailure && !params.lastToolRecovery) {
+    return [createHeartbeatToolResponsePayload(heartbeatToolResponse)];
+  }
   const sourceReplyStateFor = (payloads: MessagingToolSourceReplyPayload[]) =>
     buildSourceReplyPayloadState({
       ...params,
@@ -156,9 +180,23 @@ export function buildEmbeddedRunPayloads(params: {
   const replyItems = ordinarySourceReplies.replyItems;
   let selectedProviderErrorPayload: ReplyPayload | undefined;
   const pendingAuthoredReplies = new Set(sourceReplies.filter((payload) => payload.toolAuthored));
+  if (heartbeatToolResponse) {
+    const heartbeatPayload = createHeartbeatToolResponsePayload(heartbeatToolResponse);
+    replyItems.push({
+      text: heartbeatPayload.text ?? "",
+      ...(heartbeatPayload.channelData ? { channelData: heartbeatPayload.channelData } : {}),
+    });
+  }
   const useMarkdown = params.toolResultFormat === "markdown";
   let suppressFailureArtifacts = false;
+  let sourceReplyCompleted = false;
   let hasUserFacingReply = false;
+  let hasUserFacingFailureAcknowledgement =
+    heartbeatToolResponse?.notify === true &&
+    (heartbeatToolResponse.outcome === "blocked" ||
+      hasExplicitMutatingToolFailureAcknowledgement(
+        getHeartbeatToolNotificationText(heartbeatToolResponse),
+      ));
   let hasIntentionalSilentFinal = false;
   const appendSegmentAnswer = ({
     assistantTexts,
@@ -187,16 +225,19 @@ export function buildEmbeddedRunPayloads(params: {
         ? completedSourceReplyViaMessageTool
         : ordinarySourceReplies.deliveredSourceReplyViaMessageTool;
     const suppressAssistantArtifacts =
+      heartbeatToolResponse !== undefined ||
       params.didSendDeterministicApprovalPrompt === true ||
       (params.sourceReplyDeliveryMode === "message_tool_only" &&
         ordinarySourceReplies.hasSourceReplyPayload) ||
       (deliveredSourceReplyViaMessageTool &&
         (params.sourceReplyDeliveryMode === "message_tool_only" ||
           completedSourceReplyViaMessageTool));
+    sourceReplyCompleted = completedSourceReplyViaMessageTool;
     suppressFailureArtifacts =
       params.didSendDeterministicApprovalPrompt === true || completedSourceReplyViaMessageTool;
     hasIntentionalSilentFinal = false;
-    hasUserFacingReply = completedSourceReplyViaMessageTool;
+    hasUserFacingReply =
+      completedSourceReplyViaMessageTool || heartbeatToolResponse?.notify === true;
     const authoredReplies = [...pendingAuthoredReplies].filter((payload) =>
       isToolAuthoredSourceReplyForAssistant(payload, currentAssistant ?? lastAssistant),
     );
@@ -268,12 +309,36 @@ export function buildEmbeddedRunPayloads(params: {
       isTimeoutErrorMessage(rawErrorMessage) &&
       errorText === SYNTHESIZED_TIMEOUT_ERROR_TEXT;
     if (errorText && !deferAssistantTimeoutError) {
+      const failureFacts = resolveAssistantFailoverFacts(assistantForPayload, errorContext);
+      const selectedError =
+        !runAborted && lastAssistantErrored && assistantForPayload === params.currentAssistant;
+      const isAuth = failureFacts?.reason === "auth" || failureFacts?.reason === "auth_permanent";
+      const failure =
+        selectedError &&
+        assistantForPayload &&
+        failureFacts &&
+        !(isAuth && params.authMode === "api-key") &&
+        !classifySpecificProviderAccessFailure({
+          message: rawErrorMessage,
+          body: assistantForPayload.errorBody,
+          code: assistantForPayload.errorCode,
+          errorType: assistantForPayload.errorType,
+          status: failureFacts.status,
+        })
+          ? resolveProviderFailure({
+              provider: params.provider ?? assistantForPayload.provider,
+              model: params.model ?? assistantForPayload.model,
+              failoverReason: failureFacts.reason,
+              rateLimitResetAt: failureFacts.rateLimitResetAt,
+            })
+          : undefined;
       const errorPayload = {
         text: errorText,
         isError: true,
+        ...(failure ? { failure } : {}),
         ...(providerLoginRecovery ? { presentation: providerLoginRecovery.presentation } : {}),
       };
-      if (!runAborted && lastAssistantErrored && assistantForPayload === params.currentAssistant) {
+      if (selectedError) {
         selectedProviderErrorPayload = errorPayload;
       }
       replyItems.push(
@@ -286,7 +351,7 @@ export function buildEmbeddedRunPayloads(params: {
             assistantForPayload.errorBody)
             ? {
                 providerFailure: {
-                  reason: classifyAssistantFailoverReason(assistantForPayload, errorContext),
+                  reason: failureFacts?.reason ?? null,
                   rawError: rawErrorMessage,
                   ...(typeof assistantForPayload.retryAfterMs === "number" &&
                   Number.isFinite(assistantForPayload.retryAfterMs) &&
@@ -445,6 +510,9 @@ export function buildEmbeddedRunPayloads(params: {
           ttsFacts ? setReplyPayloadMetadata(replyPayload, { tts: ttsFacts }) : replyPayload,
         );
         hasUserFacingReply = true;
+        if (cleanedText && hasExplicitMutatingToolFailureAcknowledgement(cleanedText)) {
+          hasUserFacingFailureAcknowledgement = true;
+        }
       }
     }
   };
@@ -466,43 +534,49 @@ export function buildEmbeddedRunPayloads(params: {
   }
   appendSegmentAnswer({ ...params, assistantTexts: params.assistantTexts.slice(textStart) });
   replyItems.push(...sourceReplyStateFor([...pendingAuthoredReplies]).replyItems);
+  if (params.lastToolRecovery) {
+    const toolLabel = formatToolAggregate(params.lastToolRecovery.toolName, undefined, {
+      markdown: useMarkdown,
+    });
+    replyItems.push({ text: `✅ ${toolLabel} succeeded after retry.` });
+  }
   const respectIntentionalSilence =
     hasIntentionalSilentFinal &&
     (!params.isCronTrigger ||
       (hasVisibleCommittedMessagingToolDeliveryEvidence(params) &&
         hasCompletedMessagingToolDeliveryEvidence(params))) &&
+    !params.isHeartbeatTrigger &&
     !params.runAborted;
   if (params.lastToolError && !respectIntentionalSilence && !sourceReplyPending) {
-    const isRestartStatus = params.runStopReason === "restart";
-    const warningText = isRestartStatus
-      ? "Gateway restarting…"
-      : buildFailureWarning({
-          lastToolError: params.lastToolError,
-          hasUserFacingReply: hasUserFacingReply || hasMeaningfulAutomationResult(params.runId),
-          verboseLevel: params.verboseLevel,
-          useMarkdown,
-        });
-    if (warningText) {
-      const normalizedWarning = normalizeTextForComparison(warningText);
+    const hasUserFacingErrorReply = replyItems.some((item) => item.isError === true);
+    const warning = createToolFailureWarningPayload({
+      lastToolError: params.lastToolError,
+      hasUserFacingReply,
+      replyState: {
+        hasUserFacingErrorReply,
+        hasUserFacingFailureAcknowledgement:
+          hasUserFacingFailureAcknowledgement || sourceReplyCompleted,
+        suppressToolErrorWarnings: params.suppressToolErrorWarnings,
+      },
+      runId: params.runId,
+      runStopReason: params.runStopReason,
+      verboseLevel: params.verboseLevel,
+      useMarkdown,
+    });
+    if (warning?.text) {
+      const normalizedWarning = normalizeTextForComparison(warning.text);
       const duplicateWarning = normalizedWarning
         ? replyItems.some(
             (item) => item.text && normalizeTextForComparison(item.text) === normalizedWarning,
           )
         : false;
       if (!duplicateWarning) {
-        const warning = {
-          text: warningText,
-          ...(!isRestartStatus ? { isError: true } : {}),
-        };
-        setReplyPayloadMetadata(
-          warning,
-          isRestartStatus
-            ? { hostNotice: true }
-            : { toolErrorWarning: { toolName: params.lastToolError.toolName } },
-        );
         replyItems.push(warning);
       }
     }
+  }
+  if (heartbeatTerminalToolFailure && !replyItems.some((item) => item.isReasoning !== true)) {
+    replyItems.push({ text: HEARTBEAT_TOKEN });
   }
   const hasAudioAsVoiceTag = replyItems.some((item) => item.audioAsVoice);
   return replyItems
@@ -519,6 +593,9 @@ export function buildEmbeddedRunPayloads(params: {
         !suppressFailureArtifacts
       ) {
         markReplyPayloadForSourceSuppressionDelivery(payload);
+      }
+      if (heartbeatTerminalToolFailure) {
+        setReplyPayloadMetadata(payload, { heartbeatTerminalToolFailure });
       }
       if (
         !item.isError &&

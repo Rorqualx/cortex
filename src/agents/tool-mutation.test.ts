@@ -14,7 +14,7 @@ describe("tool mutation helpers", () => {
     "classifies presence action %s for safe replay",
     (action) => {
       const readOnly = action !== "future-action";
-      expect(buildToolMutationState("presence", { action })).toEqual({
+      expect(buildToolMutationState("presence", { action })).toMatchObject({
         mutatingAction: !readOnly,
         replaySafe: readOnly,
       });

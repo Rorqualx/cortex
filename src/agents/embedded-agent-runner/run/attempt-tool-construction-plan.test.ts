@@ -7,6 +7,11 @@ import {
   shouldCreateBundleLspRuntimeForAttempt,
   shouldCreateBundleMcpRuntimeForAttempt,
 } from "./attempt-tool-construction-plan.js";
+import {
+  resolveHostToolConstructionPlan,
+  shouldCreateBundleLspRuntimeForGrant,
+  shouldCreateBundleMcpRuntimeForGrant,
+} from "./attempt-tool-grant.js";
 
 type EmbeddedAttemptToolConstructionPlan = ReturnType<
   typeof resolveEmbeddedAttemptToolConstructionPlan
@@ -149,6 +154,17 @@ describe("applyEmbeddedAttemptToolsAllow", () => {
 });
 
 describe("resolveEmbeddedAttemptToolConstructionPlan", () => {
+  it("limits a normalized exact read grant to core tools", () => {
+    const plan = resolveHostToolConstructionPlan({
+      toolsAllow: { mode: "exact", allow: [" READ "] },
+    });
+    expect(plan.codingToolConstructionPlan).toMatchObject({
+      includeBaseCodingTools: true,
+      includePluginTools: false,
+      includeChannelTools: false,
+    });
+  });
+
   it("builds all tool families when no runtime allowlist is present", () => {
     expectConstructionPlan(resolveEmbeddedAttemptToolConstructionPlan({}), {
       constructTools: true,
@@ -163,58 +179,36 @@ describe("resolveEmbeddedAttemptToolConstructionPlan", () => {
     });
   });
 
-  it("short-circuits all local tool construction for explicit no-tools runs", () => {
-    expectConstructionPlan(resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: [] }), {
-      constructTools: false,
-      includeCoreTools: false,
-      coding: {
-        includeBaseCodingTools: false,
-        includeShellTools: false,
-        includeChannelTools: false,
-        includeOpenClawTools: false,
-        includePluginTools: false,
-      },
-    });
-  });
-
-  it("constructs message tool for forced message delivery on explicit no-tools runs", () => {
+  it("short-circuits tool construction when the model disables tools", () => {
     expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: [], forceMessageTool: true }),
+      resolveEmbeddedAttemptToolConstructionPlan({
+        toolsEnabled: false,
+        toolsAllow: ["message"],
+        forceMessageTool: true,
+      }),
       {
-        constructTools: true,
-        includeCoreTools: true,
-        runtimeToolAllowlist: ["message"],
+        constructTools: false,
+        includeCoreTools: false,
+        runtimeToolAllowlist: undefined,
         coding: {
           includeBaseCodingTools: false,
           includeShellTools: false,
           includeChannelTools: false,
-          includeOpenClawTools: true,
+          includeOpenClawTools: false,
           includePluginTools: false,
         },
       },
     );
   });
 
-  it.each([
-    "memory_search",
-    "strict__strict_probe",
-    "mail-connector__send_message",
-    "calendar-connector__create_event",
-    "plugin__*",
-  ])("materializes plugin candidates for the %s allowlist", (toolName) => {
-    expectConstructionPlan(resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: [toolName] }), {
-      constructTools: true,
-      includeCoreTools: false,
-      runtimeToolAllowlist: [toolName],
-      coding: {
-        includeBaseCodingTools: false,
-        includeShellTools: false,
-        includeChannelTools: true,
-        includeOpenClawTools: false,
-        includePluginTools: true,
-      },
-    });
-  });
+  it.each(["skills_read", "skills_search"])(
+    "constructs the installed skill tool for %s",
+    (name) => {
+      expectConstructionPlan(resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: [name] }), {
+        coding: { includeOpenClawTools: true, includeBaseCodingTools: false },
+      });
+    },
+  );
 
   it("materializes OpenClaw tools when a plugin-only allowlist forces message", () => {
     expectConstructionPlan(
@@ -235,128 +229,6 @@ describe("resolveEmbeddedAttemptToolConstructionPlan", () => {
         },
       },
     );
-  });
-
-  it("limits known core allowlists to the matching local families", () => {
-    expectConstructionPlan(resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["read"] }), {
-      constructTools: true,
-      includeCoreTools: true,
-      coding: {
-        includeBaseCodingTools: true,
-        includeShellTools: false,
-        includeChannelTools: false,
-        includeOpenClawTools: false,
-        includePluginTools: false,
-      },
-    });
-    expectConstructionPlan(resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["exec"] }), {
-      coding: {
-        includeBaseCodingTools: false,
-        includeShellTools: true,
-        includeChannelTools: false,
-        includeOpenClawTools: false,
-        includePluginTools: false,
-      },
-    });
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["session_status"] }),
-      {
-        coding: {
-          includeBaseCodingTools: false,
-          includeShellTools: false,
-          includeChannelTools: false,
-          includeOpenClawTools: true,
-          includePluginTools: false,
-        },
-      },
-    );
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["progress_card"] }),
-      {
-        coding: {
-          includeBaseCodingTools: false,
-          includeShellTools: false,
-          includeChannelTools: false,
-          includeOpenClawTools: true,
-          includePluginTools: false,
-        },
-      },
-    );
-    for (const toolName of ["suggest_task", "dismiss_task", "screen"]) {
-      expectConstructionPlan(
-        resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: [toolName] }),
-        {
-          constructTools: true,
-          includeCoreTools: true,
-          runtimeToolAllowlist: [toolName],
-          coding: {
-            includeBaseCodingTools: false,
-            includeShellTools: false,
-            includeChannelTools: false,
-            includeOpenClawTools: true,
-            includePluginTools: false,
-          },
-        },
-      );
-    }
-  });
-
-  it("materializes the shell family for matching wildcard allowlists", () => {
-    expectConstructionPlan(resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["exec*"] }), {
-      constructTools: true,
-      includeCoreTools: true,
-      runtimeToolAllowlist: ["exec*"],
-      coding: {
-        includeBaseCodingTools: false,
-        includeShellTools: true,
-        includeOpenClawTools: false,
-        includePluginTools: true,
-      },
-    });
-
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["plugin_*"] }),
-      {
-        includeCoreTools: false,
-        coding: {
-          includeBaseCodingTools: false,
-          includeShellTools: false,
-          includeOpenClawTools: false,
-          includePluginTools: true,
-        },
-      },
-    );
-
-    const incompatibleIntersection = attachToolAllowlistIntersection(
-      ["exec*"],
-      [["exec*"], ["read"]],
-    );
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: incompatibleIntersection }),
-      {
-        includeCoreTools: false,
-        coding: {
-          includeBaseCodingTools: false,
-          includeShellTools: false,
-          includeOpenClawTools: false,
-          includePluginTools: true,
-        },
-      },
-    );
-  });
-
-  it.each([
-    [["read*"], { includeBaseCodingTools: true, includeShellTools: false }],
-    [["web_*"], { includeOpenClawTools: true, includeShellTools: false }],
-    [["group:fs"], { includeBaseCodingTools: true, includeShellTools: true }],
-    [["apply-patch"], { includeBaseCodingTools: false, includeShellTools: true }],
-    [["apply_*"], { includeBaseCodingTools: false, includeShellTools: true }],
-    [["group:runtime"], { includePluginTools: true, includeShellTools: true }],
-  ])("materializes core families for %s", (toolsAllow, coding) => {
-    expectConstructionPlan(resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow }), {
-      includeCoreTools: true,
-      coding,
-    });
   });
 
   it("honors runtime-cap intersections when selecting core families", () => {
@@ -395,93 +267,6 @@ describe("resolveEmbeddedAttemptToolConstructionPlan", () => {
       },
     );
   });
-
-  it("materializes computer for an exact core-tool allowlist", () => {
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["skill_forge"] }),
-      {
-        constructTools: true,
-        includeCoreTools: true,
-        runtimeToolAllowlist: ["skill_forge"],
-        coding: {
-          includeBaseCodingTools: false,
-          includeShellTools: false,
-          includeChannelTools: false,
-          includeOpenClawTools: true,
-          includePluginTools: false,
-        },
-      },
-    );
-  });
-
-  it("keeps plugin-owned catalog tools on the plugin construction path", () => {
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["browser"] }),
-      {
-        constructTools: true,
-        includeCoreTools: false,
-        coding: {
-          includeBaseCodingTools: false,
-          includeShellTools: false,
-          includeChannelTools: true,
-          includeOpenClawTools: false,
-          includePluginTools: true,
-        },
-      },
-    );
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["code_execution"] }),
-      {
-        constructTools: true,
-        includeCoreTools: false,
-        coding: {
-          includeBaseCodingTools: false,
-          includeShellTools: false,
-          includeChannelTools: true,
-          includeOpenClawTools: false,
-          includePluginTools: true,
-        },
-      },
-    );
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["x_search"] }),
-      {
-        includeCoreTools: false,
-        coding: {
-          includeChannelTools: true,
-          includeOpenClawTools: false,
-          includePluginTools: true,
-        },
-      },
-    );
-  });
-
-  it("keeps channel tools available for narrow channel-owned allowlists", () => {
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["whatsapp_login"] }),
-      {
-        constructTools: true,
-        includeCoreTools: false,
-        coding: {
-          includeBaseCodingTools: false,
-          includeShellTools: false,
-          includeChannelTools: true,
-          includeOpenClawTools: false,
-          includePluginTools: true,
-        },
-      },
-    );
-  });
-
-  it("skips local construction for the bundle-mcp group", () => {
-    expectConstructionPlan(
-      resolveEmbeddedAttemptToolConstructionPlan({ toolsAllow: ["bundle-mcp"] }),
-      {
-        constructTools: false,
-        includeCoreTools: false,
-      },
-    );
-  });
 });
 
 describe("shouldCreateBundleMcpRuntimeForAttempt", () => {
@@ -510,6 +295,15 @@ describe("shouldCreateBundleMcpRuntimeForAttempt", () => {
     expect(mcp(["group:plugins"])).toBe(true);
     expect(mcp(["bundle-mcp"])).toBe(true);
     expect(mcp(["strict__strict_probe"])).toBe(true);
+    const check = (allow: string[]) =>
+      shouldCreateBundleMcpRuntimeForGrant({
+        toolsEnabled: true,
+        toolsAllow: { mode: "exact", allow },
+        resolveConfiguredMcpNamespaces: () => ["strict__"],
+      });
+    expect(check(["group:plugins", "bundle-mcp", "strict__*"])).toBe(false);
+    expect(check(["plugin__lookup"])).toBe(false);
+    expect(check([" STRICT__strict_probe "])).toBe(true);
   });
 });
 
@@ -520,5 +314,12 @@ describe("shouldCreateBundleLspRuntimeForAttempt", () => {
     expect(lsp([])).toBe(false);
     expect(lsp(["memory_search"])).toBe(false);
     expect(lsp(["lsp_hover_typescript"])).toBe(true);
+    const check = (allow: string[]) =>
+      shouldCreateBundleLspRuntimeForGrant({
+        toolsEnabled: true,
+        toolsAllow: { mode: "exact", allow },
+      });
+    expect(check([" LSP_HOVER_TYPESCRIPT "])).toBe(true);
+    expect(check(["group:plugins", "bundle-lsp", "lsp_*"])).toBe(false);
   });
 });

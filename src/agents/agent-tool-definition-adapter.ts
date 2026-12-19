@@ -7,6 +7,7 @@ import {
   attachInternalToolExecutionPreparer,
   copyInternalToolResultState,
   getInternalToolExecutionPreparer,
+  copyInternalToolRepeatArguments,
 } from "../../packages/agent-core/src/internal-hooks.js";
 import { readOperatorRefusalToolText } from "../gateway/operator-refusal.js";
 import { isLocalStorageOutcomeError } from "../infra/sqlite-error-diagnostics.js";
@@ -290,6 +291,7 @@ export function toToolDefinitions(
         });
       },
     } satisfies ToolDefinition;
+    copyInternalToolRepeatArguments(tool, definition);
     toolDefinitionSources.set(definition, tool);
     copyToolPolicyNames(tool, definition);
     copyCodeModeControlToolIdentity(tool, definition);

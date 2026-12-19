@@ -6,12 +6,12 @@ import type {
 } from "@openclaw/acp-core/types";
 import { asNonNegativeFiniteNumber } from "@openclaw/normalization-core/number-coercion";
 import { normalizeOptionalString, type FastMode } from "@openclaw/normalization-core/string-coerce";
-import type { SessionGoal } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
 import type {
   SessionEntryArchiveReason,
   SessionRow,
   SessionRunStatus,
-} from "../../../packages/gateway-protocol/src/schema/sessions-row.js";
+} from "../../../packages/gateway-protocol/src/index.js";
+import type { SessionGoal as PublicSessionGoal } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
 import type { SessionObserverDigest } from "../../../packages/gateway-protocol/src/schema/sessions.js";
 import type { SessionAgentStatus } from "../../../packages/gateway-protocol/src/session-agent-status.js";
 import type { SessionCommunicationPolicy } from "../../../packages/gateway-protocol/src/session-communication.js";
@@ -49,6 +49,7 @@ import type { SessionSkillSnapshot } from "./session-prompt-types.js";
 import type { SessionSystemPromptReport } from "./session-system-prompt-report.js";
 import type { SessionToolOverrides } from "./session-tool-overrides.js";
 import type { PendingSessionWorktree } from "./session-worktree-intent.js";
+import type { TranscriptEntryAnchor } from "./transcript-entry-anchor.js";
 
 export type { CliSessionBinding, CliSessionReseedReceipt } from "./cli-session-binding.types.js";
 export type { SessionToolOverrides } from "./session-tool-overrides.js";
@@ -138,6 +139,17 @@ type AcpSessionBinding = {
   agentSessionId: string;
 };
 
+/** A compaction checkpoint of the transcript up to `source`, generated but not yet committed. */
+export type SessionIdleSummary = {
+  /** The reply the summary was made after; any later reply makes it stale. */
+  source: TranscriptEntryAnchor;
+  route: { provider: string; model: string; authProfileId?: string };
+  /** When the prompt cache it was made on expires; a return before then keeps the full history. */
+  expiresAt: number;
+  endedAt: number;
+  result: { summary: string; firstKeptEntryId: string; tokensBefore: number; details?: unknown };
+};
+
 export type SessionContextBudgetStatus = {
   schemaVersion: 1;
   source: "pre-prompt-estimate";
@@ -207,12 +219,10 @@ export interface QuotaSuspension {
   state: LaneExecutionState;
 }
 
-export type {
-  SessionGoal,
-  SessionGoalStatus,
-} from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
-import type { SessionRestartRecoveryState } from "./restart-recovery-types.js";
+export type { SessionGoalStatus } from "../../../packages/gateway-protocol/src/schema/sessions-goal.js";
+export type SessionGoal = PublicSessionGoal & { budgetWindow?: number };
 import type { MainRestartRecoveryState } from "./main-session-recovery.types.js";
+import type { SessionRestartRecoveryState } from "./restart-recovery-types.js";
 
 export type SessionCompactionCheckpointReason =
   | "manual"
@@ -315,6 +325,7 @@ type SessionEntryCore = SessionRestartRecoveryState &
     icon?: string;
     /** Named sidebar tint (SESSION_COLOR_IDS); palette mirrors Claude Code /color for import. */
     color?: string;
+    /** Timestamp (ms) when an operator client last marked the session read. */
     lastReadAt?: number;
     agentStatus?: SessionAgentStatus;
     observerDigest?: SessionObserverDigest;
@@ -381,12 +392,14 @@ type SessionEntryCore = SessionRestartRecoveryState &
     llmTitle?: string;
     /** Durable guard state for automatic subagent orphan recovery. */
     subagentRecovery?: SubagentRecoveryState;
+    /** Quota cascade protection and state-aware failover status. */
     quotaSuspension?: QuotaSuspension;
     goal?: SessionGoal;
     /** Durable one-shot Skill Workshop suggestion for the next interactive turn. */
     pendingSkillSuggestion?: PendingSkillSuggestion;
     /** Recent durable-instruction fingerprints already processed by Skill Workshop capture. */
     skillCaptureSignalHashes?: string[];
+    /** Timestamp (ms) when the current sessionId first became active. */
     sessionStartedAt?: number;
     usageFamilyKey?: string;
     usageFamilySessionIds?: string[];
@@ -478,12 +491,13 @@ type SessionEntryCore = SessionRestartRecoveryState &
     modelSelectionLocked?: boolean;
     agentHarnessId?: string;
     fallbackNotice?: FallbackNoticeState;
+    ultrafastFallbackNotice?: { model: string; speed: "fast" | "standard" };
     contextTokens?: number;
-    /** Origin of the persisted context window; absent on legacy/unproven rows. */
     contextTokensSource?: "runtime" | "runtime-configured" | "resolved" | "resolved-v1";
     contextBudgetStatus?: SessionContextBudgetStatus;
     compactionCount?: number;
     compactionCheckpoints?: SessionCompactionCheckpoint[];
+    /** A committed lossy compaction affected this history; cleared with a new session. */
     compactionQualityDegraded?: true;
     memoryFlush?: MemoryFlushState;
     promptCacheKeepWarm?: {
@@ -494,12 +508,18 @@ type SessionEntryCore = SessionRestartRecoveryState &
       pings: number;
     };
     promptCacheExpiresAt?: number;
+    /**
+     * The idle summary keep-warm made while the prompt cache was warm, kept until the session's
+     * next request applies or discards it, so a Gateway restart does not lose it.
+     */
+    idleSummary?: SessionIdleSummary;
     cliSessionIds?: Record<string, string>;
     cliSessionBindings?: Record<string, CliSessionBinding>;
     acpSessionBinding?: AcpSessionBinding;
     claudeCliSessionId?: string;
     label?: string;
     autoLabel?: string;
+    /** User-defined organization bucket for session lists; unrelated to chat groupId/groupChannel. */
     category?: string;
     boardFace?: SessionBoardFace;
     boardPresentation?: NonNullable<SessionRow["boardPresentation"]>;
@@ -527,6 +547,13 @@ export type SessionProfileInvolvement = {
   lastMention?: { generation: string; sequence: number; timestamp: number };
 };
 
+/** Room identity only: never resolved permissions or a sender. */
+export type SessionConversationScope = {
+  channel: string;
+  kind: "group" | "channel";
+  id: string;
+};
+
 export type SessionScheduledMemoryParent = {
   sessionKey: string;
   sessionId: string;
@@ -534,7 +561,34 @@ export type SessionScheduledMemoryParent = {
   senderIsOwner: boolean;
 };
 
-export type InternalSessionEntryCore = SessionEntryCore & {
+export type SessionParticipantToolGrant = {
+  profileId: string;
+  tool: string;
+  grantedBy: string;
+  grantedAt: number;
+};
+
+export type SessionParticipantToolGrants = {
+  sessionId: string;
+  grants: SessionParticipantToolGrant[];
+};
+
+/** Fork lineage as stored. Public entries carry only the SessionEntry fields. */
+export type InternalSessionForkSource = NonNullable<SessionEntryCore["forkSource"]> & {
+  /**
+   * Room a Gateway fork belongs to, recorded once when the fork is created. Scheduled runs it
+   * owns apply that room's tool policy, as they do in the room's own session.
+   */
+  conversationScope?: SessionConversationScope;
+};
+
+export type InternalSessionEntryCore = Omit<SessionEntryCore, "forkSource"> & {
+  forkSource?: InternalSessionForkSource;
+  pendingFirstRunWelcome?: {
+    locale: import("../../shared/control-ui-locale.js").Locale;
+    agentName: string;
+    cards: import("../../shared/clawhub-recommendations.js").ClawHubRecommendation[];
+  };
   titleFallbackReady?: true;
   skillLibraryAuthoringPresentation?: SavedSkillPresentation;
   scheduledMemoryParent?: SessionScheduledMemoryParent;
@@ -555,6 +609,7 @@ export type InternalSessionEntryCore = SessionEntryCore & {
   profileInvolvement?: { key: string; profiles: Record<string, SessionProfileInvolvement> };
   cliHistoryBoundary?: import("./cli-history-boundary.js").CliHistoryBoundary;
   publicShare?: { id: string; sessionId: string; createdAt: number };
+  participantToolGrants?: SessionParticipantToolGrants;
   lifecycleRunId?: string;
   lifecycleRestartScope?: string;
   lastRunId?: string;
@@ -580,6 +635,7 @@ export type InternalSessionEntryCore = SessionEntryCore & {
     string,
     import("../../gateway/operator-run-recovery-source.codec.js").OperatorRunRecoverySnapshot
   >;
+  /** Upgrade-only cycle; remove once stable includes the restart redesign (#185730). */
   mainRestartRecovery?: MainRestartRecoveryState;
   /** Original host-admitted operator basis, owned by the exact restart source claim. */
   restartRecoveryOperatorSource?: import("../../gateway/operator-run-recovery-source.codec.js").RestartRecoveryOperatorSource;

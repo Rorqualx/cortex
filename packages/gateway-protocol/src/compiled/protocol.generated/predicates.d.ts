@@ -72,7 +72,7 @@ export function isPresenceActivityParams(
 export function isPresenceQueryParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PresenceQueryParamsSchema
+  typeof import("../../schema/presence-schemas.js").PresenceQueryParamsSchema
 >;
 export function isSkillsLibraryListParams(
   value: unknown,
@@ -204,145 +204,289 @@ export function isTerminalUploadResult(
 ): value is import("typebox").Static<
   typeof import("../../schema/terminal.js").TerminalUploadResultSchema
 >;
-export function isCommandsListParams(
+export function isAgentParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").AgentParamsSchema>;
+export function isAgentIdentityParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CommandsListParamsSchema
+  typeof import("../../schema-modules.js").AgentIdentityParamsSchema
 >;
-export function isBackupStatusParams(
+export function isAgentWaitParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BackupStatusParamsSchema
+  typeof import("../../schema-modules.js").AgentWaitParamsSchema
 >;
-export function isBackupRecordOutcomeParams(
+export function isAgentsListParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BackupRecordOutcomeParamsSchema
+  typeof import("../../schema-modules.js").AgentsListParamsSchema
 >;
-export function isStorageLocationsListParams(
+export function isAgentsCreateParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").StorageLocationsListParamsSchema
+  typeof import("../../schema-modules.js").AgentsCreateParamsSchema
 >;
-export function isStorageLocationsProbeParams(
+export function isAgentsUpdateParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").StorageLocationsProbeParamsSchema
+  typeof import("../../schema-modules.js").AgentsUpdateParamsSchema
 >;
-export function isComputerStatusParams(
+export function isAgentsAvatarGenerateParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ComputerStatusParamsSchema
+  typeof import("../../schema-modules.js").AgentsAvatarGenerateParamsSchema
 >;
-export function isComputerInvokeParams(
+export function isAgentsAvatarGenerateResult(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ComputerInvokeParamsSchema
+  typeof import("../../schema-modules.js").AgentsAvatarGenerateResultSchema
 >;
-export function isCanvasDocumentPreviewParams(
+export function isAgentsDeleteParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CanvasDocumentPreviewParamsSchema
+  typeof import("../../schema-modules.js").AgentsDeleteParamsSchema
 >;
-export function isCanvasDocumentViewParams(
+export function isAgentsFilesListParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CanvasDocumentViewParamsSchema
+  typeof import("../../schema-modules.js").AgentsFilesListParamsSchema
 >;
-export function isConnectParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").ConnectParamsSchema>;
-export function isWorkerAdmissionHandshake(
+export function isAgentsFilesGetParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerAdmissionHandshakeSchema
+  typeof import("../../schema-modules.js").AgentsFilesGetParamsSchema
 >;
-export function isWorkerConnectRequestFrame(
+export function isAgentsFilesSetParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerConnectRequestFrameSchema
+  typeof import("../../schema-modules.js").AgentsFilesSetParamsSchema
 >;
-export function isWorkerHeartbeatParams(
+export function isAgentsWorkspaceListParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerHeartbeatParamsSchema
+  typeof import("../../schema-modules.js").AgentsWorkspaceListParamsSchema
 >;
-export function isWorkerSessionsSpawnParams(
+export function isAgentsWorkspaceGetParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerSessionsSpawnParamsSchema
+  typeof import("../../schema-modules.js").AgentsWorkspaceGetParamsSchema
 >;
-export function isWorkerSessionsSendParams(
+export function isModelsAuthSetApiKeyParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerSessionsSendParamsSchema
+  typeof import("../../schema-modules.js").ModelsAuthSetApiKeyParamsSchema
 >;
-export function isWorkerPortalParams(
+export function isModelsAuthSetApiKeyResult(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerPortalParamsSchema
+  typeof import("../../schema-modules.js").ModelsAuthSetApiKeyResultSchema
 >;
-export function isWorkerPresenceParams(
+export function isModelsAuthLogoutParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerPresenceParamsSchema
+  typeof import("../../schema-modules.js").ModelsAuthLogoutParamsSchema
 >;
-export function isWorkerComputerParams(
+export function isModelsAuthOrderSetParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema/worker-computer.js").WorkerComputerParamsSchema
+  typeof import("../../schema-modules.js").ModelsAuthOrderSetParamsSchema
 >;
-export function isWorkerTranscriptCommitParams(
+export function isModelsAuthProfileRenameParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerTranscriptCommitParamsSchema
+  typeof import("../../schema/model-auth-profile.js").ModelsAuthProfileRenameParamsSchema
 >;
-export function isWorkerLiveEventParams(
+export function isModelsAuthRefreshParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerLiveEventParamsSchema
+  typeof import("../../schema-modules.js").ModelsAuthRefreshParamsSchema
 >;
-export function isGatewaySuspendPrepareParams(
+export function isModelsAuthStatusParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").GatewaySuspendPrepareParamsSchema
+  typeof import("../../schema-modules.js").ModelsAuthStatusParamsSchema
 >;
-export function isGatewaySuspendPrepareResult(
+export function isModelsListParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").GatewaySuspendPrepareResultSchema
+  typeof import("../../schema-modules.js").ModelsListParamsSchema
 >;
-export function isGatewaySuspendStatusParams(
+export function isSkillsStatusParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").GatewaySuspendStatusParamsSchema
+  typeof import("../../schema-modules.js").SkillsStatusParamsSchema
 >;
-export function isGatewaySuspendStatusResult(
+export function isToolsCatalogParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").GatewaySuspendStatusResultSchema
+  typeof import("../../schema-modules.js").ToolsCatalogParamsSchema
 >;
-export function isGatewaySuspendResumeParams(
+export function isToolsGitHubStatusParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").GatewaySuspendResumeParamsSchema
+  typeof import("../../schema-modules.js").ToolsGitHubStatusParamsSchema
 >;
-export function isGatewaySuspendHandoffParams(
+export function isToolsGitHubStatusResult(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").GatewaySuspendHandoffParamsSchema
+  typeof import("../../schema-modules.js").ToolsGitHubStatusResultSchema
 >;
-export function isRequestFrame(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").RequestFrameSchema>;
-export function isMessageActionParams(
+export function isToolsGitHubConfigureParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").MessageActionParamsSchema
+  typeof import("../../schema-modules.js").ToolsGitHubConfigureParamsSchema
 >;
-export function isSendParams(
+export function isToolsGitHubAuthorizeStartParams(
   value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").SendParamsSchema>;
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolsGitHubAuthorizeStartParamsSchema
+>;
+export function isToolsGitHubAuthorizeStartResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolsGitHubAuthorizeStartResultSchema
+>;
+export function isToolsGitHubAuthorizePollParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolsGitHubAuthorizePollParamsSchema
+>;
+export function isToolsGitHubAuthorizePollResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolsGitHubAuthorizePollResultSchema
+>;
+export function isToolsGitHubAuthorizeCancelParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolsGitHubAuthorizeCancelParamsSchema
+>;
+export function isToolsGitHubAuthorizeCancelResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolsGitHubAuthorizeCancelResultSchema
+>;
+export function isToolsEffectiveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolsEffectiveParamsSchema
+>;
+export function isToolsInvokeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolsInvokeParamsSchema
+>;
+export function isSkillsBinsParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsBinsParamsSchema
+>;
+export function isSkillsInstallParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsInstallParamsSchema
+>;
+export function isSkillsUploadBeginParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsUploadBeginParamsSchema
+>;
+export function isSkillsUploadChunkParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsUploadChunkParamsSchema
+>;
+export function isSkillsUploadCommitParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsUploadCommitParamsSchema
+>;
+export function isSkillsUpdateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsUpdateParamsSchema
+>;
+export function isSkillsCategoriesParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsCategoriesParamsSchema
+>;
+export function isSkillsSearchParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsSearchParamsSchema
+>;
+export function isSkillsDetailParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsDetailParamsSchema
+>;
+export function isSkillsWorkshopListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsWorkshopListParamsSchema
+>;
+export function isSkillsWorkshopChangesParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsWorkshopChangesParamsSchema
+>;
+export function isSkillsWorkshopReadParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsWorkshopReadParamsSchema
+>;
+export function isSkillsWorkshopArchiveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsWorkshopArchiveParamsSchema
+>;
+export function isSkillsWorkshopRestoreParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsWorkshopRestoreParamsSchema
+>;
+export function isSkillsWorkshopUndoParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsWorkshopUndoParamsSchema
+>;
+export function isSkillsSecurityVerdictsParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsSecurityVerdictsParamsSchema
+>;
+export function isSkillsSkillCardParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsSkillCardParamsSchema
+>;
+export function isSkillsFileGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SkillsFileGetParamsSchema
+>;
+export function isModelsProbeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ModelsProbeParamsSchema
+>;
+export function isToolUsageStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolUsageStatusParamsSchema
+>;
+export function isToolUsageImportParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolUsageImportParamsSchema
+>;
+export function isToolUsageResetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ToolUsageResetParamsSchema
+>;
 export function isConversationListParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -362,23 +506,6 @@ export function isConversationTurnParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").ConversationTurnParamsSchema
->;
-export function isPollParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").PollParamsSchema>;
-export function isAgentParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").AgentParamsSchema>;
-export function isAuditActivityListParams(
-  value: unknown,
-): value is import("../../schema/audit-activity.js").AuditActivityListParams;
-export function isAuditRunInspectParams(
-  value: unknown,
-): value is import("../../schema/audit-run.js").AuditRunInspectParams;
-export function isAuditListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AuditListParamsSchema
 >;
 export function isUsersListParams(
   value: unknown,
@@ -414,6 +541,11 @@ export function isMentionsChangedEvent(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").MentionsChangedEventSchema
+>;
+export function isMentionsFailedEvent(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").MentionsFailedEventSchema
 >;
 export function isUsersBackgroundGetParams(
   value: unknown,
@@ -615,102 +747,520 @@ export function isUsersUnlinkAuthProfileParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").UsersUnlinkAuthProfileParamsSchema
 >;
-export function isAgentIdentityParams(
+export function isChatHistoryParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentIdentityParamsSchema
+  typeof import("../../schema-modules.js").ChatHistoryParamsSchema
 >;
-export function isAgentWaitParams(
+export function isChatStartupParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentWaitParamsSchema
+  typeof import("../../schema-modules.js").ChatStartupParamsSchema
+>;
+export function isChatMetadataParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChatMetadataParamsSchema
+>;
+export function isChatMessageGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChatMessageGetParamsSchema
+>;
+export function isChatToolTitlesParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChatToolTitlesParamsSchema
+>;
+export function isChatPendingInputsOwnParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChatPendingInputsOwnParamsSchema
+>;
+export function isChatPendingInputsDismissParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChatPendingInputsDismissParamsSchema
+>;
+export function isChatSteerNowParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChatSteerNowParamsSchema
+>;
+export function isChatPredictParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChatPredictParamsSchema
+>;
+export function isChatSendParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").ChatSendParamsSchema>;
+export function isChatAbortParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChatAbortParamsSchema
+>;
+export function isChatInjectParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChatInjectParamsSchema
+>;
+export function isTranscriptsListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TranscriptsListParamsSchema
+>;
+export function isTranscriptsSummarizeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TranscriptsSummarizeParamsSchema
+>;
+export function isTranscriptsGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TranscriptsGetParamsSchema
+>;
+export function isTranscriptsExportParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TranscriptsExportParamsSchema
+>;
+export function isTranscriptsStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TranscriptsStatusParamsSchema
+>;
+export function isActivityListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ActivityListParamsSchema
+>;
+export function isActivitySubscribeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ActivitySubscribeParamsSchema
+>;
+export function isActivityUnsubscribeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ActivityUnsubscribeParamsSchema
+>;
+export function isVaultListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").VaultListParamsSchema
+>;
+export function isVaultSaveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").VaultSaveParamsSchema
+>;
+export function isVaultDeleteParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").VaultDeleteParamsSchema
+>;
+export function isAgentsComposePromptParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").AgentsComposePromptParamsSchema
+>;
+export function isSessionsRecoverParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionsRecoverParamsSchema
+>;
+export function isSessionsCompactionListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionsCompactionListParamsSchema
+>;
+export function isSessionsCompactionBranchParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionsCompactionBranchParamsSchema
+>;
+export function isSessionsCompactionRestoreParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionsCompactionRestoreParamsSchema
+>;
+export function isMessageActionParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").MessageActionParamsSchema
+>;
+export function isSendParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").SendParamsSchema>;
+export function isPollParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").PollParamsSchema>;
+export function isWebPushVapidPublicKeyParams(
+  value: unknown,
+): value is import("../../schema/push.js").WebPushVapidPublicKeyParams;
+export function isWebPushSubscribeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WebPushSubscribeParamsSchema
+>;
+export function isWebPushUnsubscribeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WebPushUnsubscribeParamsSchema
+>;
+export function isWebPushTestParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WebPushTestParamsSchema
+>;
+export function isWebPushPreferencesGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WebPushPreferencesGetParamsSchema
+>;
+export function isWebPushPreferencesSetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WebPushPreferencesSetParamsSchema
+>;
+export function isTalkModeParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").TalkModeParamsSchema>;
+export function isTalkCatalogParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkCatalogParamsSchema
+>;
+export function isTalkVoiceGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkVoiceGetParamsSchema
+>;
+export function isTalkVoiceSetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkVoiceSetParamsSchema
+>;
+export function isTalkVoiceCompleteParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkVoiceCompleteParamsSchema
+>;
+export function isTalkVoiceChangeEvent(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkVoiceChangeEventSchema
+>;
+export function isTalkConfigParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkConfigParamsSchema
+>;
+export function isTalkConfigResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkConfigResultSchema
+>;
+export function isTalkClientCreateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkClientCreateParamsSchema
+>;
+export function isTalkClientCreateResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkClientCreateResultSchema
+>;
+export function isTalkClientCloseParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkClientCloseParamsSchema
+>;
+export function isTalkClientMutationResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkClientMutationResultSchema
+>;
+export function isTalkClientToolCallParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkClientToolCallParamsSchema
+>;
+export function isTalkClientToolCallResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkClientToolCallResultSchema
+>;
+export function isTalkClientTranscriptParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkClientTranscriptParamsSchema
+>;
+export function isTalkClientSayParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkClientSayParamsSchema
+>;
+export function isTalkClientSteerParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkClientSteerParamsSchema
+>;
+export function isTalkDictationRecoveryParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkDictationRecoveryParamsSchema
+>;
+export function isTalkSessionCreateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkSessionCreateParamsSchema
+>;
+export function isTalkSessionAppendAudioParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkSessionAppendAudioParamsSchema
+>;
+export function isTalkSessionAcknowledgeMarkParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkSessionAcknowledgeMarkParamsSchema
+>;
+export function isTalkSessionCancelOutputParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkSessionCancelOutputParamsSchema
+>;
+export function isTalkSessionCancelOutputResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkSessionCancelOutputResultSchema
+>;
+export function isTalkSessionSteerParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkSessionSteerParamsSchema
+>;
+export function isTalkSessionSubmitToolResultParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkSessionSubmitToolResultParamsSchema
+>;
+export function isTalkSessionCloseParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkSessionCloseParamsSchema
+>;
+export function isTalkSpeakParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TalkSpeakParamsSchema
+>;
+export function isChannelsStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChannelsStatusParamsSchema
+>;
+export function isChannelsPairingListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChannelsPairingListParamsSchema
+>;
+export function isChannelsPairingApproveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChannelsPairingApproveParamsSchema
+>;
+export function isChannelsPairingDismissParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChannelsPairingDismissParamsSchema
+>;
+export function isChannelsStartParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChannelsStartParamsSchema
+>;
+export function isChannelsStopParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChannelsStopParamsSchema
+>;
+export function isChannelsLogoutParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ChannelsLogoutParamsSchema
+>;
+export function isPluginApprovalRequestParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginApprovalRequestParamsSchema
+>;
+export function isPluginApprovalResolveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginApprovalResolveParamsSchema
+>;
+export function isPluginsListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsListParamsSchema
+>;
+export function isPluginsRecipesParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsRecipesParamsSchema
+>;
+export function isPluginsInspectParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsInspectParamsSchema
+>;
+export function isPluginsRefreshParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsRefreshParamsSchema
+>;
+export function isPluginsReloadParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsReloadParamsSchema
+>;
+export function isPluginsSearchParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsSearchParamsSchema
+>;
+export function isPluginsCatalogBrowseParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsCatalogBrowseParamsSchema
+>;
+export function isPluginsCatalogCategoriesParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsCatalogCategoriesParamsSchema
+>;
+export function isPluginsCatalogGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsCatalogGetParamsSchema
+>;
+export function isPluginsInstallParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsInstallParamsSchema
+>;
+export function isPluginsSetEnabledParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsSetEnabledParamsSchema
+>;
+export function isPluginsUninstallParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsUninstallParamsSchema
+>;
+export function isPluginsUiDescriptorsParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsUiDescriptorsParamsSchema
+>;
+export function isPluginsUiDescriptorsResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsUiDescriptorsResultSchema
+>;
+export function isPluginsControlUiListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsControlUiListParamsSchema
+>;
+export function isPluginsControlUiReloadParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsControlUiReloadParamsSchema
+>;
+export function isPluginsControlUiReportParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsControlUiReportParamsSchema
+>;
+export function isPluginsControlUiStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsControlUiStatusParamsSchema
+>;
+export function isPluginsSessionActionParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsSessionActionParamsSchema
+>;
+export function isPluginsSessionActionResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").PluginsSessionActionResultSchema
+>;
+export function isWebLoginStartParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WebLoginStartParamsSchema
+>;
+export function isWebLoginWaitParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WebLoginWaitParamsSchema
+>;
+export function isCommandsListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CommandsListParamsSchema
+>;
+export function isBackupStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BackupStatusParamsSchema
+>;
+export function isBackupRecordOutcomeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BackupRecordOutcomeParamsSchema
+>;
+export function isStorageLocationsListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").StorageLocationsListParamsSchema
+>;
+export function isStorageLocationsProbeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").StorageLocationsProbeParamsSchema
+>;
+export function isComputerStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ComputerStatusParamsSchema
+>;
+export function isComputerInvokeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ComputerInvokeParamsSchema
+>;
+export function isAuditActivityListParams(
+  value: unknown,
+): value is import("../../schema/audit-activity.js").AuditActivityListParams;
+export function isAuditRunInspectParams(
+  value: unknown,
+): value is import("../../schema/audit-run.js").AuditRunInspectParams;
+export function isAuditListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").AuditListParamsSchema
 >;
 export function isWakeParams(
   value: unknown,
 ): value is import("typebox").Static<typeof import("../../schema-modules.js").WakeParamsSchema>;
-export function isAgentsListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsListParamsSchema
->;
-export function isProjectsListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ProjectsListParamsSchema
->;
-export function isProjectsRegisterParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ProjectsRegisterParamsSchema
->;
-export function isProjectsAddParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ProjectsAddParamsSchema
->;
-export function isProjectsSearchRemoteParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ProjectsSearchRemoteParamsSchema
->;
-export function isProjectsRemoveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ProjectsRemoveParamsSchema
->;
-export function isWorktreesListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorktreesListParamsSchema
->;
-export function isBoardGetParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").BoardGetParamsSchema>;
-export function isBoardUpdateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BoardUpdateParamsSchema
->;
-export function isBoardWidgetContent(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BoardWidgetContentSchema
->;
-export function isBoardWidgetAppViewParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BoardWidgetAppViewParamsSchema
->;
-export function isBoardWidgetPutParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BoardWidgetPutParamsSchema
->;
-export function isBoardWidgetGrantParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BoardWidgetGrantParamsSchema
->;
-export function isBoardEventParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BoardEventParamsSchema
->;
-export function isBoardPromptAuthorizeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BoardPromptAuthorizeParamsSchema
->;
-export function isBoardDataReadParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BoardDataReadParamsSchema
->;
-export function isBoardActionParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").BoardActionParamsSchema
->;
 export function isProgressCardGetParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -726,91 +1276,6 @@ export function isProgressCardRefreshParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").ProgressCardRefreshParamsSchema
 >;
-export function isWorktreesCreateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorktreesCreateParamsSchema
->;
-export function isWorktreesRemoveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorktreesRemoveParamsSchema
->;
-export function isWorktreesRestoreParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorktreesRestoreParamsSchema
->;
-export function isWorktreesGcParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorktreesGcParamsSchema
->;
-export function isWorktreesRecoverRemovalParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorktreesRecoverRemovalParamsSchema
->;
-export function isWorktreesRetireSnapshotParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorktreesRetireSnapshotParamsSchema
->;
-export function isWorktreesBranchesParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorktreesBranchesParamsSchema
->;
-export function isFsListDirParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").FsListDirParamsSchema
->;
-export function isFsListDirResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").FsListDirResultSchema
->;
-export function isAgentsCreateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsCreateParamsSchema
->;
-export function isAgentsUpdateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsUpdateParamsSchema
->;
-export function isAgentsDeleteParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsDeleteParamsSchema
->;
-export function isAgentsFilesListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsFilesListParamsSchema
->;
-export function isAgentsFilesGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsFilesGetParamsSchema
->;
-export function isAgentsFilesSetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsFilesSetParamsSchema
->;
-export function isAgentsWorkspaceListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsWorkspaceListParamsSchema
->;
-export function isAgentsWorkspaceGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsWorkspaceGetParamsSchema
->;
 export function isArtifactsListParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -825,44 +1290,6 @@ export function isArtifactsDownloadParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").ArtifactsDownloadParamsSchema
->;
-export function isNodePairListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodePairListParamsSchema
->;
-export function isNodePairApproveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodePairApproveParamsSchema
->;
-export function isNodePairRejectParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodePairRejectParamsSchema
->;
-export function isNodePairRemoveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodePairRemoveParamsSchema
->;
-export function isNodeRenameParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodeRenameParamsSchema
->;
-export function isNodeListParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").NodeListParamsSchema>;
-export function isNodePluginToolsUpdateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodePluginToolsUpdateParamsSchema
->;
-export function isNodeSkillsUpdateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodeSkillsUpdateParamsSchema
 >;
 export function isEnvironmentsCreateParams(
   value: unknown,
@@ -934,41 +1361,6 @@ export function isPortalCloseParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").PortalCloseParamsSchema
 >;
-export function isSessionPortalListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionPortalListParamsSchema
->;
-export function isSessionPortalOpenParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionPortalOpenParamsSchema
->;
-export function isSessionPortalCloseParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionPortalCloseParamsSchema
->;
-export function isWorkerDesktopObserveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerDesktopObserveParamsSchema
->;
-export function isWorkerDesktopObserveResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerDesktopObserveResultSchema
->;
-export function isWorkerDesktopLaunchParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerDesktopLaunchParamsSchema
->;
-export function isWorkerDesktopLaunchResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WorkerDesktopLaunchResultSchema
->;
 export function isDesktopObserveParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -1004,92 +1396,19 @@ export function isSystemInfoResult(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SystemInfoResultSchema
 >;
+export function isSystemsHistoryParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemsHistoryParamsSchema
+>;
 export function isPresenceQueryResult(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").PresenceQueryResultSchema
 >;
-export function isNodePendingAckParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodePendingAckParamsSchema
->;
-export function isNodeDescribeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodeDescribeParamsSchema
->;
-export function isNodeInvokeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodeInvokeParamsSchema
->;
-export function isNodeInvokeResultParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodeInvokeResultParamsSchema
->;
-export function isNodeInvokeProgressParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodeInvokeProgressParamsSchema
->;
-export function isNodeEventParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodeEventParamsSchema
->;
-export function isNodePresenceActivityPayload(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodePresenceActivityPayloadSchema
->;
-export function isNodeHostStatsPayload(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodeHostStatsPayloadSchema
->;
-export function isNodePendingDrainParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodePendingDrainParamsSchema
->;
-export function isNodePendingEnqueueParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").NodePendingEnqueueParamsSchema
->;
 export function isPushTestParams(
   value: unknown,
 ): value is import("typebox").Static<typeof import("../../schema-modules.js").PushTestParamsSchema>;
-export function isWebPushVapidPublicKeyParams(
-  value: unknown,
-): value is import("../../schema/push.js").WebPushVapidPublicKeyParams;
-export function isWebPushSubscribeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WebPushSubscribeParamsSchema
->;
-export function isWebPushUnsubscribeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WebPushUnsubscribeParamsSchema
->;
-export function isWebPushTestParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WebPushTestParamsSchema
->;
-export function isWebPushPreferencesGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WebPushPreferencesGetParamsSchema
->;
-export function isWebPushPreferencesSetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WebPushPreferencesSetParamsSchema
->;
 export function isSecretsResolveParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -1135,10 +1454,459 @@ export function isSecretsStoreMutationResult(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SecretsStoreMutationResultSchema
 >;
+export function isTaskSuggestionsListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TaskSuggestionsListParamsSchema
+>;
+export function isTaskSuggestionsCreateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TaskSuggestionsCreateParamsSchema
+>;
+export function isTaskSuggestionsAcceptParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TaskSuggestionsAcceptParamsSchema
+>;
+export function isTaskSuggestionsDismissParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TaskSuggestionsDismissParamsSchema
+>;
+export function isConfigGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ConfigGetParamsSchema
+>;
+export function isConfigSetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ConfigSetParamsSchema
+>;
+export function isConfigApplyParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ConfigApplyParamsSchema
+>;
+export function isConfigPatchParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ConfigPatchParamsSchema
+>;
+export function isConfigSchemaParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ConfigSchemaParamsSchema
+>;
+export function isConfigSchemaLookupParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ConfigSchemaLookupParamsSchema
+>;
+export function isConfigSchemaLookupResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ConfigSchemaLookupResultSchema
+>;
+export function isSystemAgentChatParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemAgentChatParamsSchema
+>;
+export function isSystemAgentChatHistoryParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemAgentChatHistoryParamsSchema
+>;
+export function isSystemChangesListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemChangesListParamsSchema
+>;
+export function isFirstRunWelcomeStartParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").FirstRunWelcomeStartParamsSchema
+>;
+export function isFirstRunWelcomeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").FirstRunWelcomeParamsSchema
+>;
+export function isSystemAgentSetupAutoParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemAgentSetupAutoParamsSchema
+>;
+export function isSystemAgentSetupDetectParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemAgentSetupDetectParamsSchema
+>;
+export function isSystemAgentSetupVerifyParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemAgentSetupVerifyParamsSchema
+>;
+export function isSystemAgentSetupActivateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemAgentSetupActivateParamsSchema
+>;
+export function isSystemAgentSetupActivateStartParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemAgentSetupActivateStartParamsSchema
+>;
+export function isSystemAgentSetupAuthStartParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemAgentSetupAuthStartParamsSchema
+>;
+export function isSystemAgentSetupRuntimeStartParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SystemAgentSetupRuntimeStartParamsSchema
+>;
+export function isWizardStartParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WizardStartParamsSchema
+>;
+export function isMcpAuthLoginParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").McpAuthLoginParamsSchema
+>;
+export function isMcpAuthLogoutParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").McpAuthLogoutParamsSchema
+>;
+export function isMcpAuthStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").McpAuthStatusParamsSchema
+>;
+export function isWizardNextParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WizardNextParamsSchema
+>;
+export function isWizardCancelParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WizardCancelParamsSchema
+>;
+export function isWizardStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WizardStatusParamsSchema
+>;
+export function isTtsSpeakParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").TtsSpeakParamsSchema>;
+export function isHooksStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").HooksStatusParamsSchema
+>;
+export function isCronListParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").CronListParamsSchema>;
+export function isCronStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CronStatusParamsSchema
+>;
+export function isCronAcknowledgeFailureParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CronAcknowledgeFailureParamsSchema
+>;
+export function isCronGetParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").CronGetParamsSchema>;
+export function isCronAddParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").CronAddParamsSchema>;
+export function isCronUpdateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CronUpdateParamsSchema
+>;
+export function isCronRemoveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CronRemoveParamsSchema
+>;
+export function isCronRunParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").CronRunParamsSchema>;
+export function isCronBindParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").CronBindParamsSchema>;
+export function isCronRunsParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").CronRunsParamsSchema>;
+export function isCronHistoryParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CronHistoryParamsSchema
+>;
+export function isCronScratchGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CronScratchGetParamsSchema
+>;
+export function isCronScratchSetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CronScratchSetParamsSchema
+>;
+export function isScopeUpgradeRequest(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ScopeUpgradeRequestSchema
+>;
+export function isScopeUpgradeWait(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ScopeUpgradeWaitSchema
+>;
+export function isApprovalGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ApprovalGetParamsSchema
+>;
+export function isApprovalHistoryParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ApprovalHistoryParamsSchema
+>;
+export function isApprovalResolveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ApprovalResolveParamsSchema
+>;
+export function isExecApprovalsGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ExecApprovalsGetParamsSchema
+>;
+export function isExecApprovalsSetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ExecApprovalsSetParamsSchema
+>;
+export function isExecApprovalsNativeCommitParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ExecApprovalsNativeCommitParamsSchema
+>;
+export function isExecApprovalsNativeRequest(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ExecApprovalsNativeRequestSchema
+>;
+export function isExecApprovalGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ExecApprovalGetParamsSchema
+>;
+export function isExecApprovalRequestParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ExecApprovalRequestParamsSchema
+>;
+export function isExecApprovalResolveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ExecApprovalResolveParamsSchema
+>;
+export function isExecApprovalGrantsListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ExecApprovalGrantsListParamsSchema
+>;
+export function isExecApprovalGrantsRevokeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ExecApprovalGrantsRevokeParamsSchema
+>;
+export function isQuestionRequestParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").QuestionRequestParamsSchema
+>;
+export function isQuestionWaitAnswerParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").QuestionWaitAnswerParamsSchema
+>;
+export function isQuestionResolveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").QuestionResolveParamsSchema
+>;
+export function isQuestionGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").QuestionGetParamsSchema
+>;
+export function isQuestionListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").QuestionListParamsSchema
+>;
+export function isCapabilityConsentErrorDetails(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CapabilityConsentErrorDetailsSchema
+>;
+export function isLogsTailParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").LogsTailParamsSchema>;
+export function isUpdateStatusParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateStatusParamsSchema
+>;
+export function isUpdateStatusResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateStatusResultSchema
+>;
+export function isUpdateHoldParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateHoldParamsSchema
+>;
+export function isUpdateHoldResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateHoldResultSchema
+>;
+export function isUpdateRunParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateRunParamsSchema
+>;
+export function isUpdateRunRecord(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateRunRecordSchema
+>;
+export function isUpdateRunResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateRunResultSchema
+>;
+export function isUpdateRecoveryCleanupParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateRecoveryCleanupParamsSchema
+>;
+export function isUpdateRunsGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateRunsGetParamsSchema
+>;
+export function isUpdateRunsGetResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateRunsGetResultSchema
+>;
+export function isUpdateRunsListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateRunsListParamsSchema
+>;
+export function isUpdateRunsListResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateRunsListResultSchema
+>;
+export function isUpdateRunChangedEvent(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateRunChangedEventSchema
+>;
+export function isUpdateReportParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateReportParamsSchema
+>;
+export function isUpdateReportResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UpdateReportResultSchema
+>;
+export function isUiCommandParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UiCommandParamsSchema
+>;
+export function isUiCommandReportParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").UiCommandReportParamsSchema
+>;
+export function isThemesListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ThemesListParamsSchema
+>;
+export function isThemesGetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ThemesGetParamsSchema
+>;
+export function isThemesSetParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ThemesSetParamsSchema
+>;
+export function isThemesImportParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ThemesImportParamsSchema
+>;
+export function isCatalogBrowseParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CatalogBrowseParamsSchema
+>;
+export function isCatalogSearchKeywordsParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CatalogSearchKeywordsParamsSchema
+>;
+export function isSessionPortalListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionPortalListParamsSchema
+>;
+export function isSessionPortalOpenParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionPortalOpenParamsSchema
+>;
+export function isSessionPortalCloseParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionPortalCloseParamsSchema
+>;
 export function isSessionsListParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionsListParamsSchema
+>;
+export function isSessionsSubscribeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionsSubscribeParamsSchema
 >;
 export function isSessionCatalogShareRoute(
   value: unknown,
@@ -1149,6 +1917,11 @@ export function isSessionsCatalogListParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionsCatalogListParamsSchema
+>;
+export function isSessionsCatalogRouteParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionsCatalogRouteParamsSchema
 >;
 export function isSessionsCatalogReadParams(
   value: unknown,
@@ -1215,6 +1988,11 @@ export function isSessionsFilesGetParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionsFilesGetParamsSchema
 >;
+export function isSessionsFilesDownloadParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionsFilesDownloadParamsSchema
+>;
 export function isSessionsFilesAssetsParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -1280,6 +2058,16 @@ export function isSessionMemberAddParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionMemberAddParamsSchema
 >;
+export function isSessionMemberSetAccessParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionMemberSetAccessParamsSchema
+>;
+export function isSessionMemberToolGrantRevokeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionMemberToolGrantRevokeParamsSchema
+>;
 export function isSessionMemberRemoveParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -1330,10 +2118,15 @@ export function isSessionsTitlePrepareParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionsTitlePrepareParamsSchema
 >;
-export function isSessionsRecoverParams(
+export function isSessionsSteerTargetParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsRecoverParamsSchema
+  typeof import("../../schema-modules.js").SessionsSteerTargetParamsSchema
+>;
+export function isSessionsSteerActiveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionsSteerActiveParamsSchema
 >;
 export function isSessionsSendParams(
   value: unknown,
@@ -1445,6 +2238,11 @@ export function isSessionsGroupsDefaultsResult(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionsGroupsDefaultsResultSchema
 >;
+export function isSessionsGroupsCreateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionsGroupsCreateParamsSchema
+>;
 export function isSessionsGroupsPutParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -1479,21 +2277,6 @@ export function isSessionsCompactParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionsCompactParamsSchema
->;
-export function isSessionsCompactionListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsCompactionListParamsSchema
->;
-export function isSessionsCompactionBranchParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsCompactionBranchParamsSchema
->;
-export function isSessionsCompactionRestoreParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsCompactionRestoreParamsSchema
 >;
 export function isSessionsBranchesListParams(
   value: unknown,
@@ -1540,391 +2323,25 @@ export function isSessionDiscussionOpenResult(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionDiscussionOpenResultSchema
 >;
-export function isTaskSuggestionsListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TaskSuggestionsListParamsSchema
->;
-export function isTaskSuggestionsCreateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TaskSuggestionsCreateParamsSchema
->;
-export function isTaskSuggestionsAcceptParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TaskSuggestionsAcceptParamsSchema
->;
-export function isTaskSuggestionsDismissParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TaskSuggestionsDismissParamsSchema
->;
-export function isConfigGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ConfigGetParamsSchema
->;
-export function isConfigSetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ConfigSetParamsSchema
->;
-export function isConfigApplyParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ConfigApplyParamsSchema
->;
-export function isConfigPatchParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ConfigPatchParamsSchema
->;
-export function isConfigSchemaParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ConfigSchemaParamsSchema
->;
-export function isConfigSchemaLookupParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ConfigSchemaLookupParamsSchema
->;
-export function isConfigSchemaLookupResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ConfigSchemaLookupResultSchema
->;
-export function isSystemAgentChatParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemAgentChatParamsSchema
->;
-export function isSystemAgentChatHistoryParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemAgentChatHistoryParamsSchema
->;
-export function isSystemChangesListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemChangesListParamsSchema
->;
-export function isSystemAgentSetupAutoParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemAgentSetupAutoParamsSchema
->;
-export function isSystemAgentSetupDetectParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemAgentSetupDetectParamsSchema
->;
-export function isSystemAgentSetupVerifyParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemAgentSetupVerifyParamsSchema
->;
-export function isSystemAgentSetupActivateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemAgentSetupActivateParamsSchema
->;
-export function isSystemAgentSetupActivateStartParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemAgentSetupActivateStartParamsSchema
->;
-export function isSystemAgentSetupAuthStartParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemAgentSetupAuthStartParamsSchema
->;
-export function isWizardStartParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WizardStartParamsSchema
->;
-export function isMcpAuthLoginParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").McpAuthLoginParamsSchema
->;
-export function isWizardNextParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WizardNextParamsSchema
->;
-export function isWizardCancelParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WizardCancelParamsSchema
->;
-export function isWizardStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WizardStatusParamsSchema
->;
-export function isTalkModeParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").TalkModeParamsSchema>;
-export function isTalkCatalogParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkCatalogParamsSchema
->;
-export function isTalkVoiceGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkVoiceGetParamsSchema
->;
-export function isTalkVoiceSetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkVoiceSetParamsSchema
->;
-export function isTalkVoiceCompleteParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkVoiceCompleteParamsSchema
->;
-export function isTalkVoiceChangeEvent(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkVoiceChangeEventSchema
->;
-export function isTalkConfigParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkConfigParamsSchema
->;
-export function isTalkConfigResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkConfigResultSchema
->;
-export function isTalkClientCreateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkClientCreateParamsSchema
->;
-export function isTalkClientCreateResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkClientCreateResultSchema
->;
-export function isTalkClientCloseParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkClientCloseParamsSchema
->;
-export function isTalkClientMutationResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkClientMutationResultSchema
->;
-export function isTalkClientToolCallParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkClientToolCallParamsSchema
->;
-export function isTalkClientToolCallResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkClientToolCallResultSchema
->;
-export function isTalkClientTranscriptParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkClientTranscriptParamsSchema
->;
-export function isTalkClientSteerParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkClientSteerParamsSchema
->;
-export function isTalkSessionCreateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkSessionCreateParamsSchema
->;
-export function isTalkSessionAppendAudioParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkSessionAppendAudioParamsSchema
->;
-export function isTalkSessionAcknowledgeMarkParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkSessionAcknowledgeMarkParamsSchema
->;
-export function isTalkSessionCancelOutputParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkSessionCancelOutputParamsSchema
->;
-export function isTalkSessionCancelOutputResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkSessionCancelOutputResultSchema
->;
-export function isTalkSessionSteerParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkSessionSteerParamsSchema
->;
-export function isTalkSessionSubmitToolResultParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkSessionSubmitToolResultParamsSchema
->;
-export function isTalkSessionCloseParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkSessionCloseParamsSchema
->;
-export function isTalkSpeakParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkSpeakParamsSchema
->;
-export function isTtsSpeakParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").TtsSpeakParamsSchema>;
-export function isChannelsStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChannelsStatusParamsSchema
->;
-export function isChannelsPairingListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChannelsPairingListParamsSchema
->;
-export function isChannelsPairingApproveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChannelsPairingApproveParamsSchema
->;
-export function isChannelsPairingDismissParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChannelsPairingDismissParamsSchema
->;
-export function isChannelsStartParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChannelsStartParamsSchema
->;
-export function isChannelsStopParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChannelsStopParamsSchema
->;
-export function isChannelsLogoutParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChannelsLogoutParamsSchema
->;
-export function isModelsAuthSetApiKeyParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ModelsAuthSetApiKeyParamsSchema
->;
-export function isModelsAuthSetApiKeyResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ModelsAuthSetApiKeyResultSchema
->;
-export function isModelsAuthLogoutParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ModelsAuthLogoutParamsSchema
->;
-export function isModelsAuthOrderSetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ModelsAuthOrderSetParamsSchema
->;
-export function isModelsAuthRefreshParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ModelsAuthRefreshParamsSchema
->;
-export function isModelsAuthStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ModelsAuthStatusParamsSchema
->;
-export function isModelsListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ModelsListParamsSchema
->;
-export function isSkillsStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsStatusParamsSchema
->;
-export function isHooksStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").HooksStatusParamsSchema
->;
-export function isToolsCatalogParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsCatalogParamsSchema
->;
-export function isToolsGitHubStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsGitHubStatusParamsSchema
->;
-export function isToolsGitHubStatusResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsGitHubStatusResultSchema
->;
-export function isToolsGitHubConfigureParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsGitHubConfigureParamsSchema
->;
-export function isToolsGitHubAuthorizeStartParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsGitHubAuthorizeStartParamsSchema
->;
-export function isToolsGitHubAuthorizeStartResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsGitHubAuthorizeStartResultSchema
->;
-export function isToolsGitHubAuthorizePollParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsGitHubAuthorizePollParamsSchema
->;
-export function isToolsGitHubAuthorizePollResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsGitHubAuthorizePollResultSchema
->;
-export function isToolsGitHubAuthorizeCancelParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsGitHubAuthorizeCancelParamsSchema
->;
-export function isToolsGitHubAuthorizeCancelResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsGitHubAuthorizeCancelResultSchema
->;
 export function isSessionGitHubPublishParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionGitHubPublishParamsSchema
+>;
+export function isSessionGitHubActionParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionGitHubActionParamsSchema
+>;
+export function isSessionGitHubReadinessParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionGitHubReadinessParamsSchema
+>;
+export function isSessionGitHubReadinessResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").SessionGitHubReadinessResultSchema
 >;
 export function isSessionGitHubOptionsParams(
   value: unknown,
@@ -1941,140 +2358,219 @@ export function isSessionGitHubConfirmParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").SessionGitHubConfirmParamsSchema
 >;
-export function isToolsEffectiveParams(
+export function isSessionsFilesPreviewParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsEffectiveParamsSchema
+  typeof import("../../schema-modules.js").SessionsFilesPreviewParamsSchema
 >;
-export function isToolsInvokeParams(
+export function isSessionsFilesStatParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolsInvokeParamsSchema
+  typeof import("../../schema-modules.js").SessionsFilesStatParamsSchema
 >;
-export function isSkillsBinsParams(
+export function isSessionsFilesPreviewReleaseParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsBinsParamsSchema
+  typeof import("../../schema-modules.js").SessionsFilesPreviewReleaseParamsSchema
 >;
-export function isSkillsInstallParams(
+export function isUsersChannelIdentityParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsInstallParamsSchema
+  typeof import("../../schema/users.js").UsersChannelIdentityParamsSchema
 >;
-export function isSkillsUploadBeginParams(
+export function isConnectParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").ConnectParamsSchema>;
+export function isWorkerAdmissionHandshake(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsUploadBeginParamsSchema
+  typeof import("../../schema-modules.js").WorkerAdmissionHandshakeSchema
 >;
-export function isSkillsUploadChunkParams(
+export function isWorkerConnectRequestFrame(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsUploadChunkParamsSchema
+  typeof import("../../schema-modules.js").WorkerConnectRequestFrameSchema
 >;
-export function isSkillsUploadCommitParams(
+export function isWorkerHeartbeatParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsUploadCommitParamsSchema
+  typeof import("../../schema-modules.js").WorkerHeartbeatParamsSchema
 >;
-export function isSkillsUpdateParams(
+export function isWorkerSessionsSpawnParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsUpdateParamsSchema
+  typeof import("../../schema-modules.js").WorkerSessionsSpawnParamsSchema
 >;
-export function isSkillsSearchParams(
+export function isWorkerSessionsSendParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsSearchParamsSchema
+  typeof import("../../schema-modules.js").WorkerSessionsSendParamsSchema
 >;
-export function isSkillsDetailParams(
+export function isWorkerPortalParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsDetailParamsSchema
+  typeof import("../../schema-modules.js").WorkerPortalParamsSchema
 >;
-export function isSkillsWorkshopListParams(
+export function isWorkerPresenceParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsWorkshopListParamsSchema
+  typeof import("../../schema-modules.js").WorkerPresenceParamsSchema
 >;
-export function isSkillsWorkshopChangesParams(
+export function isWorkerComputerParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsWorkshopChangesParamsSchema
+  typeof import("../../schema/worker-computer.js").WorkerComputerParamsSchema
 >;
-export function isSkillsWorkshopReadParams(
+export function isWorkerTranscriptCommitParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsWorkshopReadParamsSchema
+  typeof import("../../schema-modules.js").WorkerTranscriptCommitParamsSchema
 >;
-export function isSkillsWorkshopArchiveParams(
+export function isWorkerLiveEventParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsWorkshopArchiveParamsSchema
+  typeof import("../../schema-modules.js").WorkerLiveEventParamsSchema
 >;
-export function isSkillsWorkshopRestoreParams(
+export function isGatewaySuspendPrepareParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsWorkshopRestoreParamsSchema
+  typeof import("../../schema-modules.js").GatewaySuspendPrepareParamsSchema
 >;
-export function isSkillsWorkshopUndoParams(
+export function isGatewaySuspendPrepareResult(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsWorkshopUndoParamsSchema
+  typeof import("../../schema-modules.js").GatewaySuspendPrepareResultSchema
 >;
-export function isSkillsSecurityVerdictsParams(
+export function isGatewaySuspendStatusParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsSecurityVerdictsParamsSchema
+  typeof import("../../schema-modules.js").GatewaySuspendStatusParamsSchema
 >;
-export function isSkillsSkillCardParams(
+export function isGatewaySuspendStatusResult(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsSkillCardParamsSchema
+  typeof import("../../schema-modules.js").GatewaySuspendStatusResultSchema
 >;
-export function isCronListParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").CronListParamsSchema>;
-export function isCronStatusParams(
+export function isGatewaySuspendResumeParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CronStatusParamsSchema
+  typeof import("../../schema-modules.js").GatewaySuspendResumeParamsSchema
 >;
-export function isCronGetParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").CronGetParamsSchema>;
-export function isCronAddParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").CronAddParamsSchema>;
-export function isCronUpdateParams(
+export function isGatewaySuspendHandoffParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CronUpdateParamsSchema
+  typeof import("../../schema-modules.js").GatewaySuspendHandoffParamsSchema
 >;
-export function isCronRemoveParams(
+export function isRequestFrame(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").RequestFrameSchema>;
+export function isNodePairListParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CronRemoveParamsSchema
+  typeof import("../../schema-modules.js").NodePairListParamsSchema
 >;
-export function isCronRunParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").CronRunParamsSchema>;
-export function isCronRunsParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").CronRunsParamsSchema>;
-export function isCronHistoryParams(
+export function isNodePairApproveParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CronHistoryParamsSchema
+  typeof import("../../schema-modules.js").NodePairApproveParamsSchema
 >;
-export function isCronScratchGetParams(
+export function isNodePairRejectParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CronScratchGetParamsSchema
+  typeof import("../../schema-modules.js").NodePairRejectParamsSchema
 >;
-export function isCronScratchSetParams(
+export function isNodePairRemoveParams(
   value: unknown,
 ): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CronScratchSetParamsSchema
+  typeof import("../../schema-modules.js").NodePairRemoveParamsSchema
+>;
+export function isNodeRenameParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodeRenameParamsSchema
+>;
+export function isNodeListParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").NodeListParamsSchema>;
+export function isNodePluginToolsUpdateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodePluginToolsUpdateParamsSchema
+>;
+export function isNodeSkillsUpdateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodeSkillsUpdateParamsSchema
+>;
+export function isWorkerDesktopObserveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorkerDesktopObserveParamsSchema
+>;
+export function isWorkerDesktopObserveResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorkerDesktopObserveResultSchema
+>;
+export function isWorkerDesktopLaunchParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorkerDesktopLaunchParamsSchema
+>;
+export function isWorkerDesktopLaunchResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorkerDesktopLaunchResultSchema
+>;
+export function isNodePendingAckParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodePendingAckParamsSchema
+>;
+export function isNodeDescribeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodeDescribeParamsSchema
+>;
+export function isNodeInvokeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodeInvokeParamsSchema
+>;
+export function isNodeInvokeResultParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodeInvokeResultParamsSchema
+>;
+export function isNodeInvokeProgressParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodeInvokeProgressParamsSchema
+>;
+export function isNodeEventParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodeEventParamsSchema
+>;
+export function isNodePresenceActivityPayload(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodePresenceActivityPayloadSchema
+>;
+export function isNodeHostStatsPayload(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodeHostStatsPayloadSchema
+>;
+export function isNodePendingDrainParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodePendingDrainParamsSchema
+>;
+export function isNodePendingEnqueueParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").NodePendingEnqueueParamsSchema
 >;
 export function isDevicePairListParams(
   value: unknown,
@@ -2095,6 +2591,11 @@ export function isDevicePairRemoveParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").DevicePairRemoveParamsSchema
+>;
+export function isDevicePairCodeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").DevicePairCodeParamsSchema
 >;
 export function isDevicePairSetupCodeParams(
   value: unknown,
@@ -2121,201 +2622,6 @@ export function isDeviceTokenRevokeParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").DeviceTokenRevokeParamsSchema
 >;
-export function isScopeUpgradeRequest(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ScopeUpgradeRequestSchema
->;
-export function isScopeUpgradeWait(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ScopeUpgradeWaitSchema
->;
-export function isApprovalGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ApprovalGetParamsSchema
->;
-export function isApprovalHistoryParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ApprovalHistoryParamsSchema
->;
-export function isApprovalResolveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ApprovalResolveParamsSchema
->;
-export function isExecApprovalsGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ExecApprovalsGetParamsSchema
->;
-export function isExecApprovalsSetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ExecApprovalsSetParamsSchema
->;
-export function isExecApprovalGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ExecApprovalGetParamsSchema
->;
-export function isExecApprovalRequestParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ExecApprovalRequestParamsSchema
->;
-export function isExecApprovalResolveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ExecApprovalResolveParamsSchema
->;
-export function isExecApprovalGrantsListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ExecApprovalGrantsListParamsSchema
->;
-export function isExecApprovalGrantsRevokeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ExecApprovalGrantsRevokeParamsSchema
->;
-export function isQuestionRequestParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").QuestionRequestParamsSchema
->;
-export function isQuestionWaitAnswerParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").QuestionWaitAnswerParamsSchema
->;
-export function isQuestionResolveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").QuestionResolveParamsSchema
->;
-export function isQuestionGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").QuestionGetParamsSchema
->;
-export function isQuestionListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").QuestionListParamsSchema
->;
-export function isPluginApprovalRequestParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginApprovalRequestParamsSchema
->;
-export function isPluginApprovalResolveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginApprovalResolveParamsSchema
->;
-export function isCapabilityConsentErrorDetails(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CapabilityConsentErrorDetailsSchema
->;
-export function isPluginsListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsListParamsSchema
->;
-export function isPluginsInspectParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsInspectParamsSchema
->;
-export function isPluginsRefreshParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsRefreshParamsSchema
->;
-export function isPluginsReloadParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsReloadParamsSchema
->;
-export function isPluginsSearchParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsSearchParamsSchema
->;
-export function isPluginsCatalogBrowseParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsCatalogBrowseParamsSchema
->;
-export function isPluginsCatalogCategoriesParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsCatalogCategoriesParamsSchema
->;
-export function isPluginsCatalogGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsCatalogGetParamsSchema
->;
-export function isPluginsInstallParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsInstallParamsSchema
->;
-export function isPluginsSetEnabledParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsSetEnabledParamsSchema
->;
-export function isPluginsUninstallParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsUninstallParamsSchema
->;
-export function isPluginsUiDescriptorsParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsUiDescriptorsParamsSchema
->;
-export function isPluginsUiDescriptorsResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsUiDescriptorsResultSchema
->;
-export function isPluginsControlUiListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsControlUiListParamsSchema
->;
-export function isPluginsControlUiReloadParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsControlUiReloadParamsSchema
->;
-export function isPluginsControlUiReportParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsControlUiReportParamsSchema
->;
-export function isPluginsControlUiStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsControlUiStatusParamsSchema
->;
-export function isPluginsSessionActionParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsSessionActionParamsSchema
->;
-export function isPluginsSessionActionResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").PluginsSessionActionResultSchema
->;
 export function isExecApprovalsNodeGetParams(
   value: unknown,
 ): value is import("typebox").Static<
@@ -2330,420 +2636,6 @@ export function isExecApprovalsNodeSnapshot(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").ExecApprovalsNodeSnapshotSchema
->;
-export function isLogsTailParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").LogsTailParamsSchema>;
-export function isModelsProbeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ModelsProbeParamsSchema
->;
-export function isChatHistoryParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatHistoryParamsSchema
->;
-export function isChatStartupParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatStartupParamsSchema
->;
-export function isChatMetadataParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatMetadataParamsSchema
->;
-export function isChatMessageGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatMessageGetParamsSchema
->;
-export function isChatToolTitlesParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatToolTitlesParamsSchema
->;
-export function isChatSendParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").ChatSendParamsSchema>;
-export function isChatAbortParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatAbortParamsSchema
->;
-export function isChatInjectParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatInjectParamsSchema
->;
-export function isUpdateStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateStatusParamsSchema
->;
-export function isUpdateStatusResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateStatusResultSchema
->;
-export function isUpdateHoldParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateHoldParamsSchema
->;
-export function isUpdateHoldResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateHoldResultSchema
->;
-export function isUpdateRunParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateRunParamsSchema
->;
-export function isUpdateRunRecord(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateRunRecordSchema
->;
-export function isUpdateRunResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateRunResultSchema
->;
-export function isUpdateRunsGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateRunsGetParamsSchema
->;
-export function isUpdateRunsGetResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateRunsGetResultSchema
->;
-export function isUpdateRunsListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateRunsListParamsSchema
->;
-export function isUpdateRunsListResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateRunsListResultSchema
->;
-export function isUpdateRunChangedEvent(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateRunChangedEventSchema
->;
-export function isUpdateReportParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateReportParamsSchema
->;
-export function isUpdateReportResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateReportResultSchema
->;
-export function isUiCommandParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UiCommandParamsSchema
->;
-export function isThemesListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ThemesListParamsSchema
->;
-export function isThemesGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ThemesGetParamsSchema
->;
-export function isThemesSetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ThemesSetParamsSchema
->;
-export function isThemesImportParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ThemesImportParamsSchema
->;
-export function isWebLoginStartParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WebLoginStartParamsSchema
->;
-export function isWebLoginWaitParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").WebLoginWaitParamsSchema
->;
-export function isActivityListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ActivityListParamsSchema
->;
-export function isActivitySubscribeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ActivitySubscribeParamsSchema
->;
-export function isActivityUnsubscribeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ActivityUnsubscribeParamsSchema
->;
-export function isVaultListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").VaultListParamsSchema
->;
-export function isVaultSaveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").VaultSaveParamsSchema
->;
-export function isVaultDeleteParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").VaultDeleteParamsSchema
->;
-export function isAgentsComposePromptParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsComposePromptParamsSchema
->;
-export function isTranscriptsListParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TranscriptsListParamsSchema
->;
-export function isTranscriptsSummarizeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TranscriptsSummarizeParamsSchema
->;
-export function isTranscriptsGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TranscriptsGetParamsSchema
->;
-export function isTranscriptsExportParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TranscriptsExportParamsSchema
->;
-export function isTranscriptsStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TranscriptsStatusParamsSchema
->;
-export function isCatalogBrowseParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CatalogBrowseParamsSchema
->;
-export function isCatalogSearchKeywordsParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CatalogSearchKeywordsParamsSchema
->;
-export function isAgentsAvatarGenerateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsAvatarGenerateParamsSchema
->;
-export function isAgentsAvatarGenerateResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").AgentsAvatarGenerateResultSchema
->;
-export function isModelsAuthProfileRenameParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema/model-auth-profile.js").ModelsAuthProfileRenameParamsSchema
->;
-export function isSkillsCategoriesParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsCategoriesParamsSchema
->;
-export function isSkillsFileGetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SkillsFileGetParamsSchema
->;
-export function isToolUsageStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolUsageStatusParamsSchema
->;
-export function isToolUsageImportParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolUsageImportParamsSchema
->;
-export function isToolUsageResetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ToolUsageResetParamsSchema
->;
-export function isMentionsFailedEvent(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").MentionsFailedEventSchema
->;
-export function isChatPendingInputsOwnParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatPendingInputsOwnParamsSchema
->;
-export function isChatPendingInputsDismissParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatPendingInputsDismissParamsSchema
->;
-export function isChatSteerNowParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatSteerNowParamsSchema
->;
-export function isChatPredictParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ChatPredictParamsSchema
->;
-export function isTalkClientSayParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkClientSayParamsSchema
->;
-export function isTalkDictationRecoveryParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").TalkDictationRecoveryParamsSchema
->;
-export function isSystemAgentSetupRuntimeStartParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SystemAgentSetupRuntimeStartParamsSchema
->;
-export function isMcpAuthLogoutParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").McpAuthLogoutParamsSchema
->;
-export function isMcpAuthStatusParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").McpAuthStatusParamsSchema
->;
-export function isCronAcknowledgeFailureParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").CronAcknowledgeFailureParamsSchema
->;
-export function isCronBindParams(
-  value: unknown,
-): value is import("typebox").Static<typeof import("../../schema-modules.js").CronBindParamsSchema>;
-export function isExecApprovalsNativeCommitParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ExecApprovalsNativeCommitParamsSchema
->;
-export function isExecApprovalsNativeRequest(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").ExecApprovalsNativeRequestSchema
->;
-export function isUpdateRecoveryCleanupParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UpdateRecoveryCleanupParamsSchema
->;
-export function isUiCommandReportParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").UiCommandReportParamsSchema
->;
-export function isSessionsSubscribeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsSubscribeParamsSchema
->;
-export function isSessionsCatalogRouteParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsCatalogRouteParamsSchema
->;
-export function isSessionsFilesDownloadParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsFilesDownloadParamsSchema
->;
-export function isSessionMemberSetAccessParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionMemberSetAccessParamsSchema
->;
-export function isSessionsSteerTargetParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsSteerTargetParamsSchema
->;
-export function isSessionsSteerActiveParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsSteerActiveParamsSchema
->;
-export function isSessionsGroupsCreateParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsGroupsCreateParamsSchema
->;
-export function isSessionGitHubActionParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionGitHubActionParamsSchema
->;
-export function isSessionGitHubReadinessParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionGitHubReadinessParamsSchema
->;
-export function isSessionGitHubReadinessResult(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionGitHubReadinessResultSchema
->;
-export function isSessionsFilesPreviewParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsFilesPreviewParamsSchema
->;
-export function isSessionsFilesStatParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsFilesStatParamsSchema
->;
-export function isSessionsFilesPreviewReleaseParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").SessionsFilesPreviewReleaseParamsSchema
->;
-export function isUsersChannelIdentityParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema/users.js").UsersChannelIdentityParamsSchema
->;
-export function isDevicePairCodeParams(
-  value: unknown,
-): value is import("typebox").Static<
-  typeof import("../../schema-modules.js").DevicePairCodeParamsSchema
 >;
 export function isTemplatesCatalogSearchParams(
   value: unknown,
@@ -2855,10 +2747,45 @@ export function isTemplateLifecyclePlanResult(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").TemplateLifecyclePlanResultSchema
 >;
+export function isCanvasDocumentPreviewParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CanvasDocumentPreviewParamsSchema
+>;
+export function isCanvasDocumentViewParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").CanvasDocumentViewParamsSchema
+>;
 export function isProjectsCheckoutOptionsParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").ProjectsCheckoutOptionsParamsSchema
+>;
+export function isProjectsListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ProjectsListParamsSchema
+>;
+export function isProjectsRegisterParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ProjectsRegisterParamsSchema
+>;
+export function isProjectsAddParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ProjectsAddParamsSchema
+>;
+export function isProjectsSearchRemoteParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ProjectsSearchRemoteParamsSchema
+>;
+export function isProjectsRemoveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").ProjectsRemoveParamsSchema
 >;
 export function isProjectsMoveSessionOptionsParams(
   value: unknown,
@@ -2875,15 +2802,123 @@ export function isProjectsRenameParams(
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").ProjectsRenameParamsSchema
 >;
+export function isWorktreesListParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorktreesListParamsSchema
+>;
 export function isWorktreesSessionOwnersParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").WorktreesSessionOwnersParamsSchema
 >;
+export function isBoardGetParams(
+  value: unknown,
+): value is import("typebox").Static<typeof import("../../schema-modules.js").BoardGetParamsSchema>;
+export function isBoardUpdateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BoardUpdateParamsSchema
+>;
+export function isBoardWidgetContent(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BoardWidgetContentSchema
+>;
+export function isBoardWidgetAppViewParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BoardWidgetAppViewParamsSchema
+>;
+export function isBoardWidgetPutParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BoardWidgetPutParamsSchema
+>;
+export function isBoardWidgetGrantParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BoardWidgetGrantParamsSchema
+>;
+export function isBoardEventParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BoardEventParamsSchema
+>;
+export function isBoardPromptAuthorizeParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BoardPromptAuthorizeParamsSchema
+>;
+export function isBoardDataReadParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BoardDataReadParamsSchema
+>;
+export function isBoardActionParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").BoardActionParamsSchema
+>;
+export function isWorktreesCreateParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorktreesCreateParamsSchema
+>;
+export function isWorktreesRemoveParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorktreesRemoveParamsSchema
+>;
+export function isWorktreesRestoreParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorktreesRestoreParamsSchema
+>;
+export function isWorktreesGcParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorktreesGcParamsSchema
+>;
 export function isWorktreesRecoverFileParams(
   value: unknown,
 ): value is import("typebox").Static<
   typeof import("../../schema-modules.js").WorktreesRecoverFileParamsSchema
+>;
+export function isWorktreesRecoverRemovalParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorktreesRecoverRemovalParamsSchema
+>;
+export function isWorktreesRetireSnapshotParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorktreesRetireSnapshotParamsSchema
+>;
+export function isWorktreesBranchesParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").WorktreesBranchesParamsSchema
+>;
+export function isFsListDirParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").FsListDirParamsSchema
+>;
+export function isFsListDirResult(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").FsListDirResultSchema
+>;
+export function isTemplatesScriptsReviewParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TemplatesScriptsReviewParamsSchema
+>;
+export function isTemplatesScriptsEnableParams(
+  value: unknown,
+): value is import("typebox").Static<
+  typeof import("../../schema-modules.js").TemplatesScriptsEnableParamsSchema
 >;
 export function isTemplatesAddStatusParams(
   value: unknown,

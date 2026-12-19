@@ -3,7 +3,6 @@ import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { listRegisteredAgentHarnesses } from "../agents/harness/registry.js";
 import type { AgentHarnessSessionRuntimeOwnership } from "../agents/harness/types.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.types.js";
-import { areRuntimeModelRefsEquivalent } from "../agents/model-runtime-aliases.js";
 import { normalizeStoredOverrideModel } from "../agents/model-selection-persisted.js";
 import { parseModelRef } from "../agents/model-selection.js";
 import { resolveSessionConfiguredDefault } from "../agents/session-model-ref.js";
@@ -470,29 +469,7 @@ export function resolveGatewaySessionActiveModel(params: {
     return liveModel ?? undefined;
   }
   const { selectedModel } = params;
-  if (!selectedModel) {
-    return undefined;
-  }
-  // A completed run whose terminal transcript message was served by a
-  // different model than the selected one is authoritative even when no
-  // fallbackNotice was persisted (e.g. `/model` override + auto-fallback that
-  // did not flip state, or a historic session). Report the serving model.
-  if (
-    !params.entry?.fallbackNotice &&
-    params.terminalModel?.model &&
-    params.terminalModel.modelProvider &&
-    !areRuntimeModelRefsEquivalent(
-      `${selectedModel.provider}/${selectedModel.model}`,
-      `${params.terminalModel.modelProvider}/${params.terminalModel.model}`,
-      { config: params.cfg },
-    )
-  ) {
-    return {
-      provider: params.terminalModel.modelProvider,
-      model: params.terminalModel.model,
-    };
-  }
-  if (!params.entry?.fallbackNotice) {
+  if (!params.entry?.fallbackNotice || !selectedModel) {
     return undefined;
   }
 

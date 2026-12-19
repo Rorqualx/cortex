@@ -258,7 +258,6 @@ function bindDiscordVoiceRead(
     runId,
     sessionKey,
     sessionId,
-    expiresWithRun: true,
     channelReadSource: {
       requesterAccountId: accountId,
       requesterSenderId: senderId,

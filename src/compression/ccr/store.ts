@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS idx_ccr_accessed ON ccr_cache(last_accessed_at);
 // ---------------------------------------------------------------------------
 
 export class CCRStore {
-  private db: import("node:sqlite").EngineConnection;
+  private db: import("node:sqlite").DatabaseSync;
   private maxEntries: number;
   private ttlSeconds: number;
   private closed = false;
@@ -50,7 +50,7 @@ export class CCRStore {
     mkdirSync(dirname(dbPath), { recursive: true });
 
     const sqlite = requireNodeSqlite();
-    this.db = new sqlite.EngineConnection(dbPath);
+    this.db = new sqlite.DatabaseSync(dbPath);
     this.maxEntries = maxEntries;
     this.ttlSeconds = ttlSeconds;
 

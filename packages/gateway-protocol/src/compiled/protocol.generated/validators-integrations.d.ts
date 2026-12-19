@@ -46,6 +46,7 @@ export {
   isPluginApprovalRequestParams,
   isPluginApprovalResolveParams,
   isPluginsListParams,
+  isPluginsRecipesParams,
   isPluginsInspectParams,
   isPluginsRefreshParams,
   isPluginsReloadParams,

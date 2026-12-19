@@ -7,7 +7,7 @@ import {
   CONTROL_UI_ROUTE_PRELOAD_ATTRIBUTE,
   selectControlUiRoutePreloads,
 } from "../src/gateway/control-ui-route-preloads.ts";
-import { limitsAreAdvisory, reportLimitViolations } from "./lib/check-limits.mts";
+import { reportLimitViolations } from "./lib/check-limits.mts";
 import { CONTROL_UI_LOCALE_ENTRIES } from "./lib/control-ui-i18n-config.ts";
 import { isRecord } from "./lib/record-shared.mjs";
 import { escapeRegExp } from "./lib/regexp.mjs";
@@ -25,7 +25,6 @@ const DEFAULT_STARTUP_BUDGET_BASELINE_PATH = path.resolve(
 const CONTROL_UI_STARTUP_JS_GZIP_TOLERANCE_BYTES = 512;
 const CONTROL_UI_STARTUP_JS_GZIP_BUILD_VARIANCE_BYTES = 64;
 const CONTROL_UI_STARTUP_CSS_GZIP_TARGET_BYTES = 45 * KIB;
-// Immediate Home and diagnostic frames approved in #147574, including shared header styles.
 const CONTROL_UI_CSS_GZIP_GROWTH_BYTES = 1.5 * KIB;
 // The opaque Mermaid sandbox loads one self-contained classic script only when
 // a diagram is viewed. Keep its size visible without relaxing ordinary chunks.
@@ -47,49 +46,6 @@ const CONTROL_UI_LOCALE_ASSET_PATTERNS = CONTROL_UI_LOCALE_ENTRIES.flatMap(({ lo
 ]);
 const CONTROL_UI_LOCALE_GZIP_BYTES = 300 * KIB;
 
-// Fork budgets: this check is an upstream addition; the cortex fork's Control UI
-// carries additional first-party surfaces upstream does not ship (Workboard,
-// Skill Forge, Dreams, Pixel Office, the redesigned Cron/Automations page, and
-// richer MCP/Nodes views), so its optimized bundles run ~1.7x upstream's ceilings.
-// Values are the current fork footprint plus small headroom; a bundle-size /
-// chunking reduction pass is tracked as follow-up. Keep headroom tight so
-// unintended growth still trips the gate.
-//
-// The request/gzip ceilings were raised for the 2026-07 upstream resync, which
-// adopts upstream's finer-grained chunk graph: startup went 8 -> 20 requests
-// while startup gzip moved only 516.7 -> 541.2 KiB (+4.7%) and the largest JS
-// chunk fell 372 -> 78 KiB. More, smaller parallel chunks is the intended
-// trade; the old 18-request ceiling was calibrated for the pre-resync layout.
-//
-// Raised again for resync step 2 (350 commits, ffec7731a4a -> c3713317b86):
-// upstream web-component and shared-helper code entered the initial graph, so
-// control-ui-foundation split 3 -> 9 chunks (four of them under 3 KiB gzip) and
-// startup gzip moved 542.2 -> 562.1 KiB. No ui/ file changed in that merge --
-// the growth is upstream code reaching the Control UI graph, not fork surface.
-// CSS ceilings raised 78 -> 128 KiB on 2026-08-04. The 78 KiB value was the
-// pre-resync footprint plus headroom, and importing settings.css (85 rules that
-// had never shipped, so every settings surface rendered unstyled) took startup
-// CSS to 77.4 KiB — 614 bytes of headroom, days at the observed rate.
-//
-// Sized from measured growth of ui/src/styles on main, not picked:
-//   2026-02-01  101 KB   11 files
-//   2026-04-01  252 KB   12 files
-//   2026-06-01  509 KB   18 files
-//   2026-07-01  547 KB   18 files
-//   2026-08-04  795 KB   45 files
-// That is +693 KB in six months. Organic Feb->Jul is ~89 KB source/month; the
-// Jul->Aug step of +248 KB is the 2026-08-03 resync landing 27 new stylesheets.
-// Built CSS compresses at ~11% of source, so organic growth is ~9.8 KiB gzip per
-// month and a resync adds ~27 KiB in one step. 128 KiB leaves ~50 KiB over the
-// current 77.4 KiB, about five months of organic growth or three plus a resync.
-//
-// This is deliberately NOT open-ended: the gate exists to make bundle growth a
-// decision rather than an accident, and doubling it again would hide a 50 KiB
-// regression for months. The better long-term shape is the baseline+tolerance
-// mechanism startupJsGzipBytes already uses (config/control-ui-startup-budget-baseline.json
-// plus --update-baseline --reason), which records each intentional step with a
-// justification instead of buying years of silent headroom. Porting CSS onto it
-// is the follow-up; this raise buys room to do that deliberately.
 const controlUiPerformanceBudgets = {
   startupJsRequests: 30,
   // Upstream-calibrated (their new-architecture UI with facade optimization
@@ -752,15 +708,6 @@ function main(argv: string[] = process.argv.slice(2)): void {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
     process.stdout.write(`${result.report}\n`);
-  }
-  if (limitsAreAdvisory()) {
-    reportLimitViolations(
-      result.warnings.map((message) => ({
-        file: "scripts/check-control-ui-performance.mts",
-        title: "Control UI performance warning",
-        message,
-      })),
-    );
   }
   if (!reportOnly) {
     const artifactContractMetrics = new Set([

@@ -1,4 +1,3 @@
-// Non-isolated runner helps execute tests without Vitest isolation.
 import path from "node:path";
 import { inspect } from "node:util";
 import type {
@@ -30,6 +29,7 @@ import {
   trackCustomElementRegistry,
 } from "./jsdom-custom-elements.ts";
 import { repositoryTestApiPublications } from "./repository-test-api-publications.ts";
+import { sqliteTestAgentResources } from "./sqlite-test-close-diagnostic.ts";
 import {
   drainSqliteTestAgentOwner,
   drainSqliteTestSingletons,
@@ -51,8 +51,6 @@ type EvaluatedModules = {
   [RETIRED_TEST_API_EXECUTIONS]?: WeakSet<ModuleExecution>;
 };
 
-// Vitest's public worker type leaves execution entries untyped; mirror the
-// evaluator's external flag without importing an unexported package subpath.
 type ModuleExecution = { external?: boolean };
 type ModuleExecutionInfo = Map<string, ModuleExecution>;
 
@@ -89,8 +87,6 @@ const nativeConsoleMethods = {
   debug: console.debug,
   trace: console.trace,
 };
-// loggingState is keyed off globalThis precisely so it survives module reloads,
-// so vi.resetModules() below cannot undo what a file latched into it.
 const baselineLoggingState = { ...loggingState };
 const nativeTimerGlobals = {
   setTimeout: globalThis.setTimeout,
@@ -116,9 +112,6 @@ function resetEvaluatedModules(
 ) {
   const skipPaths = [/\/vitest\/dist\//, /vitest-virtual-\w+\/dist/u, /@vitest\/dist/u];
   const retainedSqlite = hasRetainedSqliteTestCustody();
-  // Vitest reuses the graph across runner instances. Weak marks prevent a past
-  // execution from owning a later mock-only slot without retaining any records
-  // or changing Vitest's timing/coverage data; each evaluation gets a new record.
   const retiredExecutions = (modules[RETIRED_TEST_API_EXECUTIONS] ??= new WeakSet());
 
   modules.idToModuleMap.forEach((node, modulePath) => {
@@ -126,23 +119,18 @@ function resetEvaluatedModules(
       return;
     }
     const mocked = modulePath.startsWith("mock:") || (node.meta && "mockedModule" in node.meta);
-    // Keep one scheduler/context graph per worker. Roots are disposed before
-    // this reset; re-evaluating Solid would split retained dependency imports.
     if (
       !mocked &&
       /[\\/]node_modules[\\/](?:solid-js|@solidjs[\\/][^\\/]+)[\\/]/u.test(modulePath)
     ) {
       return;
     }
-    // importActual can execute a source then replace its meta with a mock placeholder.
-    // Vitest's evaluator records each execution independently (including native ones),
-    // using the unprefixed id for automocks. Module resets preserve those records.
     const key = repositoryTestApiPublications.get(node.file);
-    const sqliteKey = sqliteTestSingletonPublications.get(node.file);
+    const sqliteKeys = sqliteTestSingletonPublications.get(node.file) ?? [];
     const executionId = node.id.startsWith("mock:") ? node.id.slice(5) : node.id;
     const execution = executions.get(executionId);
     if (
-      (key || (sqliteKey && !retainedSqlite)) &&
+      (key || (sqliteKeys.length > 0 && !retainedSqlite)) &&
       execution &&
       !execution.external &&
       !retiredExecutions.has(execution)
@@ -153,12 +141,12 @@ function resetEvaluatedModules(
       if (key && publication?.configurable && "value" in publication) {
         Reflect.deleteProperty(globalThis, key);
       }
-      if (sqliteKey && !retainedSqlite) {
-        retireSqliteTestSingleton(sqliteKey, testFiles);
+      if (!retainedSqlite) {
+        for (const sqliteKey of sqliteKeys) {
+          retireSqliteTestSingleton(sqliteKey, testFiles);
+        }
       }
     }
-    // Mock metadata owns factories and cached exports after the registry resets.
-    // Retire those nodes while preserving ordinary transformed-code metadata.
     if (mocked) {
       modules.invalidateModule(node);
       node.mockedExports = undefined;
@@ -200,8 +188,6 @@ function customElementTrackingStore(): Record<PropertyKey, unknown> & {
 function installCustomElementTracking(): void {
   const globalStore = customElementTrackingStore();
   const registry = globalStore.customElements;
-  // Re-track when the lane switches back to a fresh jsdom window: the previous
-  // tracking would hold a dead definitions array and stop dropping stale classes.
   if (!registry || globalStore[CUSTOM_ELEMENT_TRACKING]?.registry === registry) {
     return;
   }
@@ -215,12 +201,6 @@ function dropTrackedRepoOwnedCustomElements(): void {
   }
 }
 
-// The shared jsdom window keeps whatever the previous file mounted. Test helpers
-// that look up `document.body.querySelector(...)` then answer the earlier file's
-// leaked dialog instead of the one under test, and focus assertions read its stale
-// activeElement. File-scoped DOM has to die with the file, like the module graph.
-// `document.head` is left alone: externalized dependency styles register once per
-// worker and cannot be replayed.
 function resetSharedDocumentBody(): void {
   const body = (globalThis as { document?: Document }).document?.body;
   if (!body) {
@@ -230,8 +210,6 @@ function resetSharedDocumentBody(): void {
   for (const attribute of body.getAttributeNames()) {
     body.removeAttribute(attribute);
   }
-  // jsdom can retain detached shadow focus even after the fixture removes its DOM.
-  // Focus body to clear it, then blur while focusable to restore fresh-document state.
   body.tabIndex = -1;
   body.focus();
   body.blur();
@@ -249,15 +227,8 @@ function restoreNativeTimerGlobals(): void {
   Object.assign(globalThis, nativeTimerGlobals);
 }
 
-// enableConsoleCapture() swaps every console method for a forwarder and latches
-// routing that production only unwinds at process exit (stdio MCP servers, `--json`
-// one-shot commands), so a shared worker carries both into the next file. That
-// forwarder writes to process.stderr once forceConsoleToStderr is latched, and the
-// next file's console spy then records nothing.
 function restoreConsoleRoutingState(): void {
   Object.assign(console, nativeConsoleMethods);
-  // The EPIPE handlers really are attached to the worker's stdout/stderr; resetting
-  // this flag would let the next enableConsoleCapture() stack a second pair.
   const { streamErrorHandlersInstalled } = loggingState;
   Object.assign(loggingState, baselineLoggingState, { streamErrorHandlersInstalled });
 }
@@ -389,17 +360,11 @@ function resetOpenClawGlobalRunState(): void {
 function resetOpenClawGlobalDiagnosticState(): void {
   const globalStore = globalThis as Record<PropertyKey, unknown>;
   const state = globalStore[DIAGNOSTIC_EVENTS_STATE] as DiagnosticEventsStateForTest | undefined;
-  // The dispatcher intentionally survives module reloads. Mirror isolate mode
-  // without duplicating its private state defaults in the test runner.
   state?.listeners?.clear();
   state?.trustedListeners?.clear();
   state?.toolExecutionListeners?.clear();
   state?.asyncQueue?.splice(0);
   Reflect.deleteProperty(globalStore, DIAGNOSTIC_EVENTS_STATE);
-  // The listener-presence mirror is a separate globalThis record; clearing the
-  // sets above without zeroing it leaves hasInternalDiagnosticEventListeners()
-  // true for the next file (e.g. an import-time registration like
-  // diagnostic-run-activity.ts whose stop handle died with the module registry).
   const presence = globalStore[DIAGNOSTIC_EVENT_LISTENER_PRESENCE] as
     | { internalCount?: number; trustedCount?: number }
     | undefined;
@@ -432,7 +397,6 @@ async function retireSessionMcpRuntimeManager(): Promise<void> {
     const { createAgentCleanupScope } = await vi.importActual<
       typeof import("../src/agents/run-cleanup-timeout.js")
     >("../src/agents/run-cleanup-timeout.js");
-    // Old manager modules and this scope share the process-global outcome carrier.
     const scope = createAgentCleanupScope();
     await scope.run(() => {
       const dispose = manager.disposeAll;
@@ -445,7 +409,6 @@ async function retireSessionMcpRuntimeManager(): Promise<void> {
       throw new Error("MCP test teardown could not confirm cleanup");
     }
   } catch (error) {
-    // Reread after disposal: other cleanup may have retained another owner while we awaited.
     const owners =
       (globalStore[RETAINED_MCP_MANAGERS] as Set<SessionMcpRuntimeManager> | undefined) ??
       new Set();
@@ -458,7 +421,6 @@ async function retireSessionMcpRuntimeManager(): Promise<void> {
   }
 }
 
-// Join the native owner's latest pass, including imports queued while cleanup waits.
 async function drainMockerResolveMocks(mocker: ModuleMocker | undefined): Promise<void> {
   if (!mocker) {
     return;
@@ -474,6 +436,7 @@ async function drainMockerResolveMocks(mocker: ModuleMocker | undefined): Promis
 
 export default class OpenClawNonIsolatedRunner extends TestRunner {
   declare onTaskUpdate: VitestTestRunner["onTaskUpdate"];
+  private reportSqliteCloseWait = false;
 
   override onCollectStart(file: RunnerTestFile) {
     super.onCollectStart(file);
@@ -488,8 +451,11 @@ export default class OpenClawNonIsolatedRunner extends TestRunner {
   override async onBeforeRunTask(test: RunnerTask) {
     restoreRealTimers();
     restoreNativeTimerGlobals();
-    // aroundEach setup and its fixtures run before the first attempt's try hook.
-    await settleSqliteTestAgentCloses();
+    const previous = this.reportSqliteCloseWait;
+    this.reportSqliteCloseWait = test.meta.reportSqliteCloseWait === true;
+    await settleSqliteTestAgentCloses(
+      previous || this.reportSqliteCloseWait ? "before-test" : undefined,
+    );
     await super.onBeforeRunTask(test);
     this.rememberSqliteAgentOwner();
   }
@@ -509,25 +475,14 @@ export default class OpenClawNonIsolatedRunner extends TestRunner {
     );
   }
 
-  // Teardown may only schedule agent database closes (the synchronous test closer does).
-  // Wait for that Worker retirement before each test (onBeforeRunTask) and retry attempt
-  // so a lease release never overlaps later work. Like the file drain, this waits
-  // without a deadline; the no-output watchdog owns real hangs.
   // oxlint-disable-next-line typescript/no-misused-promises -- Vitest awaits this hook; its concrete TestRunner declaration narrows the return to void.
   override async onBeforeTryTask(test: RunnerTask, options: TestTryOptions) {
     restoreRealTimers();
     restoreNativeTimerGlobals();
-    await settleSqliteTestAgentCloses();
+    await settleSqliteTestAgentCloses(this.reportSqliteCloseWait ? "before-attempt" : undefined);
     super.onBeforeTryTask(test, options);
   }
 
-  // Cross-file cleanup lives in onAfterRunFiles, not onAfterRunSuite: vitest
-  // early-returns runSuite for files that failed during collection (and for
-  // skipped file suites) without firing onAfterRunSuite, which used to leave
-  // the crashed file's evaluated real modules cached in the shared worker so
-  // the next file's vi.mock factories silently never applied. The worker loop
-  // calls startTests per file, so this hook runs after every file regardless
-  // of its collect/run outcome.
   // oxlint-disable-next-line typescript/no-misused-promises -- Vitest awaits this hook; its concrete TestRunner declaration narrows the return to void.
   override async onAfterRunFiles(files: RunnerTestFile[]) {
     const testFiles = files
@@ -575,9 +530,11 @@ export default class OpenClawNonIsolatedRunner extends TestRunner {
     clean("Vitest file completion", () => super.onAfterRunFiles(files));
     // Fork: the fork-owned Control UI is Lit; there are no Solid roots to dispose.
     await drain("mock resolution", () => drainMockerResolveMocks(internals.moduleRunner?.mocker));
-    // The last test's scheduled closes must finish before cleanup restores shared state.
-    await settleSqliteTestAgentCloses();
-    // Restore independent file state even when failed cancellation retains the runtime owners.
+    if (!this.config.isolate) {
+      await drain("dynamic imports", () => vi.dynamicImportSettled());
+    }
+    await settleSqliteTestAgentCloses(this.reportSqliteCloseWait ? "after-file" : undefined);
+    this.reportSqliteCloseWait = false;
     const testHome = getSharedTestHome();
     for (const [phase, run] of [
       ["mock restoration", () => vi.restoreAllMocks()],
@@ -628,7 +585,8 @@ export default class OpenClawNonIsolatedRunner extends TestRunner {
     }
     if (!hasRetainedSqliteTestCustody()) {
       const drained = await drain("agent database custody", async () => {
-        if (hasOpenClawAgentDatabaseAsyncResources()) {
+        const resources = sqliteTestAgentResources();
+        if (resources && (resources.active.size > 0 || resources.closing.size > 0)) {
           const { closeOpenClawAgentDatabasesAsync } = await vi.importActual<
             typeof import("../src/state/openclaw-agent-db-lifecycle.js")
           >("../src/state/openclaw-agent-db-lifecycle.js");

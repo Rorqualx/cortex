@@ -7,6 +7,7 @@ type ModelProvidersInput = NonNullable<
 
 export type ConfiguredModelProviderRequest = NonNullable<ModelProvidersInput[string]["request"]>;
 
+/** Shared provider request overrides used by model providers and media/tool providers. */
 export type ConfiguredProviderRequest = Omit<
   ConfiguredModelProviderRequest,
   "allowPrivateNetwork" | "maxConcurrentRequests"

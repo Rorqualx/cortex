@@ -65,7 +65,6 @@ type IncompleteTurnAttempt = Pick<
   | "replayMetadata"
   | "terminal"
   | "toolMetas"
-  | "providerResponseHeaders"
 > &
   Partial<Pick<EmbeddedRunAttemptResult, "acceptedSessionSpawns">>;
 

@@ -15,9 +15,6 @@ function buildBridgeFromPersistedBundledRecord(
   record: InstalledPluginIndexRecord,
   manifest?: PluginManifestRecord,
 ): ExternalizedBundledPluginBridge | null {
-  // Relocation is derived from the previous persisted registry, not a hardcoded
-  // table. A plugin moving from bundled to npm keeps the same plugin id; the old
-  // registry row is the proof that this user actually had it bundled/enabled.
   if (record.origin !== "bundled" || !record.enabled) {
     return null;
   }

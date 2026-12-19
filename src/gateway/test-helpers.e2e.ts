@@ -45,12 +45,10 @@ import { startGatewayServer, type GatewayServer, type GatewayServerOptions } fro
 import { GATEWAY_STARTUP_MUTATED_ENV_KEYS } from "./test-helpers.env.js";
 import { reserveGatewayTestListener, startClaimedGateway } from "./test-helpers.listener.js";
 
-/** Reserve a deterministic free port block for Gateway E2E tests. */
 export async function getGatewayE2ePortBlock(): Promise<number> {
   return await getDeterministicFreePortBlock({ offsets: [0, 1, 2, 3, 4] });
 }
 
-/** Connect a GatewayClient with test defaults and resolve after hello-ok. */
 export async function connectGatewayClient(params: {
   url: string;
   token?: string;
@@ -335,6 +333,7 @@ export async function startGatewayWithClient(
     beforeConnect?: (server: GatewayServer) => void | Promise<void>;
     connectSignal?: AbortSignal;
     sidecarStartup?: GatewayServerOptions["sidecarStartup"];
+    dangerouslyAllowSessionsAsUser?: GatewayServerOptions["dangerouslyAllowSessionsAsUser"];
     hotReloadRecovery?: GatewayServerOptions["hotReloadRecovery"];
     channelAutostartSuppression?: GatewayServerOptions["channelAutostartSuppression"];
     tryRecoverChannelAutostartSuppression?: GatewayServerOptions["tryRecoverChannelAutostartSuppression"];
@@ -367,6 +366,7 @@ export async function startGatewayWithClient(
         auth: params.auth ?? { mode: "token", token: params.token },
         controlUiEnabled: false,
         sidecarStartup: params.sidecarStartup,
+        dangerouslyAllowSessionsAsUser: params.dangerouslyAllowSessionsAsUser,
         hotReloadRecovery: params.hotReloadRecovery,
         channelAutostartSuppression: params.channelAutostartSuppression,
         tryRecoverChannelAutostartSuppression: params.tryRecoverChannelAutostartSuppression,

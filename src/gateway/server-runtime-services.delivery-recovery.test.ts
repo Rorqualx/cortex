@@ -34,9 +34,6 @@ import { activateGatewayScheduledServices } from "./server-runtime-services.js";
 import * as updateRunNotices from "./update-run-notice.runtime.js";
 import { startUpdateRunWatcher } from "./update-run-watcher.js";
 
-vi.mock("../infra/heartbeat-runner-scheduler.js", () => ({
-  startHeartbeatRunner: () => ({ stop() {}, updateConfig() {} }),
-}));
 vi.mock("../sessions/session-upstream-monitor.js", () => ({
   startSessionUpstreamMonitor: () => ({ stop() {} }),
 }));
@@ -59,7 +56,6 @@ afterEach(async () => {
   await watcher?.stop();
   await lifecycle?.stop();
   await services?.stopDeliveryRecovery();
-  services?.heartbeatRunner.stop();
   await scheduler?.stop();
   watcher = undefined;
   services = undefined;
@@ -186,7 +182,7 @@ it("recovers a watcher-owned update notice on its runtime state after ambient ro
     lastError: expect.stringContaining("Synthetic transport did not dispatch"),
   });
   expect(attempts).toEqual([
-    { text: expect.stringContaining("✅ OpenClaw updated"), stateDir: rootA },
+    { text: expect.stringContaining("OpenClaw updated"), stateDir: rootA },
   ]);
   const firstAttempt = expectDefined(attempts[0], "Expected failed transport attempt");
   expect(receipts).toEqual([]);

@@ -40,7 +40,7 @@ var isChatHistoryState = (() => {
       /(^stateRevision$|^pendingInputs$|^sessionInfo$|^commands$)/u,
       /(^pendingInputs$|^sessionInfo$|^commands$)/u,
       /(^items$|^total$|^hasQueuedInput$|^queuedCount$|^nextBefore$)/u,
-      /(^id$|^runId$|^message$|^acceptedAt$|^state$|^queued$|^steerOutcome$|^endCause$|^steerNow$)/u,
+      /(^id$|^runId$|^message$|^acceptedAt$|^state$|^queued$|^steerOutcome$|^stuck$|^endCause$|^steerNow$)/u,
       /(^status$|^reason$)/u,
       /(^status$|^tools$)/u,
       /(^key$|^rowMode$|^sharedFacts$|^sessionId$|^hasMessages$|^lifecycleRevision$|^sessionModelRevision$|^incognito$|^kind$|^label$|^autoLabel$|^icon$|^color$|^channelAvatarUrl$|^boardFace$|^hasBoard$|^boardPresentation$|^displayName$|^titlePending$|^derivedTitle$|^lastMessagePreview$|^lastAssistantMessage$|^channel$|^classification$|^agentId$|^accountId$|^peerKind$|^isMain$|^isBackground$|^isDock$|^chatType$|^activitySummary$|^updatedAt$|^snapshotAt$|^ancestorRevision$|^hiddenFromInvolvingMe$|^archived$|^archivedAt$|^archivedBy$|^archiveReason$|^pinned$|^sidebarRoot$|^pinnedAt$|^snoozedUntil$|^snoozedAt$|^unread$|^lastReadAt$|^markedUnreadAt$|^lastActivityAt$|^lastInteractionAt$|^status$|^backgroundProcessCount$|^waitingForBackgroundProcess$|^yieldWaitReasons$|^lastRunError$|^suppressErrorNotice$|^providerReview$|^lastRunId$|^activeLeafEntryId$|^spawnedBy$|^parentSessionKey$|^parentSessionId$|^controlOwnerSessionKey$|^childOwnerSessionKeys$|^childSessions$|^forkedFromParent$|^spawnDepth$|^subagentRole$|^subagentControlScope$|^swarmGroupId$|^swarm$|^deviceFolder$|^worktree$|^worktreeState$|^repositoryWorkspaceId$|^repository$|^execNode$|^execCwd$|^spawnedWorkspaceDir$|^spawnedCwd$|^projectId$|^workspaceDir$|^cyberAccessProgram$|^permissionMode$|^communication$|^effectiveCommunication$|^sandboxMode$|^nativeRuntimeConsent$|^permissionModePending$|^sessionRoot$|^createdVia$|^createdSurface$|^createdActor$|^owner$|^participants$|^expandedParticipants$|^participantCount$|^visibility$|^sharingRole$|^invitedAccess$|^invitedPermission$|^sendDisabledReason$|^workspaceReadDisabledReason$|^createdAt$|^forkSource$|^previousSessionId$|^inputTokens$|^outputTokens$|^usageReport$|^totalTokens$|^totalTokensFresh$|^contextTokens$|^estimatedCostUsd$|^promptCacheExpiresAt$|^model$|^modelProvider$|^modelDisplayName$|^activeModel$|^activeModelProvider$|^modelOverrideSource$|^toolOverrides$)/u,
@@ -144,6 +144,7 @@ var isChatHistoryState = (() => {
       (value.steerOutcome === void 0 ||
         !("steerOutcome" in value) ||
         check_14(value.steerOutcome)) &&
+      (value.stuck === void 0 || !("stuck" in value) || check_13(value.stuck)) &&
       (value.endCause === void 0 || !("endCause" in value) || check_17(value.endCause)) &&
       (value.steerNow === void 0 || !("steerNow" in value) || check_18(value.steerNow)),
     check_8 = (value) =>

@@ -36,6 +36,7 @@ export {
   isSessionMembersListParams,
   isSessionMemberAddParams,
   isSessionMemberSetAccessParams,
+  isSessionMemberToolGrantRevokeParams,
   isSessionMemberRemoveParams,
   isSessionSuggestionsAddParams,
   isSessionSuggestionsListParams,

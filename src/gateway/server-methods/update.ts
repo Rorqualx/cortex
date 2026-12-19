@@ -44,7 +44,7 @@ import {
   type UpdateRestartSentinelMeta,
   type ForegroundUpdateOrigin,
 } from "../../infra/update-restart-sentinel-payload.js";
-import { renderUpdateRunNotice } from "../../infra/update-run-notice.js";
+import { renderUpdateRunNotice } from "../../infra/update-run-conversation-notice.js";
 import { getUpdateRunAsync as getUpdateRun } from "../../infra/update-run-reader.js";
 import {
   createUpdateRunAsync as createUpdateRun,

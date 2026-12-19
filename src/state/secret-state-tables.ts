@@ -16,6 +16,8 @@ export const STATE_SECRET_TABLE_NAMES = [
   "mcp_oauth_stores",
   "native_hook_relay_bridges",
   "secret_store_entries",
+  "vault_secret",
+  "vault_session",
   "web_push_approval_deliveries",
   "web_push_subscriptions",
   "worker_environment_credentials",

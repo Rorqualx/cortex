@@ -1,5 +1,3 @@
-// Control UI shared URL helpers.
-// Normalizes base paths and avatar URLs for browser/gateway surfaces.
 import { resolveGatewayPublicOrigin } from "../config/gateway-public-origin.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { isRenderableAvatarImageDataUrl } from "../shared/avatar-limits.js";

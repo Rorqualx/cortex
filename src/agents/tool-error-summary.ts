@@ -1,6 +1,9 @@
 import { normalizeOptionalLowercaseString } from "@openclaw/normalization-core/string-coerce";
-import type { FileTarget } from "./tool-mutation.js";
 
+export type FileTarget = {
+  path?: string;
+  oldpath?: string;
+};
 
 export type ProcessTerminalDiagnostic = {
   kind: "process";

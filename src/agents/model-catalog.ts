@@ -276,6 +276,17 @@ function sortModelCatalogEntries(entries: ModelCatalogEntry[]): ModelCatalogEntr
   return entries.map(normalizeCatalogEntryContract).toSorted(compareModelCatalogEntries);
 }
 
+// Fork: best-effort overlay of the live-discovery snapshot; a state-DB issue
+// leaves the catalog as-is.
+async function applyDiscoveredOverlay(models: ModelCatalogEntry[]): Promise<ModelCatalogEntry[]> {
+  try {
+    const { applyDiscoveredCatalogFromState } = await discoveredCatalogLoader.load();
+    return applyDiscoveredCatalogFromState(models);
+  } catch {
+    return models;
+  }
+}
+
 export async function buildPreparedModelCatalogSnapshot(
   params: BuildPreparedModelCatalogParams,
 ): Promise<ModelCatalogSnapshot> {
@@ -505,7 +516,18 @@ export async function buildPreparedModelCatalogSnapshot(
   }
   logStage("configured-models-finalized", `entries=${models.length}`);
 
-  const snapshot = createModelCatalogSnapshot(models, routeVariants, params.providerOutcomes);
+  // Fork: overlay the live-discovery snapshot (auto-populate new models, hide
+  // deprecated) onto the assembled catalog before snapshotting. Deprecated-hidden
+  // entries stay in routeVariants so existing pins keep resolving.
+  const overlaidModels = await applyDiscoveredOverlay(models);
+  mergeCatalogEntries(routeVariants.entries, overlaidModels, {
+    routeVariantIndex: routeVariants.indexByKey,
+  });
+  const snapshot = createModelCatalogSnapshot(
+    overlaidModels,
+    routeVariants,
+    params.providerOutcomes,
+  );
   logStage("complete", `entries=${snapshot.entries.length}`);
   return params.providerOutcomes
     ? {

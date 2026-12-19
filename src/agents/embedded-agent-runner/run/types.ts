@@ -1,5 +1,6 @@
 import type { AgentRunTimeoutPhase } from "@openclaw/normalization-core/agent-run-terminal-outcome";
 import type { FastMode } from "@openclaw/normalization-core/string-coerce";
+import type { HeartbeatToolResponse } from "../../../auto-reply/heartbeat-tool-response.js";
 import type { ThinkLevel } from "../../../auto-reply/thinking.js";
 import type {
   SessionContextBudgetStatus,
@@ -11,6 +12,7 @@ import type { MessagePresentation } from "../../../interactive/payload.js";
 import type { AssistantHistoryMessage, Model } from "../../../llm/types.js";
 import type { CommandQueueTaskDeadline } from "../../../process/command-queue.types.js";
 import type { AccessProgramFallback } from "../../../shared/access-program-notice.js";
+import type { ToolGrantOptions } from "../../../shared/tool-grant.js";
 import type { AcceptedSessionSpawn } from "../../accepted-session-spawn.js";
 import type { AgentHarnessCompletionScope } from "../../agent-harness-completion-scope.js";
 import type { AgentRunAttemptTerminal } from "../../agent-run-terminal-outcome.js";
@@ -106,7 +108,9 @@ export type EmbeddedRunAttemptTrajectoryRecorder = {
   flush: () => Promise<void>;
 };
 
-export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
+type HarnessAttemptBase = Omit<EmbeddedRunAttemptBase, "toolsAllow"> & ToolGrantOptions;
+
+export type EmbeddedRunAttemptParams = HarnessAttemptBase & {
   memoryFlushPin?: import("../session-fork-request.js").SessionForkPin & {
     dispatcher?: "tool-search" | "code-mode";
   };
@@ -367,6 +371,7 @@ export type EmbeddedRunAttemptResult = {
   messagingToolSentMediaUrls: string[];
   messagingToolSentTargets: MessagingToolSend[];
   messagingToolSourceReplyPayloads?: MessagingToolSourceReplyPayload[];
+  heartbeatToolResponse?: HeartbeatToolResponse;
   toolMediaUrls?: string[];
   hostOwnedToolMediaUrls?: string[];
   inspectedImageUrls?: string[];

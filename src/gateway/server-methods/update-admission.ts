@@ -3,6 +3,8 @@ import {
   errorShape,
   validateUpdateRunParams,
 } from "../../../packages/gateway-protocol/src/index.js";
+import { readConfigFileSnapshot } from "../../config/config.js";
+import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { formatInstallOwnerMessage, readInstallOwner } from "../../infra/install-owner.js";
 import { resolveOcmUpdateManager } from "../../infra/ocm-update-client.js";
 import { resolveOpenClawPackageRoot } from "../../infra/openclaw-root.js";
@@ -28,7 +30,6 @@ import { resolveStartupInstallStatus } from "../../infra/update-install-status.j
 import { resolveUpdateInstallSurface } from "../../infra/update-runner-install-surface.js";
 import type { UpdateRequester } from "../../infra/update-requester-authority.js";
 import type { PreparedCommandOwnerAuthority } from "../../auto-reply/command-owner-facts.js";
-import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { isRestartEnabled } from "../../config/commands.flags.js";
 
 export async function admitGatewayUpdateRequest(
@@ -111,7 +112,7 @@ export async function admitGatewayUpdateRequest(
   }
   const run = await manager.start(
     authority.assertCurrent,
-    normalizeUpdateChannel(context.getRuntimeConfig().update?.channel),
+    await readSavedUpdateChannel(context.getRuntimeConfig()),
   );
   respond(true, {
     runId: run.runId,
@@ -129,6 +130,13 @@ export async function admitGatewayUpdateRequest(
     message: "OCM owns this update. Use the Update status view to follow its progress and result.",
   });
   return null;
+}
+
+// `openclaw update --channel` saves the channel just before update.run, often before the
+// config watcher reloads the runtime snapshot, so read the saved file.
+export async function readSavedUpdateChannel(runtimeConfig: OpenClawConfig) {
+  const snapshot = await readConfigFileSnapshot();
+  return normalizeUpdateChannel((snapshot.valid ? snapshot.config : runtimeConfig).update?.channel);
 }
 
 const IMMUTABLE_UPDATE_GUIDANCE =

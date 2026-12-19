@@ -51,6 +51,7 @@ function isDeepEqualConfigValue(a: unknown, b: unknown): boolean {
   return aKeys.every((key) => Object.hasOwn(b, key) && isDeepEqualConfigValue(a[key], b[key]));
 }
 
+/** Builds a merge patch; ID-keyed array mode emits changed fields for upserts. */
 export function createMergePatch(
   base: unknown,
   target: unknown,

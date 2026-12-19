@@ -5,12 +5,12 @@ import type { ViteUserConfig } from "vitest/config";
 // until 85c151fc4c5a restored this file.
 import { nonBrowserTestBasenamePattern } from "./vitest.include-patterns.ts";
 import { createScopedVitestConfig } from "./vitest.scoped-config.ts";
-import { uiIsolatedTestFiles } from "./vitest.ui-isolated-paths.mjs";
+import { getUiIsolatedTestFiles } from "./vitest.ui-isolated-paths.mjs";
 import {
   controlUiE2eTestGlobs,
   controlUiTestGlobs,
-  uiNodeDrivenBrowserTestFiles,
-  uiTimingTestFiles,
+  getUiNodeDrivenBrowserTestFiles,
+  getUiTimingTestFiles,
 } from "./vitest.ui-paths.mjs";
 
 export function createUiVitestConfig(env?: Record<string, string | undefined>): ViteUserConfig {
@@ -20,9 +20,13 @@ export function createUiVitestConfig(env?: Record<string, string | undefined>): 
         pattern.replace(/\*\.test\.tsx?$/u, nonBrowserTestBasenamePattern),
       ),
     ),
-    ...uiNodeDrivenBrowserTestFiles,
+    ...getUiNodeDrivenBrowserTestFiles(),
   ];
-  const exclude = [...controlUiE2eTestGlobs, ...uiIsolatedTestFiles, ...uiTimingTestFiles];
+  const exclude = [
+    ...controlUiE2eTestGlobs,
+    ...getUiIsolatedTestFiles(),
+    ...getUiTimingTestFiles(),
+  ];
   const config = createScopedVitestConfig(includePatterns, {
     environment: "jsdom",
     env,

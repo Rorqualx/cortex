@@ -10,7 +10,10 @@ import { runFsSafeFilesystemTask } from "../infra/fs-safe-filesystem-worker.js";
 import { FsSafeError } from "../infra/fs-safe.js";
 import { resolveUserPath } from "../infra/home-dir.js";
 import { retryAsync } from "../infra/retry.js";
-import { decodeNativeWorkerFailure } from "../infra/worker-native-error.js";
+import {
+  decodeNativeWorkerFailure,
+  encodeNativeWorkerFailure,
+} from "../infra/worker-native-error.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { readWorkspaceEntryNames } from "../memory/root-memory-files.js";
 import { settleCurrentReadPreparations } from "../shared/current-read-authority.js";
@@ -19,10 +22,12 @@ import { getAgentWorkspaceAccess } from "./workspace-access.js";
 import {
   DEFAULT_IDENTITY_FILENAME,
   DEFAULT_MEMORY_FILENAME,
+  DEFAULT_SOUL_FILENAME,
   DEFAULT_USER_FILENAME,
   WORKSPACE_BOOTSTRAP_FILENAMES,
   type WorkspaceBootstrapFile,
   type WorkspaceBootstrapFileName,
+  agentSoulRelativePath,
 } from "./workspace-bootstrap-policy.js";
 import {
   readWorkspaceBootstrapFile,
@@ -31,9 +36,9 @@ import {
 import type {
   WorkspaceFileSourceIdentity,
   WorkspaceFilesystemReadCommand,
+  WorkspaceFilesystemReadReply,
   WorkspaceGuardedReadResult,
 } from "./workspace-filesystem.types.js";
-
 
 const workspaceLogger = createSubsystemLogger("workspace");
 
@@ -87,8 +92,14 @@ export function workspaceFilesShareSourceIdentity(left: object, right: object): 
   );
 }
 
+type WorkspaceFileRead = {
+  filePath: string;
+  workspaceDir: string;
+  rejectAliases?: boolean;
+};
+
 export async function readWorkspaceFileWithGuards(
-  params: WorkspaceFilesystemReadCommand["input"],
+  params: WorkspaceFileRead,
 ): Promise<WorkspaceGuardedReadResult> {
   const access = getAgentWorkspaceAccess(params.workspaceDir);
   if (access) {
@@ -129,47 +140,90 @@ export async function readWorkspaceFileWithGuards(
       return { ok: false, reason: error instanceof RangeError ? "validation" : "io", error };
     }
   }
-  return isMainThread
-    ? await runWorkspaceFilesystemRead(params)
-    : await readLocalWorkspaceFileWithGuards(params);
+  if (!isMainThread) {
+    return readLocalWorkspaceFileWithGuards(params);
+  }
+  const [result] = await runWorkspaceFilesystemReads(
+    params.workspaceDir,
+    [params.filePath],
+    params.rejectAliases,
+  );
+  return result!;
 }
 
-async function runWorkspaceFilesystemRead(
-  input: WorkspaceFilesystemReadCommand["input"],
-  nativeMode = getFsSafeNativeConfig().mode,
-): Promise<WorkspaceGuardedReadResult> {
+async function runWorkspaceFilesystemReads(
+  workspaceDir: string,
+  filePaths: string[],
+  rejectAliases?: boolean,
+): Promise<WorkspaceGuardedReadResult[]> {
+  if (!filePaths.length) {
+    return [];
+  }
   try {
-    const { result } = await runFsSafeFilesystemTask({
+    const { results } = await runFsSafeFilesystemTask({
       type: "workspace-read",
-      nativeMode,
-      input: {
-        filePath: input.filePath,
-        workspaceDir: input.workspaceDir,
-        rejectAliases: input.rejectAliases,
-      },
+      nativeMode: getFsSafeNativeConfig().mode,
+      workspaceDir,
+      filePaths,
+      rejectAliases,
     });
-    if (result.ok) {
-      return result;
-    }
-    const error = result.error === undefined ? undefined : decodeNativeWorkerFailure(result.error);
-    return {
-      ok: false,
-      reason: result.reason,
-      error:
-        result.fsCode && error instanceof Error
-          ? new FsSafeError(result.fsCode, error.message, {
-              cause: error.cause,
-              details: result.details,
-            })
-          : error,
-    };
+    return results.map((result): WorkspaceGuardedReadResult => {
+      if (result.ok) {
+        return result;
+      }
+      const error =
+        result.error === undefined ? undefined : decodeNativeWorkerFailure(result.error);
+      return {
+        ok: false,
+        reason: result.reason,
+        error:
+          result.fsCode && error instanceof Error
+            ? new FsSafeError(result.fsCode, error.message, {
+                cause: error.cause,
+                details: result.details,
+              })
+            : error,
+      };
+    });
   } catch (error) {
-    return { ok: false, reason: error instanceof RangeError ? "validation" : "io", error };
+    return filePaths.map((): WorkspaceGuardedReadResult => ({
+      ok: false,
+      reason: error instanceof RangeError ? "validation" : "io",
+      error,
+    }));
   }
 }
 
+export async function executeWorkspaceFilesystemRead(
+  command: WorkspaceFilesystemReadCommand,
+): Promise<WorkspaceFilesystemReadReply> {
+  const results = await settleCurrentReadPreparations(
+    command.filePaths.map(
+      async (filePath): Promise<WorkspaceFilesystemReadReply["results"][number]> => {
+        const result = await readLocalWorkspaceFileWithGuards({
+          workspaceDir: command.workspaceDir,
+          filePath,
+          rejectAliases: command.rejectAliases,
+        });
+        if (result.ok) {
+          return result;
+        }
+        return {
+          ok: false,
+          reason: result.reason,
+          ...(result.error === undefined ? {} : { error: encodeNativeWorkerFailure(result.error) }),
+          ...(result.error instanceof FsSafeError
+            ? { fsCode: result.error.code, details: result.error.details }
+            : {}),
+        };
+      },
+    ),
+  );
+  return { type: "workspace-read", results };
+}
+
 export async function readLocalWorkspaceFileWithGuards(
-  params: WorkspaceFilesystemReadCommand["input"],
+  params: WorkspaceFileRead,
 ): Promise<WorkspaceGuardedReadResult> {
   try {
     return await retryWorkspaceRead(async () => {
@@ -225,46 +279,86 @@ function isTransientWorkspaceReadError(error: unknown): boolean {
   return error instanceof Error && TRANSIENT_WORKSPACE_READ_MESSAGE.test(error.message);
 }
 
+// Fork: per-agent persona. Picks souls/<id>.md when it is a regular file, else
+// the shared SOUL.md. The read itself stays symlink/hardlink guarded; this only
+// decides which path to read.
+async function resolveAgentSoulFilePath(
+  resolvedDir: string,
+  agentId: string | undefined,
+): Promise<string> {
+  const sharedPath = path.join(resolvedDir, DEFAULT_SOUL_FILENAME);
+  const rel = agentId ? agentSoulRelativePath(agentId) : null;
+  if (!rel) {
+    return sharedPath;
+  }
+  const perAgentPath = path.join(resolvedDir, ...rel.split("/"));
+  try {
+    if ((await syncFs.promises.lstat(perAgentPath)).isFile()) {
+      return perAgentPath;
+    }
+  } catch {
+    // Missing per-agent soul: fall back to the shared SOUL.md.
+  }
+  return sharedPath;
+}
+
+export async function loadWorkspaceBootstrapFiles(
+  dir: string,
+  opts?: { agentId?: string },
+): Promise<WorkspaceBootstrapFile[]>;
 export async function loadWorkspaceBootstrapFiles(
   dir: string,
   names?: readonly WorkspaceBootstrapFileName[],
+): Promise<WorkspaceBootstrapFile[]>;
+export async function loadWorkspaceBootstrapFiles(
+  dir: string,
+  optsOrNames?: { agentId?: string } | readonly WorkspaceBootstrapFileName[],
 ): Promise<WorkspaceBootstrapFile[]> {
   const resolvedDir = resolveUserPath(dir);
+  const names = Array.isArray(optsOrNames)
+    ? (optsOrNames as readonly WorkspaceBootstrapFileName[])
+    : undefined;
+  const agentId = Array.isArray(optsOrNames)
+    ? undefined
+    : (optsOrNames as { agentId?: string } | undefined)?.agentId;
+  // Only a per-agent load waits on a lookup; the shared path keeps reads starting synchronously.
+  const soulFilePath = agentId
+    ? await resolveAgentSoulFilePath(resolvedDir, agentId)
+    : path.join(resolvedDir, DEFAULT_SOUL_FILENAME);
   const access = getAgentWorkspaceAccess(resolvedDir);
-  const entries = WORKSPACE_BOOTSTRAP_FILENAMES.filter(
+  const requested = WORKSPACE_BOOTSTRAP_FILENAMES.filter(
     (name) => names === undefined || names.includes(name),
-  ).map((name) => ({ name, filePath: path.join(resolvedDir, name) }));
-
-  let rootNames: Promise<string[] | undefined> | undefined;
-  const loadedFiles = await settleCurrentReadPreparations(
-    entries.map(async (entry) => {
-      if (
-        !access &&
-        (entry.name === DEFAULT_MEMORY_FILENAME || entry.name === DEFAULT_USER_FILENAME)
-      ) {
-        rootNames ??= readWorkspaceEntryNames(resolvedDir).catch(() => undefined);
-        const namesOnDisk = await rootNames;
-        if (namesOnDisk && !namesOnDisk.includes(entry.name)) {
-          return undefined;
-        }
-      }
-      const loaded = await readWorkspaceFileWithGuards({
-        filePath: entry.filePath,
-        workspaceDir: resolvedDir,
-      });
-      return { entry, loaded };
-    }),
   );
+  const requiresExactName = (name: WorkspaceBootstrapFileName) =>
+    name === DEFAULT_MEMORY_FILENAME || name === DEFAULT_USER_FILENAME;
+  const rootNames =
+    !access && requested.some(requiresExactName)
+      ? await readWorkspaceEntryNames(resolvedDir).catch(() => undefined)
+      : undefined;
+  const entries = requested
+    .filter((name) => !rootNames || !requiresExactName(name) || rootNames.includes(name))
+    .map((name) => ({
+      name,
+      filePath: name === DEFAULT_SOUL_FILENAME ? soulFilePath : path.join(resolvedDir, name),
+    }));
+  const reads =
+    isMainThread && !access && !getAgentWorkspaceAccess(resolvedDir)
+      ? await runWorkspaceFilesystemReads(
+          resolvedDir,
+          entries.map((entry) => entry.filePath),
+        )
+      : await settleCurrentReadPreparations(
+          entries.map(({ filePath }) =>
+            readWorkspaceFileWithGuards({ filePath, workspaceDir: resolvedDir }),
+          ),
+        );
   const result: WorkspaceBootstrapFile[] = [];
-  for (const file of loadedFiles) {
-    if (!file) {
-      continue;
-    }
-    const { entry, loaded } = file;
+  for (const [index, entry] of entries.entries()) {
+    const loaded = reads[index]!;
     if (loaded.ok) {
       result.push(createLoadedWorkspaceBootstrapFile(entry.name, entry.filePath, loaded));
     } else if (isRootFileMissingFailure(loaded)) {
-      if (entry.name === DEFAULT_MEMORY_FILENAME || entry.name === DEFAULT_USER_FILENAME) {
+      if (requiresExactName(entry.name)) {
         continue;
       }
       result.push({ name: entry.name, path: entry.filePath, missing: true });

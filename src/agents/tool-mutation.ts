@@ -11,6 +11,7 @@ import {
   normalizeOptionalString,
 } from "@openclaw/normalization-core/string-coerce";
 import { sha256Hex } from "../infra/crypto-digest.js";
+import type { FileTarget } from "./tool-error-summary.js";
 import { isLikelyMutatingToolName } from "./tool-mutation-names.js";
 import { isAutomationsToolName } from "./tools/automations-tool-name.js";
 import { isComputerObservationAction } from "./tools/computer-tool-shared.js";
@@ -131,10 +132,7 @@ const SHELL_EXPANSION_CHARS = new Set(["$", "*", "?", "[", "]", "{", "}", "~"]);
 // `buildToolActionFingerprint` stores raw path values in a `|`-delimited
 // string, so a path containing `|` could over-match (e.g. `/tmp/a|left` and
 // `/tmp/a|right` would both extract as `path=/tmp/a`).
-export type FileTarget = {
-  path?: string;
-  oldpath?: string;
-};
+export type { FileTarget };
 
 type ToolMutationState = {
   mutatingAction: boolean;
@@ -426,6 +424,7 @@ export function isMutatingToolCall(toolName: string, args: unknown): boolean {
   }
 }
 
+/** Return true only for tool calls whose structured contract proves replay safety. */
 export function isReplaySafeToolCall(toolName: string, args: unknown): boolean {
   const normalized = normalizeLowercaseStringOrEmpty(toolName);
   const record = asRecord(args);
@@ -567,7 +566,7 @@ export function buildToolMutationState(
   maybeOptions?: { ownerKey?: string },
 ): ToolMutationState {
   const meta = typeof metaOrOptions === "string" ? metaOrOptions : undefined;
-  const options = typeof metaOrOptions === "string" ? maybeOptions : metaOrOptions;
+  const options = maybeOptions ?? (typeof metaOrOptions === "object" ? metaOrOptions : undefined);
   const ownerKey = options?.ownerKey;
   // Bind recovery to both the concrete plugin owner and exact call arguments.
   // A different plugin or fact must never clear an unresolved durable-state failure.

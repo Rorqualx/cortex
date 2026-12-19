@@ -16,6 +16,7 @@ import {
 import { ASSISTANT_DISPLAY_CONTENT_FIELD } from "../../shared/assistant-display-content.js";
 import type { ModelFallbackNotice } from "../../shared/model-fallback-notice.js";
 import type { PluginNotice } from "../../shared/plugin-notice.js";
+import type { SkillWorkshopChangeNotice } from "../../shared/skill-workshop-change-notice.js";
 import {
   CRON_DIRECT_DELIVERY_CONTEXT_KIND,
   OPENCLAW_DELIVERY_MIRROR_MODEL,
@@ -115,7 +116,8 @@ type InternalSessionTranscriptDeliveryMirror =
       kind: typeof CRON_DIRECT_DELIVERY_CONTEXT_KIND;
     }
   | PluginNotice
-  | (Pick<ModelFallbackNotice, "kind" | "runId"> & { phase: "retry" })
+  | SkillWorkshopChangeNotice
+  | (Pick<ModelFallbackNotice, "kind" | "runId"> & { phase: "retry" | "speed" })
   | ModelFallbackNotice;
 
 export type SessionTranscriptAssistantMessage = Parameters<SessionManager["appendMessage"]>[0] & {

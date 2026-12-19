@@ -5,6 +5,7 @@ import {
 import { findModelInCatalog } from "../../../agents/model-catalog-lookup.js";
 import type { ModelCatalogEntry } from "../../../agents/model-catalog.types.js";
 import type { ModelFallbackRouteResolution } from "../../../agents/model-fallback.types.js";
+import { resolveModelSizeClass } from "../../../agents/model-profile-size.js";
 import {
   resolveConfiguredThinkingDefault,
   resolveThinkingSelection,
@@ -143,7 +144,7 @@ export function clearRemovedQueuedAuthProfiles(params: {
 }
 
 export function refreshQueuedFollowupSession(params: {
-  key: string;
+  target: SessionTarget;
   previousSessionId?: string;
   nextSessionId?: string;
   nextSessionFile?: string;
@@ -160,7 +161,7 @@ export function refreshQueuedFollowupSession(params: {
     agentRuntime?: string | null;
   };
 }): void {
-  const queue = getExistingFollowupQueue(params.key);
+  const queue = getExistingFollowupQueue(params.target.sessionKey, params.target);
   if (!queue) {
     return;
   }
@@ -244,6 +245,8 @@ export function refreshQueuedFollowupSession(params: {
             profileContext.runtime !== (nextRuntime === "openclaw" ? "embedded" : nextRuntime)) ||
           (params.nextThinking &&
             (profileContext.wireModelId !== nextThinkingModel?.id ||
+              profileContext.modelSizeClass !==
+                resolveModelSizeClass(profileContext.runtime, nextThinkingModel) ||
               prepared?.catalogCanonicalModelId !==
                 readStringValue(nextThinkingModel?.params?.canonicalModelId))))
       ) {

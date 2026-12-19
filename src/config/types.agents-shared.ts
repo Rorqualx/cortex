@@ -13,8 +13,10 @@ export type AgentEmbeddedHarnessConfig = {
   runtime?: string;
 };
 
+/** Runtime selection policy attached to providers, models, and agent defaults. */
 export type AgentRuntimePolicyConfig = NonNullable<z.input<typeof AgentRuntimePolicySchema>>;
 
+/** Per-agent sandbox policy shared by embedded agents and sandbox backends. */
 export type AgentSandboxConfig = NonNullable<z.output<typeof AgentSandboxSchema>> & {
   /** OS-level sandbox (Seatbelt on macOS) for host exec when Docker sandbox is off. */
   osSandbox?: OsSandboxSettings;
