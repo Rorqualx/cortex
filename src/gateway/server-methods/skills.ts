@@ -56,7 +56,6 @@ import { skillsLibraryHandlers } from "./skills-library.js";
 import { skillsRetiredHandlers } from "./skills-retired.js";
 import { buildRemoteAwareWorkspaceSkillStatus, handleSkillsStatus } from "./skills-status.js";
 import { skillsUploadHandlers } from "./skills-upload.js";
-import { skillsWorkshopHandlers } from "./skills-workshop.js";
 import { resolveSkillsAgentWorkspace } from "./skills-workspace-handler.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 import { assertValidParams, defineValidatedGatewayHandler } from "./validation.js";
@@ -213,7 +212,6 @@ function respondSkillForgeError(respond: RespondFn, err: unknown) {
 
 export const skillsHandlers: GatewayRequestHandlers = {
   ...skillsFilesHandlers,
-  ...skillsWorkshopHandlers,
   ...skillsLibraryHandlers,
   ...skillsUploadHandlers,
   ...skillsRetiredHandlers,

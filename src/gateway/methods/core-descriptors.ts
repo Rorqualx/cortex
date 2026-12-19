@@ -741,10 +741,4 @@ export const CORE_GATEWAY_METHOD_SPECS = [
   ["skills.forge.promote", "skills", "operator.admin", "2026.10"],
   ["skills.forge.retire", "skills", "operator.admin", "2026.10"],
   ["skills.forge.telemetry", "skills", "operator.read", "2026.10"],
-  ["skills.workshop.read", "skills", "operator.read", "2026.10"],
-  ["skills.workshop.list", "skills", "operator.read", "2026.10"],
-  ["skills.workshop.changes", "skills", "operator.read", "2026.10"],
-  ["skills.workshop.archive", "skills", "operator.admin", "2026.10"],
-  ["skills.workshop.restore", "skills", "operator.admin", "2026.10"],
-  ["skills.workshop.undo", "skills", "operator.admin", "2026.10"],
 ] as const satisfies readonly CoreGatewayMethodSpecRow[];
