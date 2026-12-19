@@ -205,6 +205,12 @@ export type DraftedSkill = {
    * Absent on heuristic drafts; populated by LLM distillation.
    */
   validationRules?: string[];
+  /**
+   * Repo scope (workspace basename) stamped into the frontmatter from the
+   * capture manifest (QW-4, 2026-12-19). Absent = unscoped = the skill applies
+   * to every workspace (fail-open).
+   */
+  scope?: string;
 };
 
 export async function distillCandidateToStaging(params: {
@@ -242,7 +248,16 @@ export async function distillCandidateToStaging(params: {
   const skillDir = resolveSkillForgeStagedSkillDir({ name, env });
   await fsp.mkdir(skillDir, { recursive: true });
   const skillMdPath = path.join(skillDir, "SKILL.md");
-  const frontmatter = `---\nname: ${name}\ndescription: ${escapeYamlScalar(description)}\n---\n\n`;
+  // QW-4 (2026-12-19): stamp the repo scope from the candidate's capture
+  // manifest so the auto-invoke gate can keep the skill inside its repo.
+  // Cross-capture lanes (tool-shape) and pre-scope/manifest-less captures
+  // stay unscoped — fail-open, they match every workspace.
+  const scope =
+    "captureDir" in candidate ? await resolveCaptureRepoScope(candidate.captureDir) : undefined;
+  const frontmatter =
+    `---\nname: ${name}\ndescription: ${escapeYamlScalar(description)}\n` +
+    (scope ? `scope: ${scope}\n` : "") +
+    `---\n\n`;
   await fsp.writeFile(skillMdPath, `${frontmatter}${body}`, "utf8");
   return {
     name,
@@ -250,10 +265,34 @@ export async function distillCandidateToStaging(params: {
     skillMdPath,
     description,
     distillation: llmResult.status === "ok" ? "llm" : "heuristic",
+    ...(scope ? { scope } : {}),
     ...(structured?.triggerBoundary ? { triggerBoundary: structured.triggerBoundary } : {}),
     ...(structured?.executionSteps ? { executionSteps: structured.executionSteps } : {}),
     ...(structured?.validationRules ? { validationRules: structured.validationRules } : {}),
   };
+}
+
+/**
+ * Repo scope for a distilled skill (QW-4, 2026-12-19): the workspace basename
+ * from the candidate's capture manifest, when recorded and a path-segment-safe
+ * token (no YAML-significant characters — the field round-trips through the
+ * linear frontmatter reader). Missing manifest, missing workspaceDir, or an
+ * unsafe basename → undefined (unscoped, fail-open).
+ */
+async function resolveCaptureRepoScope(captureDir: string): Promise<string | undefined> {
+  try {
+    const raw = await fsp.readFile(path.join(captureDir, "forge-manifest.json"), "utf8");
+    const manifest = JSON.parse(raw) as { workspaceDir?: unknown };
+    const workspaceDir =
+      typeof manifest.workspaceDir === "string" ? manifest.workspaceDir.trim() : "";
+    if (!workspaceDir) {
+      return undefined;
+    }
+    const basename = path.basename(workspaceDir);
+    return /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(basename) ? basename : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function escapeYamlScalar(value: string): string {

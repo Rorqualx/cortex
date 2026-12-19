@@ -16,6 +16,13 @@ export type SkillForgeCaptureManifest = {
   traceId: string;
   sessionId: string;
   sessionKey?: string;
+  /**
+   * Workspace dir the captured session ran in (QW-4, 2026-12-19). Source of
+   * the distilled skill's repo scope — the distiller stamps its basename into
+   * the staged SKILL.md frontmatter so the auto-invoke gate can keep the skill
+   * inside its repo. Absent on pre-scope captures (skills stay unscoped).
+   */
+  workspaceDir?: string;
   eventCount: number;
   runtimeEventCount: number;
   transcriptEventCount: number;

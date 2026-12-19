@@ -58,6 +58,27 @@ describe("installForgeRecoveryHook", () => {
     } as unknown as SkillSnapshot;
   }
 
+  /** Like snapshotWith, but stamps a repo scope into the frontmatter (QW-4). */
+  async function snapshotWithScope(
+    name: string,
+    body: string,
+    scope: string,
+  ): Promise<SkillSnapshot> {
+    const skillDir = path.join(dir, name);
+    await fsp.mkdir(skillDir, { recursive: true });
+    const filePath = path.join(skillDir, "SKILL.md");
+    await fsp.writeFile(
+      filePath,
+      `---\nname: ${name}\ndescription: d\nscope: ${scope}\n---\n\n${body}\n`,
+      "utf8",
+    );
+    return {
+      prompt: "",
+      skills: [],
+      resolvedSkills: [{ name, filePath, baseDir: skillDir, source: "openclaw-skill-forge" }],
+    } as unknown as SkillSnapshot;
+  }
+
   beforeEach(async () => {
     dir = await fsp.mkdtemp(path.join(os.tmpdir(), "forge-hook-"));
   });
@@ -304,5 +325,75 @@ describe("installForgeRecoveryHook", () => {
     // Prior hook's content is kept and the reminder is appended after it.
     expect(text).toContain("prev");
     expect(text).toContain("<system-reminder>");
+  });
+
+  it("does NOT auto-invoke a scoped skill outside its repo (QW-4 2026-12-19)", async () => {
+    const skills = await snapshotWithScope(
+      "forge-recover-exec-via-exec",
+      "Repo-specific recovery.",
+      "openclaw-cron",
+    );
+    const recordUsage = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    installForgeRecoveryHook({
+      agent,
+      skillsSnapshot: {
+        ...skills,
+        skillRoots: {
+          agentWorkspaceDir: "/Users/joe/.openclaw/workspace",
+          executionWorkspaceDir: "/Users/joe/code/mugiwara-kaizoku",
+        },
+      } as SkillSnapshot,
+      recordUsage,
+    });
+
+    const result = await getHook()!(errorContext("exec"));
+    expect(result).toBeUndefined();
+    expect(recordUsage).not.toHaveBeenCalled();
+  });
+
+  it("auto-invokes a scoped skill inside its repo (execution workspace matches)", async () => {
+    const skills = await snapshotWithScope(
+      "forge-recover-exec-via-exec",
+      "Repo-specific recovery.",
+      "openclaw-cron",
+    );
+    const recordUsage = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    installForgeRecoveryHook({
+      agent,
+      skillsSnapshot: {
+        ...skills,
+        skillRoots: {
+          agentWorkspaceDir: "/Users/joe/.openclaw/workspace",
+          executionWorkspaceDir: "/Users/joe/code/claudy/openclaw-cron",
+        },
+      } as SkillSnapshot,
+      recordUsage,
+    });
+
+    const result = await getHook()!(errorContext("exec"));
+    const text = result?.content?.map((c) => (c.type === "text" ? c.text : "")).join("") ?? "";
+    expect(text).toContain("Repo-specific recovery.");
+    expect(recordUsage).toHaveBeenCalledExactlyOnceWith("forge-recover-exec-via-exec");
+  });
+
+  it("does NOT auto-invoke a scoped skill when no workspace is known", async () => {
+    const skills = await snapshotWithScope(
+      "forge-recover-exec-via-exec",
+      "Repo-specific recovery.",
+      "openclaw-cron",
+    );
+    const recordUsage = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    // No skillRoots on the snapshot — the scope cannot be verified, so a
+    // scoped skill stays silent rather than risk firing cross-repo. (Unscoped
+    // skills in this same situation keep firing — covered by every legacy
+    // test above, which passes snapshots without skillRoots.)
+    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage });
+
+    const result = await getHook()!(errorContext("exec"));
+    expect(result).toBeUndefined();
+    expect(recordUsage).not.toHaveBeenCalled();
   });
 });

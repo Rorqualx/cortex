@@ -45,6 +45,7 @@ export async function captureSessionToForge(
       traceId: result.manifest.traceId,
       sessionId: result.manifest.sessionId,
       sessionKey: result.manifest.sessionKey,
+      workspaceDir: params.workspaceDir,
       eventCount: result.manifest.eventCount,
       runtimeEventCount: result.manifest.runtimeEventCount,
       transcriptEventCount: result.manifest.transcriptEventCount,

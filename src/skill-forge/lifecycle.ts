@@ -1,7 +1,11 @@
+import path from "node:path";
 import type { SkillLifecycle } from "./types.js";
 
 /** SKILL.md frontmatter field carrying the promoted-skill lifecycle state. */
 export const SKILL_LIFECYCLE_FIELD = "forge-lifecycle";
+
+/** SKILL.md frontmatter field constraining a forged skill to its source repo (QW-4 2026-12-19). */
+export const SKILL_SCOPE_FIELD = "scope";
 
 /** Ordered lifecycle states for a promoted skill. */
 export const SKILL_LIFECYCLES = [
@@ -45,6 +49,37 @@ export function extractFrontmatterField(content: string, field: string): string 
 /** Lifecycle recorded in a SKILL.md body; absent field resolves to "active". */
 export function readSkillLifecycleFromContent(content: string): SkillLifecycle {
   return parseSkillLifecycle(extractFrontmatterField(content, SKILL_LIFECYCLE_FIELD));
+}
+
+/**
+ * Repo scope recorded in a SKILL.md body; absent or blank field resolves to
+ * undefined (the skill is unscoped and applies everywhere).
+ */
+export function readSkillScopeFromContent(content: string): string | undefined {
+  const value = (extractFrontmatterField(content, SKILL_SCOPE_FIELD) ?? "").trim();
+  return value.length > 0 ? value : undefined;
+}
+
+/**
+ * Auto-invoke scope gate (QW-4, 2026-12-19): a skill distilled inside one repo
+ * must not auto-fire in another. Fail-open by absence — an unscoped skill
+ * (every pre-scope promotion) matches every workspace, so the gate can never
+ * silence the existing recovery pool. A scoped skill with no known workspace
+ * does NOT match (cannot verify → never fires cross-repo). The workspace
+ * matches when the scope token equals any of its path segments (basename
+ * included), covering nested checkouts that share the repo directory name.
+ */
+export function matchesSkillScope(
+  scope: string | undefined,
+  workspaceDir: string | undefined,
+): boolean {
+  if (scope === undefined) {
+    return true;
+  }
+  if (workspaceDir === undefined || workspaceDir.length === 0) {
+    return false;
+  }
+  return workspaceDir.split(path.sep).some((segment) => segment === scope);
 }
 
 /**

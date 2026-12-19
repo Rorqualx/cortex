@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  SKILL_SCOPE_FIELD,
   SKILL_LIFECYCLE_FIELD,
   extractFrontmatterField,
   isAutoInvocableLifecycle,
+  matchesSkillScope,
   parseSkillLifecycle,
+  readSkillScopeFromContent,
   readSkillLifecycleFromContent,
   stampSkillLifecycleInFrontmatter,
 } from "./lifecycle.js";
@@ -56,5 +59,34 @@ describe("skill lifecycle helpers", () => {
     expect(isAutoInvocableLifecycle("stable")).toBe(true);
     expect(isAutoInvocableLifecycle("trial")).toBe(false);
     expect(isAutoInvocableLifecycle("retired")).toBe(false);
+  });
+});
+
+describe("skill scope helpers (QW-4 2026-12-19)", () => {
+  it("reads the scope from frontmatter content, defaulting to undefined", () => {
+    expect(readSkillScopeFromContent(BASE)).toBeUndefined();
+    expect(readSkillScopeFromContent("no frontmatter at all")).toBeUndefined();
+    const scoped = BASE.replace(
+      "description: Recover from exec failures\n",
+      "description: Recover from exec failures\nscope: openclaw-cron\n",
+    );
+    expect(readSkillScopeFromContent(scoped)).toBe("openclaw-cron");
+    expect(extractFrontmatterField(scoped, SKILL_SCOPE_FIELD)).toBe("openclaw-cron");
+    // Blank value resolves to undefined (unscoped), not an empty token.
+    expect(readSkillScopeFromContent("---\nname: x\nscope:   \n---\n\nBody\n")).toBeUndefined();
+  });
+
+  it("matchesSkillScope is fail-open only on absent scope", () => {
+    // Absent scope matches everything (pre-scope skills keep firing).
+    expect(matchesSkillScope(undefined, "/repos/other-repo")).toBe(true);
+    expect(matchesSkillScope(undefined, undefined)).toBe(true);
+    // Scoped skill matches its own repo — basename and nested segments.
+    expect(matchesSkillScope("openclaw-cron", "/Users/joe/code/claudy/openclaw-cron")).toBe(true);
+    expect(matchesSkillScope("claudy", "/Users/joe/code/claudy/openclaw-cron")).toBe(true);
+    // Scoped skill does NOT match another repo.
+    expect(matchesSkillScope("openclaw-cron", "/Users/joe/code/mugiwara-kaizoku")).toBe(false);
+    // Scoped skill with no known workspace never fires (never cross-repo).
+    expect(matchesSkillScope("openclaw-cron", undefined)).toBe(false);
+    expect(matchesSkillScope("openclaw-cron", "")).toBe(false);
   });
 });

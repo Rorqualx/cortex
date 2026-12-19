@@ -11,6 +11,8 @@ import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 import {
   isAutoInvocableLifecycle,
   readSkillLifecycleFromContent,
+  matchesSkillScope,
+  readSkillScopeFromContent,
 } from "../../../skill-forge/lifecycle.js";
 import { recordSkillUsage } from "../../../skill-forge/telemetry.js";
 import type { SkillSnapshot } from "../../../skills/types.js";
@@ -120,6 +122,11 @@ export function installForgeRecoveryHook(params: {
   if (recoverySkills.length === 0) {
     return;
   }
+  // QW-4 (2026-12-19) scope gate workspace: where the agent executes now.
+  // Prefer the execution workspace; fall back to the agent workspace.
+  const workspaceDir =
+    params.skillsSnapshot?.skillRoots?.executionWorkspaceDir ??
+    params.skillsSnapshot?.skillRoots?.agentWorkspaceDir;
   const recordUsage =
     params.recordUsage ??
     ((name: string): void => {
@@ -175,6 +182,12 @@ export function installForgeRecoveryHook(params: {
       // resolved but never auto-invoked; an absent marker backfills to
       // "active" so pre-existing promoted skills keep firing.
       if (!isAutoInvocableLifecycle(readSkillLifecycleFromContent(content))) {
+        return hookResult;
+      }
+      // QW-4 (2026-12-19) scope gate: a skill distilled inside one repo must
+      // not auto-fire in another. Absent scope matches every workspace
+      // (fail-open); a scoped skill with no known workspace never fires.
+      if (!matchesSkillScope(readSkillScopeFromContent(content), workspaceDir)) {
         return hookResult;
       }
       body = stripFrontmatter(content);

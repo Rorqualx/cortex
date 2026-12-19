@@ -187,4 +187,70 @@ describe("distillCandidateToStaging", () => {
     expect(content).toContain("3. `edit_file`");
     expect(content).toContain("4 captured sessions");
   });
+
+  it("stamps the repo scope from the capture manifest (QW-4 2026-12-19)", async () => {
+    // A real capture dir with a forge-manifest.json recording the workspace.
+    const captureDir = path.join(stateDir, "capture-scope-1");
+    await fsp.mkdir(captureDir, { recursive: true });
+    await fsp.writeFile(
+      path.join(captureDir, "forge-manifest.json"),
+      JSON.stringify({ workspaceDir: "/Users/joe/code/claudy/openclaw-cron" }),
+      "utf8",
+    );
+    const candidate: Candidate = {
+      lane: "error-recovery",
+      successScore: 1,
+      candidateId: "c".repeat(16),
+      captureDir,
+      toolSequence: ["exec"],
+      failingTool: "exec",
+      recoveringTool: "exec",
+      rationale: "r",
+    };
+    const result = await distillCandidateToStaging({
+      candidate,
+      env: { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" },
+    });
+    expect(result.scope).toBe("openclaw-cron");
+    const content = await fsp.readFile(result.skillMdPath, "utf8");
+    expect(content).toContain("scope: openclaw-cron");
+    // The scope line sits inside the frontmatter block, before the closing ---.
+    expect(content.indexOf("scope: openclaw-cron")).toBeLessThan(content.indexOf("\n---\n", 3));
+  });
+
+  it("leaves the skill unscoped without a manifest, an unrecorded workspace, or an unsafe basename", async () => {
+    for (const workspaceDir of [
+      undefined, // manifest without a workspaceDir (pre-scope capture)
+      "", // blank workspaceDir
+      "/tmp/repo with spaces", // basename unsafe for the linear frontmatter reader
+    ]) {
+      const captureDir = path.join(stateDir, `capture-${Math.random().toString(36).slice(2)}`);
+      await fsp.mkdir(captureDir, { recursive: true });
+      if (workspaceDir !== undefined) {
+        await fsp.writeFile(
+          path.join(captureDir, "forge-manifest.json"),
+          JSON.stringify({ workspaceDir }),
+          "utf8",
+        );
+      }
+      const candidate: Candidate = {
+        lane: "explicit",
+        successScore: 1,
+        candidateId: Math.random().toString(16).slice(2, 18),
+        captureDir,
+        toolSequence: ["read_file"],
+        matchedPhrase: "make a skill",
+        promptExcerpt: "make a skill",
+        rationale: "r",
+      };
+      const result = await distillCandidateToStaging({
+        candidate,
+        env: { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" },
+      });
+      expect(result.scope).toBeUndefined();
+      const content = await fsp.readFile(result.skillMdPath, "utf8");
+      expect(content).not.toMatch(/^scope:/mu);
+      expect(content).not.toContain("\nscope:");
+    }
+  });
 });

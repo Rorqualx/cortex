@@ -77,6 +77,9 @@ describe("captureSessionToForge", () => {
       traceId: "trace-1",
       sessionId: "sess-1",
       sessionKey: "agent:main:main",
+      // QW-4 (2026-12-19): the capture workspace is recorded for the distiller's
+      // repo-scope stamp.
+      workspaceDir: "/workspace",
       eventCount: 12,
       runtimeEventCount: 4,
       transcriptEventCount: 8,
