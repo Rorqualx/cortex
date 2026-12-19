@@ -76,8 +76,23 @@ else
     echo "MERGE-OK (ff): main @ $(git rev-parse --short HEAD)."
     merged_today=1
   elif git merge --no-edit cron-work >"$errlog" 2>&1; then
-    echo "MERGE-OK (merge commit): main @ $(git rev-parse --short HEAD)."
-    merged_today=1
+    # merge=ours drop guard: on a both-sides-modified protected path,
+    # merge=ours silently keeps OUR side and discards today's cron work
+    # (2026-12-12 class — fbbbde809622 lost the ARCH-1 promotedFacts impl
+    # while its tests landed, pre-redding memory-l3 for a week+).
+    droplog="$(mktemp)"
+    if node "$SCRIPT_DIR/merge-ours-drop-guard.mjs" HEAD --theirs cron-work >"$droplog" 2>&1; then
+      echo "MERGE-OK (merge commit): main @ $(git rev-parse --short HEAD)."
+      merged_today=1
+    else
+      # Undo the merge, preserve today's work durably, fail the deploy.
+      # The guard report names the exact paths (restore them, then retry).
+      git reset --hard ORIG_HEAD >/dev/null 2>&1 || git reset --hard HEAD^ >/dev/null 2>&1 || true
+      preserve_cron_work "MERGE-DEFER: merge=ours drop guard tripped; main left intact;"
+      echo "merge-ours drop guard report:"
+      sed 's/^/  /' "$droplog"
+    fi
+    rm -f "$droplog"
   else
     # Conflict: abort to leave main intact, then preserve the work durably.
     git merge --abort 2>/dev/null || true
