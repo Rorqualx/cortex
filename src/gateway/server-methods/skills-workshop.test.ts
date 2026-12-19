@@ -114,10 +114,10 @@ describe("skills.workshop gateway methods", () => {
     ["skills.workshop.restore", { name: "deploy-notes" }],
     ["skills.workshop.undo", { runId: "skill-workshop-review:1" }],
   ])("refuses %s once the requester loses authority after admission", async (method, params) => {
-    const client = { invalidated: false };
+    const request = new AbortController();
     // The library calls assertLive right before its final file effect.
     const revokeThenCommit = async (ctx: { assertLive: () => void }) => {
-      client.invalidated = true;
+      request.abort(new Error("Gateway requester authority changed"));
       ctx.assertLive();
       return change;
     };
@@ -127,7 +127,7 @@ describe("skills.workshop gateway methods", () => {
 
     await expect(
       callGatewayHandler(skillsWorkshopHandlers, method, params, {
-        client: client as never,
+        signal: request.signal,
         context,
       }),
     ).rejects.toThrow("Gateway requester authority changed");

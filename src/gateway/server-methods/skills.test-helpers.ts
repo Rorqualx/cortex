@@ -27,6 +27,7 @@ export async function callGatewayHandler(
   options: {
     client?: GatewayClient | null;
     context?: Partial<GatewayRequestContext>;
+    signal?: AbortSignal;
   } = {},
 ): Promise<CapturedGatewayResponse> {
   let ok: boolean | null = null;
@@ -43,6 +44,7 @@ export async function callGatewayHandler(
     params,
     req: {} as never,
     client: options.client ?? null,
+    signal: options.signal,
     isWebchatConnect: () => false,
     context: { ...baseContext, ...options.context } as GatewayRequestContext,
     respond: (success, result, err) => {
