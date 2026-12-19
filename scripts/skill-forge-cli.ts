@@ -1,13 +1,13 @@
 #!/usr/bin/env -S node --import tsx
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { loadWorkspaceSkillEntries } from "../src/agents/skills/workspace.ts";
 import { captureSessionToForge } from "../src/skill-forge/capture.ts";
 import { resolveSkillForgeRoot, resolveSkillForgeSessionsDir } from "../src/skill-forge/paths.ts";
 import { runForgePipeline } from "../src/skill-forge/pipeline.ts";
 import { runDecaySweep } from "../src/skill-forge/promoter.ts";
 import { listTelemetryEntries } from "../src/skill-forge/telemetry.ts";
 import { parseTrajectoryLine } from "../src/skill-forge/watcher.ts";
+import { loadWorkspaceSkillEntries } from "../src/skills/loading/workspace.ts";
 
 const HELP = `
 openclaw skill-forge cli (demo launcher)
