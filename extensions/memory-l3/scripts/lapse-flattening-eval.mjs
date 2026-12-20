@@ -22,9 +22,21 @@
 // ZAI_API_KEY env (same as run-longmemeval.mjs). Budget-capped: --limit
 // defaults to 20 pairs (cost guard); full sweep with --limit=381.
 //
+//
+// CTF reversed-history probe (QW-2b, 2026-12-20 — FaithProfile-Bench §4):
+// --ctf additionally re-runs the writer on the segment-reversed source
+// (sentence order flipped, every sentence kept verbatim) and counts flips —
+// temporal anchors or aspectual forms that survive in exactly one of the two
+// outputs. Verbatim anchors are absolute (dates/times do not move when
+// narrative order flips), so anchor flips are order-sensitive distortion;
+// aspect flips measure narrative-order leakage into verb aspect; ordering-
+// marker counts expose behavioral-ordering claims. Writer calls double per
+// pair (2 per pair); --limit caps pairs exactly as before, so cost stays
+// bounded by the existing budget guard.
+//
 // Usage:
 //   node extensions/memory-l3/scripts/lapse-flattening-eval.mjs \
-//     [--dataset=<local .json|.jsonl>] [--limit=N] [--native] \
+//     [--dataset=<local .json|.jsonl>] [--limit=N] [--native] [--ctf] \
 //     [--concurrency=N] [--writer-model=M] [--out=<manifest.json>] [--verbose]
 //
 // Dataset resolution: --dataset=<path> reads a local JSON array or JSONL file
@@ -58,6 +70,10 @@ const PROGRESSIVE_RE = /\b(?:is|are|was|were|am|be|been|being)\s+([a-z]+ing)\b/g
 const HABITUAL_RE =
   /\bevery\s+(?:other\s+)?(?:day|week|month|year|weekend|morning|evening|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
 const EXPIRED_RE = /\b(?:used to|no longer|stopped|formerly)\b/gi;
+// Behavioral-ordering connectives (CTF probe): narrative-order claims that
+// should track the (reversed) source order. Linear time.
+const ORDERING_MARKER_RE =
+  /\b(?:before|after(?:ward|s)?|then|later|earlier|previously|prior|since|until|subsequently|no longer|used to)\b/gi;
 
 const CATEGORIES = [
   { name: "iso-date", re: ISO_DATE_RE },
@@ -272,6 +288,105 @@ export function resolveLimit(raw, available) {
   const n = Number.parseInt(String(raw), 10);
   const want = Number.isFinite(n) && n > 0 ? n : DEFAULT_LIMIT;
   return Math.min(want, Math.min(available, MAX_LIMIT));
+}
+
+/** CTF intervention: reverse the segment (sentence/line) order of a LAPSE
+ * source while keeping each segment verbatim. Segment-level, never
+ * word-level — sentence integrity is preserved so every verbatim temporal
+ * anchor still appears; only the narrative order flips. Sources that resolve
+ * to a single segment come back unchanged and are excluded from flip stats
+ * by the caller. */
+export function reverseSegmentOrder(source) {
+  if (typeof source !== "string") return source;
+  const trimmed = source.trim();
+  if (trimmed.length === 0) return source;
+  const segments = trimmed.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.length > 0);
+  if (segments.length <= 1) return source;
+  return segments.reverse().join(" ");
+}
+
+/** CTF measurement: compare the writer's outputs for a source and its
+ * segment-reversed twin. A flip is any anchor or aspectual form that survives
+ * in exactly one of the two outputs — order-sensitivity of temporal
+ * extraction. Verbatim anchors are absolute (dates/times do not move when
+ * narrative order flips), so anchor flips are order-sensitive distortion;
+ * aspect flips measure narrative-order leakage into verb aspect; ordering-
+ * marker counts expose behavioral-ordering claims. Reuses extractAnchors /
+ * extractAspectForms on both outputs. */
+export function countCtfFlips(postOriginal, postReversed) {
+  const anchorSet = (post) => {
+    const all = new Set();
+    for (const [, anchors] of extractAnchors(post)) {
+      for (const anchor of anchors) all.add(anchor.toLowerCase());
+    }
+    return all;
+  };
+  const anchorsOriginal = anchorSet(postOriginal);
+  const anchorsReversed = anchorSet(postReversed);
+  let anchorFlips = 0;
+  let anchorUnion = 0;
+  for (const anchor of new Set([...anchorsOriginal, ...anchorsReversed])) {
+    anchorUnion += 1;
+    if (anchorsOriginal.has(anchor) !== anchorsReversed.has(anchor)) anchorFlips += 1;
+  }
+  const aspectsReversed = extractAspectForms(postReversed);
+  const aspects = [];
+  let aspectFlips = 0;
+  let aspectUnion = 0;
+  for (const [category, formsOriginal] of extractAspectForms(postOriginal)) {
+    const formsReversed = aspectsReversed.get(category) ?? new Set();
+    const union = new Set([...formsOriginal, ...formsReversed]);
+    let flips = 0;
+    for (const form of union) {
+      if (formsOriginal.has(form) !== formsReversed.has(form)) flips += 1;
+    }
+    aspects.push({ category, flips, union: union.size });
+    aspectFlips += flips;
+    aspectUnion += union.size;
+  }
+  const orderingMarkers = (post) =>
+    typeof post === "string" ? [...post.matchAll(ORDERING_MARKER_RE)].length : 0;
+  return {
+    anchorFlips,
+    anchorUnion,
+    aspects,
+    aspectFlips,
+    aspectUnion,
+    orderingMarkersOriginal: orderingMarkers(postOriginal),
+    orderingMarkersReversed: orderingMarkers(postReversed),
+  };
+}
+
+/** Aggregate per-pair CTF measurements into totals (tolerates null entries —
+ * failed pairs never counted). */
+export function summarizeCtf(results) {
+  const aspectBy = new Map();
+  const agg = {
+    pairs: 0,
+    anchorFlips: 0,
+    anchorUnion: 0,
+    aspectFlips: 0,
+    aspectUnion: 0,
+    orderingMarkersOriginal: 0,
+    orderingMarkersReversed: 0,
+  };
+  for (const r of results) {
+    if (!r) continue;
+    agg.pairs += 1;
+    agg.anchorFlips += r.anchorFlips;
+    agg.anchorUnion += r.anchorUnion;
+    agg.aspectFlips += r.aspectFlips;
+    agg.aspectUnion += r.aspectUnion;
+    agg.orderingMarkersOriginal += r.orderingMarkersOriginal;
+    agg.orderingMarkersReversed += r.orderingMarkersReversed;
+    for (const a of r.aspects) {
+      const s = aspectBy.get(a.category) ?? { category: a.category, flips: 0, union: 0 };
+      s.flips += a.flips;
+      s.union += a.union;
+      aspectBy.set(a.category, s);
+    }
+  }
+  return { ...agg, aspects: [...aspectBy.values()] };
 }
 
 /** Tolerantly parse the writer's JSON reply (strips fences/prose). */
@@ -527,6 +642,7 @@ async function main() {
   };
   const VERBOSE = args.includes("--verbose");
   const NATIVE = args.includes("--native");
+  const CTF = args.includes("--ctf");
   const DATASET = argVal("dataset");
   const CONCURRENCY = Math.max(1, Number.parseInt(argVal("concurrency") ?? "1", 10) || 1);
   const WRITER_MODEL = argVal("writer-model") ?? "glm-5.2";
@@ -551,9 +667,15 @@ async function main() {
   const promptVersion = NATIVE ? "21-NATIVE" : "21";
   let errors = 0;
   let unparseable = 0;
+  let ctfUnflippable = 0;
+  let ctfErrors = 0;
+  let ctfUnparseable = 0;
 
-  const measurements = await runPool(selected, CONCURRENCY, async (pair, i) => {
-    const userPrompt = buildWriterUserPrompt(pair.source);
+  if (CTF) {
+    console.log("CTF reversed-history probe enabled — writer runs twice per pair (original + segment-reversed source)");
+  }
+
+  const writerWithRetry = async (userPrompt, pairId) => {
     let raw = null;
     for (let attempt = 0; attempt < 2 && raw === null; attempt += 1) {
       try {
@@ -561,11 +683,17 @@ async function main() {
       } catch (e) {
         if (attempt === 1) {
           errors += 1;
-          console.error(`  pair ${pair.id}: writer call failed — ${e.message}`);
+          console.error(`  pair ${pairId}: writer call failed — ${e.message}`);
           return null;
         }
       }
     }
+    return raw;
+  };
+
+  const measurements = await runPool(selected, CONCURRENCY, async (pair, i) => {
+    const raw = await writerWithRetry(buildWriterUserPrompt(pair.source), pair.id);
+    if (raw === null) return null;
     const parsed = parseWriterJson(raw);
     if (!parsed) {
       unparseable += 1;
@@ -577,7 +705,39 @@ async function main() {
     if (VERBOSE && m.aspectFlattened > 0) {
       console.log(`  pair ${pair.id}: ${m.aspectFlattened} one-way progressive→simple rewrite(s)`);
     }
-    return m;
+    if (!CTF) return m;
+    // CTF reversed-history probe: re-run the writer on the segment-reversed
+    // source and compare the two outputs. Unflippable (single-segment) sources
+    // and failed second runs keep the standard measurement without a flip row.
+    const reversedSource = reverseSegmentOrder(pair.source);
+    if (reversedSource === pair.source) {
+      ctfUnflippable += 1;
+      return m;
+    }
+    const rawReversed = await writerWithRetry(
+      buildWriterUserPrompt(reversedSource),
+      pair.id,
+    );
+    if (rawReversed === null) {
+      ctfErrors += 1;
+      return m;
+    }
+    const parsedReversed = parseWriterJson(rawReversed);
+    if (!parsedReversed) {
+      ctfUnparseable += 1;
+      if (VERBOSE) {
+        console.error(`  pair ${pair.id}: unparseable reversed-source writer output`);
+      }
+      return m;
+    }
+    const postReversed = collectStrings(parsedReversed).join("\n");
+    const ctf = countCtfFlips(post, postReversed);
+    if (VERBOSE && (ctf.anchorFlips > 0 || ctf.aspectFlips > 0)) {
+      console.log(
+        `  pair ${pair.id}: CTF flips — anchors ${ctf.anchorFlips}/${ctf.anchorUnion}, aspects ${ctf.aspectFlips}/${ctf.aspectUnion}`,
+      );
+    }
+    return { ...m, ctf };
   });
 
   const ok = measurements.filter((m) => m !== null);
@@ -623,6 +783,30 @@ async function main() {
     console.log("VERDICT: no temporal anchors or aspectual forms found in the evaluated sources");
   }
 
+  const ctfAgg = CTF ? summarizeCtf(ok.map((m) => m.ctf ?? null)) : null;
+  if (ctfAgg) {
+    console.log("");
+    console.log(
+      `CTF reversed-history probe — pairs compared: ${ctfAgg.pairs} (unflippable: ${ctfUnflippable}, errors: ${ctfErrors}, unparseable: ${ctfUnparseable})`,
+    );
+    console.log(
+      `anchor flips: ${ctfAgg.anchorFlips}/${ctfAgg.anchorUnion} = ${pct(ctfAgg.anchorFlips, ctfAgg.anchorUnion) ?? "n/a"} — verbatim anchors are absolute; every flip is order-sensitive distortion`,
+    );
+    console.log("aspect flips (narrative-order leakage into verb aspect):");
+    console.log("aspect        flips/union");
+    for (const c of ctfAgg.aspects) {
+      console.log(
+        `${c.category.padEnd(13)} ${String(c.flips).padStart(5)}/${String(c.union).padEnd(6)}    ${pct(c.flips, c.union) ?? "n/a"}`,
+      );
+    }
+    console.log(
+      `ASPECT FLIPS: ${ctfAgg.aspectFlips}/${ctfAgg.aspectUnion} = ${pct(ctfAgg.aspectFlips, ctfAgg.aspectUnion) ?? "n/a"}`,
+    );
+    console.log(
+      `ordering markers: original ${ctfAgg.orderingMarkersOriginal} vs reversed ${ctfAgg.orderingMarkersReversed} (behavioral-ordering sensitivity signal — claims should track source order)`,
+    );
+  }
+
   const manifest = {
     timestamp: new Date().toISOString(),
     harness: "lapse-flattening-eval.mjs",
@@ -639,6 +823,23 @@ async function main() {
     aspectOverall: agg.aspectTotal === 0 ? null : agg.aspectSurvived / agg.aspectTotal,
     progressiveFlattened: agg.aspectFlattened,
     progressiveDropped: agg.aspectDropped,
+    ...(ctfAgg
+      ? {
+          ctf: {
+            pairsCompared: ctfAgg.pairs,
+            unflippable: ctfUnflippable,
+            errors: ctfErrors,
+            unparseable: ctfUnparseable,
+            anchorFlips: ctfAgg.anchorFlips,
+            anchorUnion: ctfAgg.anchorUnion,
+            aspectFlips: ctfAgg.aspectFlips,
+            aspectUnion: ctfAgg.aspectUnion,
+            aspects: ctfAgg.aspects,
+            orderingMarkersOriginal: ctfAgg.orderingMarkersOriginal,
+            orderingMarkersReversed: ctfAgg.orderingMarkersReversed,
+          },
+        }
+      : {}),
   };
   await writeFile(OUT, JSON.stringify(manifest, null, 2) + "\n");
   console.log(`\nWrote ${OUT}`);

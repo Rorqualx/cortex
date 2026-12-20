@@ -5,13 +5,16 @@ import { describe, expect, it } from "vitest";
 import {
   classifyLostParticiple,
   collectStrings,
+  countCtfFlips,
   countOneWayFlattening,
   extractAnchors,
   extractAspectForms,
   parseLapseRow,
   parseWriterJson,
   resolveLimit,
+  reverseSegmentOrder,
   summarize,
+  summarizeCtf,
 } from "./lapse-flattening-eval.mjs";
 
 // LAPSE flattening regression eval (QW-1, 2026-12-05): pure-helper unit tests
@@ -185,6 +188,88 @@ describe("resolveLimit", () => {
   it("clamps to the available pair count", () => {
     expect(resolveLimit(381, 50)).toBe(50);
     expect(resolveLimit(30, 381)).toBe(30);
+  });
+});
+
+describe("reverseSegmentOrder (CTF intervention)", () => {
+  it("reverses sentence order while keeping each sentence verbatim", () => {
+    const source =
+      "She moved to Denver in 2019. She is migrating the database this week. She used to run every Tuesday.";
+    expect(reverseSegmentOrder(source)).toBe(
+      "She used to run every Tuesday. She is migrating the database this week. She moved to Denver in 2019.",
+    );
+  });
+
+  it("reverses newline-separated segments (event lines) verbatim", () => {
+    expect(reverseSegmentOrder("first event on 2026-08-16\nsecond event at 9:30")).toBe(
+      "second event at 9:30 first event on 2026-08-16",
+    );
+  });
+
+  it("returns single-segment and non-string sources unchanged (unflippable)", () => {
+    expect(reverseSegmentOrder("one sentence only")).toBe("one sentence only");
+    expect(reverseSegmentOrder("")).toBe("");
+    expect(reverseSegmentOrder(null)).toBe(null);
+    expect(reverseSegmentOrder(undefined)).toBe(undefined);
+  });
+});
+
+describe("countCtfFlips (reversed-history probe)", () => {
+  it("reports zero flips when both outputs preserve the same anchors and aspects", () => {
+    const a = "is migrating the database every Tuesday; deadline 2026-08-16 at 9:30";
+    const b = "deadline 2026-08-16 at 9:30; is migrating the database every Tuesday";
+    const c = countCtfFlips(a, b);
+    expect(c.anchorFlips).toBe(0);
+    expect(c.anchorUnion).toBe(2); // 2026-08-16, 9:30
+    expect(c.aspectFlips).toBe(0);
+    expect(c.aspectUnion).toBe(2); // migrating (progressive), every tuesday (habitual)
+    expect(c.aspects.find((x) => x.category === "progressive")!.union).toBe(1);
+  });
+
+  it("counts an anchor surviving in only one output as one flip", () => {
+    const c = countCtfFlips("meeting 2026-08-16 and 9:30", "meeting 2026-08-16 only");
+    expect(c.anchorUnion).toBe(2);
+    expect(c.anchorFlips).toBe(1); // 9:30 lost under the reversed source
+  });
+
+  it("counts aspect flips when a progressive form appears in only one output", () => {
+    const c = countCtfFlips("she is migrating the database", "she migrated the database");
+    const progressive = c.aspects.find((x) => x.category === "progressive")!;
+    expect(progressive.union).toBe(1); // "migrating"
+    expect(progressive.flips).toBe(1);
+    expect(c.aspectFlips).toBe(1);
+    expect(c.aspectUnion).toBe(1);
+  });
+
+  it("exposes ordering-marker counts per output (behavioral-ordering signal)", () => {
+    const c = countCtfFlips(
+      "she ran before the migration and later moved",
+      "she moved, then ran",
+    );
+    expect(c.orderingMarkersOriginal).toBe(2); // before, later
+    expect(c.orderingMarkersReversed).toBe(1); // then
+  });
+
+  it("handles empty outputs without throwing", () => {
+    const c = countCtfFlips("", "");
+    expect(c.anchorFlips).toBe(0);
+    expect(c.anchorUnion).toBe(0);
+    expect(c.aspectFlips).toBe(0);
+  });
+});
+
+describe("summarizeCtf", () => {
+  it("aggregates flips across pairs and tolerates null entries", () => {
+    const a = countCtfFlips("meeting 2026-08-16 at 9:30", "meeting 2026-08-16");
+    const b = countCtfFlips("is migrating every Tuesday", "migrated every Tuesday");
+    const agg = summarizeCtf([a, null, b]);
+    expect(agg.pairs).toBe(2);
+    expect(agg.anchorFlips).toBe(1);
+    expect(agg.aspectFlips).toBe(1);
+    expect(agg.aspects.find((x) => x.category === "progressive")!.flips).toBe(1);
+    expect(agg.orderingMarkersOriginal).toBe(
+      a.orderingMarkersOriginal + b.orderingMarkersOriginal,
+    );
   });
 });
 
