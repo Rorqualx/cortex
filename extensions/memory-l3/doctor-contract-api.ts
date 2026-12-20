@@ -139,11 +139,11 @@ const ARCHIVED_INDEX_FILES = [
 
 /** L3 root for each configured agent workspace. */
 async function legacyL3Roots(config: OpenClawConfig, env: NodeJS.ProcessEnv): Promise<string[]> {
-  const { resolveMemoryDreamingWorkspaces } =
+  const { resolveMemoryWorkspaces } =
     await import("openclaw/plugin-sdk/memory-core-host-status");
   const seen = new Set<string>();
   const roots: string[] = [];
-  for (const entry of resolveMemoryDreamingWorkspaces(config, { env })) {
+  for (const entry of resolveMemoryWorkspaces(config, { env })) {
     const root = path.join(entry.workspaceDir, ".openclaw", "l3");
     if (!seen.has(root)) {
       seen.add(root);

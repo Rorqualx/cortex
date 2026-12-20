@@ -108,12 +108,16 @@ function readAssetMetrics(assetsDir: string, entry: fs.Dirent) {
     }
   }
   const type = entry.name.endsWith(".js") ? "js" : "css";
+  const gzipBytes = fs.statSync(gzipPath).size;
+  const brotliBytes = fs.statSync(brotliPath).size;
   return {
     file,
     type,
     rawBytes: fs.statSync(sourcePath).size,
-    gzipBytes: fs.statSync(gzipPath).size,
-    brotliBytes: fs.statSync(brotliPath).size,
+    gzipBytes,
+    brotliBytes,
+    servedGzipBytes: gzipBytes,
+    servedBrotliBytes: brotliBytes,
   };
 }
 
@@ -124,8 +128,17 @@ function summarizeAssets(assets: Array<ReturnType<typeof readAssetMetrics>>) {
       rawBytes: summary.rawBytes + asset.rawBytes,
       gzipBytes: summary.gzipBytes + asset.gzipBytes,
       brotliBytes: summary.brotliBytes + asset.brotliBytes,
+      servedGzipBytes: summary.servedGzipBytes + asset.servedGzipBytes,
+      servedBrotliBytes: summary.servedBrotliBytes + asset.servedBrotliBytes,
     }),
-    { requests: 0, rawBytes: 0, gzipBytes: 0, brotliBytes: 0 },
+    {
+      requests: 0,
+      rawBytes: 0,
+      gzipBytes: 0,
+      brotliBytes: 0,
+      servedGzipBytes: 0,
+      servedBrotliBytes: 0,
+    },
   );
 }
 

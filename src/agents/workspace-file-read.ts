@@ -74,6 +74,10 @@ export function createLoadedWorkspaceBootstrapFile(
   return file;
 }
 
+export function getWorkspaceFileSourceRelativePath(file: object): string | undefined {
+  return workspaceFileSourceIdentities.get(file)?.[2];
+}
+
 export function workspaceFilesShareSourceIdentity(left: object, right: object): boolean {
   const leftIdentity = workspaceFileSourceIdentities.get(left);
   const rightIdentity = workspaceFileSourceIdentities.get(right);

@@ -26,8 +26,8 @@ import { appendTranscriptEventsInTransaction } from "./session-accessor.sqlite-t
 import { findSessionTranscriptHeader } from "./session-entry-codec.js";
 import { collectSessionEntryLookupKeys, normalizeStoreSessionKey } from "./store-entry.js";
 import {
-  COMPACTION_RUN_USAGE_CLEAR_PATCH,
   SESSION_ENTRY_PRIVATE_CLEAR_PATCH,
+  SESSION_RUN_USAGE_CLEAR_PATCH,
 } from "./session-entry-projection.js";
 import { buildSessionCreationStamp } from "./session-entry-provenance.js";
 import { createSessionTranscriptHeader } from "./transcript-header.js";
@@ -403,7 +403,7 @@ function cloneSqliteCheckpointSessionEntry(params: {
   const next: SessionEntry = {
     ...params.currentEntry,
     ...SESSION_ENTRY_PRIVATE_CLEAR_PATCH,
-    ...COMPACTION_RUN_USAGE_CLEAR_PATCH,
+    ...SESSION_RUN_USAGE_CLEAR_PATCH,
     ...buildRestartRecoveryClaimCleanupPatch({
       entry: params.currentEntry,
       recordTerminalSource: false,
