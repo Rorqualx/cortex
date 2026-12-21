@@ -6,11 +6,16 @@
 // and a summary table comparing hypothesis to ground truth.
 //
 // Usage:
-//   node extensions/memory-l3/scripts/run-longmemeval.mjs [--limit=N] [--type=TYPE] [--stratified=PER_TYPE] [--concurrency=N] [--native]
+//   node extensions/memory-l3/scripts/run-longmemeval.mjs [--limit=N] [--type=TYPE] [--stratified=PER_TYPE] [--concurrency=N] [--native] [--imprint]
 //
 // Defaults: 5 questions, single-session-user (smallest subset), concurrency=1.
 // --stratified=30 runs N questions per type (6 types × N), overrides --type/--limit.
 // --native uses the dense, token-efficient compaction prompt (A/B test mode).
+// --imprint (arXiv:2612.30095) adds an identifier-exactness leg to the RRF
+//   fusion: candidates ranked by capped IDF sum over query tokens exactly
+//   present in the fact text (min-IDF floor skips common tokens). A/B mode
+//   against the current lexical+semantic blend; budget-capped via --limit/--stratified
+//   like lapse-flattening-eval.mjs. Off = fusion byte-identical to baseline.
 // --reader-model=M overrides the reader LLM (default glm-5.2).
 // --re-ask-budget=N re-prompts the reader up to N extra times when the reply has
 //   no parseable Answer line (default 0 — single-shot, matches historical runs).
@@ -37,11 +42,30 @@ const CONCURRENCY = Number.parseInt(argVal("concurrency") ?? "1", 10);
 const TOP_K = 20;
 const LEXICAL_ONLY = args.includes("--lexical-only");
 const NATIVE = args.includes("--native");
+const IMPRINT = args.includes("--imprint");
 const READER_MODEL = argVal("reader-model") ?? "glm-5.2";
 const RE_ASK_BUDGET = Number.parseInt(argVal("re-ask-budget") ?? "0", 10);
 const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434";
 const EMBED_MODEL = process.env.EMBED_MODEL ?? "nomic-embed-text";
 const RRF_K = 60;
+
+// IMPRINT (arXiv:2612.30095): identifier-exactness constants. Mirrors the
+// production imprintScore() in src/scoring.ts so the A/B lane tests the same
+// signal shape the composite would use.
+const IMPRINT_MIN_IDF = 1.0;
+const IMPRINT_CAP = 4.0;
+
+function imprintScore(qTokens, cTokens, df, total) {
+  let score = 0;
+  for (const term of qTokens) {
+    if (!cTokens.has(term)) continue;
+    const d = df.get(term) ?? 0;
+    const idf = Math.log(1 + (total - d + 0.5) / (d + 0.5));
+    if (idf < IMPRINT_MIN_IDF) continue; // common token — not an identifier
+    score += idf;
+  }
+  return Math.min(score, IMPRINT_CAP);
+}
 const QUESTION_TYPES = [
   "single-session-user",
   "single-session-assistant",
@@ -428,6 +452,32 @@ async function retrieveTopK({ question, facts, typedFacts, now, k }) {
     }
   }
 
+  // IMPRINT leg (--imprint, arXiv:2612.30095): rank by identifier-exactness —
+  // capped IDF sum over query tokens exactly present in the candidate text.
+  // Corpus df is built from this question's candidate set, so the A/B isolates
+  // the lane's effect on the identical fusion baseline. Off → all ranks stay
+  // Infinity and the fusion is byte-identical to the default blend.
+  const impRank = new Array(candidates.length).fill(Infinity);
+  if (IMPRINT) {
+    const df = new Map();
+    for (const c of candidates) {
+      for (const t of c.tokens) {
+        df.set(t, (df.get(t) ?? 0) + 1);
+      }
+    }
+    const total = candidates.length;
+    const withImp = candidates.map((c, i) => ({
+      i,
+      imp: imprintScore(qTokens, c.tokens, df, total),
+    }));
+    withImp.sort((a, b) => b.imp - a.imp);
+    for (let r = 0; r < withImp.length; r += 1) {
+      if (withImp[r].imp > 0) {
+        impRank[withImp[r].i] = r;
+      }
+    }
+  }
+
   // RRF fusion + tier/importance priors.
   const scored = candidates
     .map((c, i) => {
@@ -437,6 +487,9 @@ async function retrieveTopK({ question, facts, typedFacts, now, k }) {
       }
       if (Number.isFinite(semRank[i])) {
         rrf += 1 / (RRF_K + semRank[i]);
+      }
+      if (Number.isFinite(impRank[i])) {
+        rrf += 1 / (RRF_K + impRank[i]);
       }
       if (rrf === 0) {
         return null;
@@ -450,6 +503,7 @@ async function retrieveTopK({ question, facts, typedFacts, now, k }) {
         score: rrf + tierBoost + impPrior,
         lexRank: lexRank[i],
         semRank: semRank[i],
+        impRank: impRank[i],
       };
     })
     .filter(Boolean);
@@ -676,7 +730,8 @@ async function main() {
 
   const tag =
     (STRATIFIED !== null ? `stratified${STRATIFIED}` : `${TYPE}-n${filtered.length}`) +
-    (NATIVE ? "-native" : "");
+    (NATIVE ? "-native" : "") +
+    (IMPRINT ? "-imprint" : "");
   const outPath = `/tmp/longmemeval/hypothesis-${tag}.jsonl`;
   await writeFile(
     outPath,
@@ -699,6 +754,7 @@ async function main() {
     topK: TOP_K,
     lexicalOnly: LEXICAL_ONLY,
     native: NATIVE,
+    imprint: IMPRINT,
     questionCount: results.length,
   };
   const manifestPath = `/tmp/longmemeval/manifest-${tag}.json`;

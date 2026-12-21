@@ -9,6 +9,8 @@ import {
   entityOverlapScore,
   episodicValidity,
   fsrsRetrievability,
+  IMPRINT_CAP,
+  imprintScore,
   jaccard,
   parseQueryTimeRange,
   rankByScore,
@@ -1634,5 +1636,140 @@ describe("QW-3 (TEMPS): scoreFact + composite fusion", () => {
       config: DEFAULT_SCORING_CONFIG,
     });
     expect(signals.temporalAlignment).toBe(0);
+  });
+});
+
+describe("QW-1 (IMPRINT, arXiv:2612.30095): imprintScore", () => {
+  // Corpus: one fact with a rare identifier (df=1/5), several facts sharing
+  // common words. A df=2/5 identifier would sit under the min-IDF floor — the
+  // floor is what keeps common vocabulary out of the identifier lane.
+  const corpusTexts = [
+    "pi-hole at 192.168.50.128",
+    "the dns also runs on the router",
+    "user likes coffee",
+    "user also likes tea",
+    "user sometimes likes water",
+  ];
+  const stats = buildCorpusStats(corpusTexts);
+
+  it("scores a rare query identifier exactly present in the fact", () => {
+    // "192.168.50.128" has df=1/5 → idf = log(4.667) ≈ 1.54, above the floor.
+    const score = imprintScore(tokenize("192.168.50.128"), corpusTexts[0]!, stats);
+    expect(score).toBeGreaterThan(0);
+  });
+
+  it("returns 0 when the query token is absent from the fact", () => {
+    const score = imprintScore(tokenize("192.168.50.128"), corpusTexts[2]!, stats);
+    expect(score).toBe(0);
+  });
+
+  it("excludes common tokens via the min-IDF floor (user appears in 3/5 facts)", () => {
+    // "user" has df=3 of 5 → idf = log(1 + 2.5/3.5) ≈ 0.54 < 1.0 floor.
+    const score = imprintScore(tokenize("user"), corpusTexts[2]!, stats);
+    expect(score).toBe(0);
+  });
+
+  it("caps the summed signal at IMPRINT_CAP", () => {
+    // Four tokens each appearing in exactly 1/5 facts → idf = log(4) ≈ 1.386
+    // each, sum ≈ 5.55 — the cap clamps the identifier lane's maximum reach.
+    const disjointStats = buildCorpusStats([
+      "korat manx chartreux ragdoll",
+      "alpha",
+      "beta",
+      "gamma",
+      "delta",
+    ]);
+    const score = imprintScore(
+      tokenize("korat manx chartreux ragdoll"),
+      "korat manx chartreux ragdoll",
+      disjointStats,
+    );
+    expect(score).toBe(IMPRINT_CAP);
+  });
+});
+
+describe("QW-1 (IMPRINT): scoreFact + composite wiring", () => {
+  const fact = {
+    id: "f1",
+    text: "pi-hole at 192.168.50.128",
+    importance: 0.5,
+    createdAt: Date.now(),
+    dedupKey: "k:1",
+  };
+  const queryTokens = tokenize("192.168.50.128");
+  // Five facts so the df=1 identifier clears the min-IDF floor (N>=4 needed).
+  const stats = buildCorpusStats([
+    fact.text,
+    "unrelated text about coffee",
+    "unrelated text about tea",
+    "unrelated text about rain",
+    "unrelated text about snow",
+  ]);
+
+  it("imprint signal is 0 by default (weightImprint=0 keeps live ranking untouched)", () => {
+    const signals = scoreFact({
+      queryTokens,
+      fact,
+      now: Date.now(),
+      config: DEFAULT_SCORING_CONFIG,
+      corpusStats: stats,
+    });
+    expect(DEFAULT_SCORING_CONFIG.weightImprint).toBe(0);
+    expect(signals.imprint).toBe(0);
+  });
+
+  it("imprint signal is 0 without corpusStats even when weighted", () => {
+    const config = { ...DEFAULT_SCORING_CONFIG, weightImprint: 0.3 };
+    const signals = scoreFact({
+      queryTokens,
+      fact,
+      now: Date.now(),
+      config,
+    });
+    expect(signals.imprint).toBe(0);
+  });
+
+  it("imprint signal is populated when weightImprint > 0 and corpusStats provided", () => {
+    const config = { ...DEFAULT_SCORING_CONFIG, weightImprint: 0.3 };
+    const signals = scoreFact({
+      queryTokens,
+      fact,
+      now: Date.now(),
+      config,
+      corpusStats: stats,
+    });
+    expect(signals.imprint).toBeGreaterThan(0);
+  });
+
+  it("imprint contributes to composite only when weighted", () => {
+    const config = {
+      ...DEFAULT_SCORING_CONFIG,
+      weightImprint: 0.25,
+      weightSemanticEntropy: 0,
+      weightValidity: 0,
+    };
+    const base = {
+      lexical: 0,
+      bm25: 0,
+      imprint: 2,
+      importance: 0,
+      recency: 0,
+      l3Boost: 0,
+      semantic: 0,
+      informationGain: 0,
+      goalRelevance: 0,
+      reliability: 0,
+      semanticEntropy: 1.0,
+      validity: 1.0,
+      entityScore: 0,
+      polarityMultiplier: 1.0,
+      provenanceMultiplier: 1.0,
+    };
+    expect(composite(base, config)).toBeCloseTo(0.5, 6);
+    const unweighted = { ...config, weightImprint: 0 };
+    expect(composite(base, unweighted)).toBeCloseTo(0, 6);
+    // Absent imprint field (older Signals literals) is neutral too.
+    const { imprint: _omitted, ...withoutImprint } = base;
+    expect(composite(withoutImprint, config)).toBeCloseTo(0, 6);
   });
 });

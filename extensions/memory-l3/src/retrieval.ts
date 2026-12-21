@@ -937,8 +937,12 @@ export async function retrieveTopK(params: {
   }
 
   // Build corpus stats from all fact texts for BM25 IDF computation.
+  // IMPRINT (arXiv:2612.30095): the identifier lane reuses the same corpus
+  // stats — build them when either BM25 or imprint is weighted.
   const corpusStats: CorpusStats | undefined =
-    config.weightBm25 > 0 ? buildCorpusStats(items.map((i) => i.fact.text)) : undefined;
+    config.weightBm25 > 0 || (config.weightImprint ?? 0) > 0
+      ? buildCorpusStats(items.map((i) => i.fact.text))
+      : undefined;
 
   // Corpus-size-aware BM25 weight scaling (arXiv:2607.26497 — BM25 dominates
   // the Pareto frontier at scale). When the corpus exceeds a configurable

@@ -5,6 +5,17 @@ export type ScoringConfig = {
    * weighting so rare exact matches (IPs, paths, project names) score higher
    * than common-word overlaps. Default 0 — set to 0.2-0.4 to opt in. */
   weightBm25: number;
+  /**
+   * IMPRINT identifier-exactness signal (arXiv:2612.30095, Zhang et al.
+   * 2026-12-18). Sum of IDF over query tokens that appear *exactly* in the
+   * fact text, with a min-IDF floor (common tokens contribute nothing) and
+   * a hard cap (one ultra-rare identifier cannot dominate). Unlike BM25:
+   * no length normalization — a rare-token exact match is the recall carrier
+   * and must not be diluted by fact length. Default 0 (opt-in) so live
+   * retrieval is untouched until the LongMemEval A/B (harness `--imprint`
+   * lane / ZENBRAIN_SCORING_JSON sweep) says otherwise.
+   */
+  weightImprint?: number;
   weightImportance: number;
   /**
    * Recency/forgetting signal weight. When `useFsrs` is true, this weight
@@ -154,6 +165,9 @@ export const DEFAULT_SCORING_CONFIG: ScoringConfig = {
   // from keyword-matching-over-compressed-summaries to true hybrid retrieval.
   weightLexical: 0.25,
   weightBm25: 0.3,
+  // IMPRINT (arXiv:2612.30095): identifier lane ships OFF by default —
+  // live ranking is unchanged until the A/B proves the boost on our stack.
+  weightImprint: 0,
   weightImportance: 0.15,
   weightRecency: 0.05,
   weightL3Boost: 0.1,
@@ -327,6 +341,11 @@ export type Signals = {
   l3Boost: number;
   /** Embedding-based cosine similarity. 0 when embeddings unavailable. */
   semantic: number;
+  /** IMPRINT identifier-exactness signal (arXiv:2612.30095): capped sum of
+   * IDF over query tokens exactly present in the fact text (min-IDF floor
+   * applied). 0 when weightImprint is 0/absent or corpusStats unavailable.
+   * Optional so neutral Signals literals (memory-core tiers) stay valid. */
+  imprint?: number;
   /** Source chunk's session-novelty metric. 0 when the chunk predates it. */
   informationGain: number;
   /** Goal-relevance score from query-goal embedding alignment. 0 when unavailable. */
@@ -541,6 +560,57 @@ export function buildCorpusStats(factTexts: ReadonlyArray<string>): CorpusStats 
   };
 }
 
+// ---------------------------------------------------------------------------
+// IMPRINT: identifier-exactness signal (arXiv:2612.30095)
+// ---------------------------------------------------------------------------
+
+/** Minimum IDF for a query token to count toward the imprint signal.
+ * IDF 1.0 ≈ the token appears in under ~37% of corpus facts — below this the
+ * token is common vocabulary, not an identifier, and pooling it adds noise. */
+export const IMPRINT_MIN_IDF = 1.0;
+
+/** Hard cap on the summed imprint signal. A single ultra-rare hit (df=1 in a
+ * large corpus, IDF ~6+) must not dominate the composite; the cap bounds the
+ * identifier lane's contribution while preserving its ranking signal. */
+export const IMPRINT_CAP = 4.0;
+
+/**
+ * IMPRINT identifier-exactness score (arXiv:2612.30095 — "imprint-following"
+ * recall): the sum of IDF over query tokens that appear *exactly* in the fact
+ * text, restricted by a min-IDF floor and capped.
+ *
+ * The paper's claim: personal recall hinges on rare user-specific identifiers
+ * (names, IPs, paths, project handles) and score pooling averages them away.
+ * BM25 already IDF-weights inside a tf-normalized, length-normalized pooled
+ * score — this signal isolates rare-token *exactness* as its own lane: no
+ * length normalization (an identifier hit is undilutable), no tf component,
+ * common tokens excluded entirely by the floor.
+ *
+ * Scale note: unlike most Signals fields this is 0..IMPRINT_CAP (not 0..1) —
+ * calibrate `weightImprint` accordingly (the harness A/B sweeps it; default 0
+ * keeps live ranking untouched).
+ */
+export function imprintScore(
+  queryTokens: ReadonlySet<string>,
+  factText: string,
+  corpusStats: CorpusStats,
+): number {
+  const factTokens = tokenize(factText);
+  let score = 0;
+  for (const term of queryTokens) {
+    if (!factTokens.has(term)) {
+      continue;
+    }
+    const df = corpusStats.df.get(term) ?? 0;
+    const idf = Math.log(1 + (corpusStats.total - df + 0.5) / (df + 0.5));
+    if (idf < IMPRINT_MIN_IDF) {
+      continue; // common token — not an identifier, contributes nothing
+    }
+    score += idf;
+  }
+  return Math.min(score, IMPRINT_CAP);
+}
+
 export function scoreFact(params: {
   queryTokens: Set<string>;
   /** Raw query text for entity-overlap scoring. Required when useEntityScoring is true. */
@@ -600,6 +670,13 @@ export function scoreFact(params: {
     params.corpusStats && params.config.weightBm25 > 0
       ? bm25Score(params.queryTokens, params.fact.text, params.corpusStats)
       : 0;
+  // IMPRINT (arXiv:2612.30095): identifier-exactness lane, computed only when
+  // opted in (weightImprint > 0) and corpus stats are available. Default-off
+  // keeps live ranking byte-identical to pre-imprint behavior.
+  const imprint =
+    params.corpusStats && (params.config.weightImprint ?? 0) > 0
+      ? imprintScore(params.queryTokens, params.fact.text, params.corpusStats)
+      : 0;
   const importance = params.fact.importance;
   const ageMs = params.now - params.fact.createdAt;
   const recency =
@@ -621,6 +698,7 @@ export function scoreFact(params: {
   const signals: Signals = {
     lexical,
     bm25,
+    imprint,
     importance,
     recency,
     l3Boost: params.l3Boost ?? 0,
@@ -867,6 +945,7 @@ export function composite(signals: Signals, config: ScoringConfig): number {
   const weighted =
     signals.lexical * config.weightLexical +
     signals.bm25 * config.weightBm25 +
+    (signals.imprint ?? 0) * (config.weightImprint ?? 0) +
     signals.importance * config.weightImportance +
     signals.recency * config.weightRecency +
     signals.l3Boost * config.weightL3Boost +
