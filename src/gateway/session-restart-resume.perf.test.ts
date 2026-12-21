@@ -252,7 +252,11 @@ it.skipIf(!scratch)(
               admittedSource: operatorSource,
             };
           } else {
-            entry.mainRestartRecovery = { cycleId: "previous-boot" };
+            entry.mainRestartRecovery = {
+              chargedAttempts: 0,
+              cycleId: "previous-boot",
+              revision: 1,
+            };
           }
         }
         replaceSessionEntrySync(target, { sessionId, updatedAt: now });

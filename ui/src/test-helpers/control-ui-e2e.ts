@@ -51,6 +51,7 @@ export type ControlUiMockGatewayScenario = {
     icon?: string;
     id: string;
     label: string;
+    path?: string;
     pluginId: string;
   }>;
   featureCapabilities?: string[];
