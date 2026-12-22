@@ -56,8 +56,14 @@ const writeChunk = async (
 
 describe("retrieveTopK", () => {
   it("returns [] when no chunks exist", async () => {
-    const { facts } = await retrieveTopK({ query: "anything", storage, topK: 5 });
+    const { facts, evidenceConfidence } = await retrieveTopK({
+      query: "anything",
+      storage,
+      topK: 5,
+    });
     expect(facts).toEqual([]);
+    // QW-2 (2026-12-22, T-MEM): no hits ⇒ insufficient evidence.
+    expect(evidenceConfidence).toBe("insufficient");
   });
 
   it("returns [] for an empty query", async () => {
@@ -1239,6 +1245,44 @@ describe("retrieveTopK cross-brain reconciliation", () => {
       now: NOW,
     });
     expect(result.find((r) => r.fact.id === "lt-stale")).toBeUndefined();
+  });
+
+  it("emits evidenceConfidence 'inconsistent' when the top result is superseded (QW-2)", async () => {
+    await writeChunk("chunk-000000-x", [
+      { id: "f1", text: "alpha topic", importance: 0.4, createdAt: NOW, dedupKey: "k:alpha" },
+    ]);
+    await storage.writeLongTerm(
+      {
+        version: 1,
+        agentId: "j-rorqual",
+        lastConsolidatedAt: NOW,
+        facts: [
+          {
+            id: "lt-stale",
+            text: "user balance is around 500",
+            dedupKey: "user:balance_estimate",
+            importance: 0.7,
+            firstSeenAt: NOW - 10 * 86400000,
+            lastConfirmedAt: NOW,
+            recallCount: 3,
+            sourceChunkIds: ["a", "b", "c"],
+            archived: false,
+            archivedAt: null,
+            supersededBy: "user:account_balance",
+          },
+        ],
+      },
+      "",
+    );
+    const result = await retrieveTopK({
+      query: "what changed with the user balance",
+      storage,
+      topK: 5,
+      now: NOW,
+    });
+    // The re-admitted superseded fact ranks top under multihop intent.
+    expect(result.facts[0]?.superseded).toBe(true);
+    expect(result.evidenceConfidence).toBe("inconsistent");
   });
 });
 

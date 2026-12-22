@@ -42,6 +42,21 @@ export const INITIAL_L3_STATE: L3State = {
 export type FactCertainty = "tentative" | "confirmed" | "instructional";
 
 /**
+ * T-MEM evidence-confidence signal (arXiv:2612.34037): a structured verdict
+ * on how well the retrieval evidence supports the top result.
+ *
+ * - `sufficient`   = strong, single consistent top match.
+ * - `insufficient` = weak or absent evidence (low composite score, or no hits).
+ * - `inconsistent` = the top match is a superseded/stale version (a later
+ *   value exists), so the retrieved fact contradicts the current chain.
+ *
+ * Threaded from retrieval into the promotion gate (consolidation) so an
+ * inconsistent fact is held to the higher tentative bar until the
+ * supersession chain resolves.
+ */
+export type EvidenceConfidence = "sufficient" | "insufficient" | "inconsistent";
+
+/**
  * Outcome polarity for a fact — MERIT-inspired dual-polarity memory.
  *
  * - `positive` = this approach worked, was validated, or succeeded.

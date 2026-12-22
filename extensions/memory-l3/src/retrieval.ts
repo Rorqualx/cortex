@@ -173,6 +173,7 @@ export function intentAdmitsSuperseded(intent: QueryIntent): boolean {
 }
 import type { Storage } from "./storage.js";
 import type {
+  EvidenceConfidence,
   Insight,
   L2Fact,
   L3EpochFrontmatter,
@@ -360,6 +361,11 @@ export type RetrievedFact = {
   /** Number of messages in the buffer that produced this fact (L2 tier only).
    * Enables RaMem-style contextual reinstatement. */
   contextWindow?: number;
+  /** QW-2 (2026-12-22, T-MEM): true when this fact is a re-admitted
+   * superseded version under a historical/temporal intent — its value has
+   * been replaced by a later one. Feeds the retrieval evidence-confidence
+   * signal so an inconsistent top match can be flagged. */
+  superseded?: boolean;
 };
 
 /**
@@ -378,6 +384,10 @@ export type RetrievalResult = {
    * guard (commit timestamp in the future of `now` beyond tolerance);
    * absent = none dropped. */
   causalDropped?: number;
+  /** QW-2 (2026-12-22, T-MEM): structured evidence-confidence verdict for
+   * the top result (sufficient / insufficient / inconsistent). Absent when
+   * computed by older call sites; the default retrieval path always sets it. */
+  evidenceConfidence?: EvidenceConfidence;
 };
 
 // ---------------------------------------------------------------------------
@@ -728,16 +738,16 @@ export async function retrieveTopK(params: {
 }): Promise<RetrievalResult> {
   const topK = Math.max(0, params.topK);
   if (topK === 0) {
-    return { facts: [] };
+    return { facts: [], evidenceConfidence: "insufficient" };
   }
   const queryTokens = tokenize(params.query);
   if (queryTokens.size === 0) {
-    return { facts: [] };
+    return { facts: [], evidenceConfidence: "insufficient" };
   }
 
   const paths = await params.storage.listL2ChunkPaths();
   if (paths.length === 0) {
-    return { facts: [] };
+    return { facts: [], evidenceConfidence: "insufficient" };
   }
 
   const now = params.now ?? Date.now();
@@ -1135,6 +1145,7 @@ export async function retrieveTopK(params: {
         chunkId: item.chunkId,
         tier: item.tier,
         contextWindow: item.contextWindow,
+        ...(item.superseded ? { superseded: true } : {}),
       });
     }
   }
@@ -1767,9 +1778,40 @@ export async function retrieveTopK(params: {
     facts: budgetedFacts,
     missingInfo,
     reformulated,
+    evidenceConfidence: computeEvidenceConfidence(budgetedFacts, reformulationThreshold),
     ...(drillDepth > 0 ? { drillDepth } : {}),
     ...(causalDroppedTotal > 0 ? { causalDropped: causalDroppedTotal } : {}),
   };
+}
+
+/**
+ * QW-2 (2026-12-22, T-MEM): classify the retrieval evidence supporting the
+ * top result into a structured verdict.
+ *
+ * - `inconsistent`  — the top result is a superseded version (a later value
+ *   exists), so the retrieved fact contradicts the current chain.
+ * - `insufficient`  — no results, or the top result's composite score sits
+ *   below the reformulation threshold (weak evidence).
+ * - `sufficient`    — otherwise.
+ *
+ * The threshold reuses `reformulationThreshold` (the same weak-score bar the
+ * reformulation pass already uses), keeping one source of truth for "weak".
+ */
+function computeEvidenceConfidence(
+  facts: ReadonlyArray<RetrievedFact>,
+  threshold: number | undefined,
+): EvidenceConfidence {
+  if (facts.length === 0) {
+    return "insufficient";
+  }
+  const top = facts[0]!;
+  if (top.superseded) {
+    return "inconsistent";
+  }
+  if (threshold !== undefined && top.score < threshold) {
+    return "insufficient";
+  }
+  return "sufficient";
 }
 
 /**
