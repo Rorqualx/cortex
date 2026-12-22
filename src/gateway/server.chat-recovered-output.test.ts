@@ -310,7 +310,7 @@ for (const scenario of scenarios) {
         const initial = await displayConsumer.settleHistory();
         expect(
           initial.chatMessages.some(
-            (message) =>
+            (message: any) =>
               isRecord(message) &&
               message.role === "user" &&
               messageText(message).includes("What is the answer?"),
@@ -318,7 +318,7 @@ for (const scenario of scenarios) {
         ).toBe(true);
         expect(
           initial.chatMessages.some(
-            (message) => isRecord(message) && readModelFallbackNotice(message),
+            (message: any) => isRecord(message) && readModelFallbackNotice(message),
           ),
         ).toBe(false);
         releaseProvider.resolve();
@@ -371,7 +371,7 @@ for (const scenario of scenarios) {
         for (const messages of [history.messages, display.chatMessages]) {
           const switches = messages
             .map(readModelFallbackNotice)
-            .filter((notice) => notice !== undefined);
+            .filter((notice: any) => notice !== undefined);
           expect(switches).toEqual(
             scenario === "terminal"
               ? [

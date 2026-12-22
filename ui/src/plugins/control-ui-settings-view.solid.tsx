@@ -130,7 +130,11 @@ export function ControlUiSettingsPresentation(props: {
             ) {
               throw new Error("The Gateway is offline or operator access is unavailable.");
             }
-            const result = await gateway.client.request<T>(method, params);
+            const sendRequest = gateway.client.request as <T>(
+              method: string,
+              params?: unknown,
+            ) => Promise<any>;
+            const result = await sendRequest<T>(method, params);
             // The view survives reconnects; replies from an earlier transport epoch do not.
             if (current().connectionEpoch !== epoch) {
               throw new Error("The Gateway connection changed before this request completed.");

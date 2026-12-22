@@ -77,7 +77,9 @@ function createPortalDirectory(gateway: ApplicationGateway): PortalDirectory {
   };
   const load = () => {
     const snapshot = gateway.snapshot;
-    const requestClient = snapshot.client;
+    const requestClient = snapshot.client as {
+      request: <T = unknown>(method: string, params?: unknown) => Promise<any>;
+    } | null;
     if (
       !requestClient ||
       loadedClient === requestClient ||

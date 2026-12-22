@@ -87,7 +87,9 @@ export async function revealHeaderWorkspace(
   row: GatewaySessionRow,
   outcomeOwner: string,
 ): Promise<void> {
-  const client = owner.context.gateway.snapshot.client;
+  const client = owner.context.gateway.snapshot.client as {
+    request: <T = unknown>(method: string, params?: unknown, options?: unknown) => Promise<any>;
+  } | null;
   if (!client || !owner.ownsHeaderOutcome(outcomeOwner)) {
     return;
   }
@@ -112,7 +114,9 @@ export async function loadHeaderWorkspaceData(
   workspaceGit: boolean,
   outcomeOwner: string,
 ): Promise<void> {
-  const client = owner.context.gateway.snapshot.client;
+  const client = owner.context.gateway.snapshot.client as {
+    request: <T = unknown>(method: string, params?: unknown, options?: unknown) => Promise<any>;
+  } | null;
   if (!client || !owner.ownsHeaderOutcome(outcomeOwner)) {
     return;
   }

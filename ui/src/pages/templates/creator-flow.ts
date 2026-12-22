@@ -210,7 +210,7 @@ export class TemplateCreatorFlow implements TemplateCreator {
   }
 
   async start(agentId: string) {
-    const client = this.context.gateway.snapshot.client;
+    const client = this.context.gateway.snapshot.client as GatewayBrowserClient | null;
     if (!client || this.busy === "starting") {
       return;
     }

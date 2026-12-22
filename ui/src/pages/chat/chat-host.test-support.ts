@@ -85,7 +85,11 @@ export function makeRequestMock(..._args: any[]): any {
   throw new Error("fork ui boundary stub: makeRequestMock is not implemented in this fork");
 }
 
-export function registerChatHostCleanup(_host: ChatHost, _disposeEffects?: () => void): void {
+// Param widened to any: chat-page-state.test-support passes its ChatPageState & T
+// composite, which is structurally a host subset rather than a full ChatHost (the
+// round-3 widening made ChatHost's named members required). The stub throws at
+// runtime regardless, so no surface is lost.
+export function registerChatHostCleanup(_host: any, _disposeEffects?: () => void): void {
   throw new Error("fork ui boundary stub: registerChatHostCleanup is not implemented in this fork");
 }
 

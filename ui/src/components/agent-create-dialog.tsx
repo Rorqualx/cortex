@@ -75,7 +75,9 @@ export function AgentCreateDialog(props: {
   );
 
   async function generateAvatar(prompt: string): Promise<GeneratedAvatar> {
-    const client = props.context.gateway.snapshot.client;
+    const client = props.context.gateway.snapshot.client as {
+      request: <T = unknown>(method: string, params?: unknown, options?: unknown) => Promise<any>;
+    } | null;
     const agentId = mainAgentId();
     if (
       !client ||

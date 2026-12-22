@@ -138,6 +138,7 @@ describe("memcon bandit spike", () => {
     // two events: one joinable (has sessionKey + matching outcome), one not
     await storage.recordRetrievalEvent({
       sessionId: "sess-1",
+      ts: Date.now(),
       sessionKey: "telegram:probe:123",
       intentClass: "factual",
       preset: "5",
@@ -148,6 +149,7 @@ describe("memcon bandit spike", () => {
     });
     await storage.recordRetrievalEvent({
       sessionId: "sess-2",
+      ts: Date.now(),
       sessionKey: null,
       intentClass: "synthesis",
       preset: "4",

@@ -404,7 +404,7 @@ it(
             const initial = await displayConsumer.settleHistory();
             expect(
               initial.chatMessages.some(
-                (message) =>
+                (message: any) =>
                   isRecord(message) &&
                   message.role === "user" &&
                   messageText(message).includes("Reply with the marker."),
@@ -412,7 +412,7 @@ it(
             ).toBe(true);
             expect(
               initial.chatMessages.some(
-                (message) => isRecord(message) && readModelFallbackNotice(message),
+                (message: any) => isRecord(message) && readModelFallbackNotice(message),
               ),
             ).toBe(false);
             releaseProvider.resolve();
@@ -505,7 +505,7 @@ it(
             check(
               display.chatMessages
                 .filter(isRecord)
-                .filter((message) => message.role === "assistant")
+                .filter((message: any) => message.role === "assistant")
                 .map(messageText),
             ).toEqual(
               history.messages.filter((message) => message.role === "assistant").map(messageText),
@@ -513,7 +513,7 @@ it(
             for (const messages of [history.messages, display.chatMessages]) {
               const switches = messages
                 .map(readModelFallbackNotice)
-                .filter((notice) => notice !== undefined);
+                .filter((notice: any) => notice !== undefined);
               expect(switches).toEqual(
                 scenario === "exhausted"
                   ? [
