@@ -308,6 +308,13 @@ export type RetrievalConfig = {
    */
   rrfK?: number;
   /**
+   * QW-1 (2026-12-22, RepeatMem): when true, add the scope-coverage signal
+   * (query-token coverage) as a third rank list in the RRF fusion alongside
+   * BM25 and semantic. Only active when `useRRFFusion` is also true.
+   * Default false (opt-in).
+   */
+  useScopeCoverageRRF?: boolean;
+  /**
    * QW-2: Wall-clock timeout for retrieval scoring in milliseconds.
    * When set, the scoring loop checks elapsed time and bails out early
    * if exceeded, returning whatever has been scored so far (sorted).
@@ -349,6 +356,7 @@ export const DEFAULT_RETRIEVAL_CONFIG: RetrievalConfig = {
   evidenceDrillRounds: 0,
   useRRFFusion: false,
   rrfK: 60,
+  useScopeCoverageRRF: false,
   evidenceFirstOrdering: true,
 };
 
@@ -1075,7 +1083,16 @@ export async function retrieveTopK(params: {
     }
     const bm25Ranking = rankByScore(bm25Scores);
     const semanticRanking = rankByScore(semanticScores);
-    rrfScores = rrfFuse([bm25Ranking, semanticRanking], k);
+    if (retConfig.useScopeCoverageRRF) {
+      const scopeCoverageScores = new Map<string, number>();
+      for (const ps of prescored) {
+        scopeCoverageScores.set(ps.item.fact.id, ps.signals.scopeCoverage);
+      }
+      const scopeRanking = rankByScore(scopeCoverageScores);
+      rrfScores = rrfFuse([bm25Ranking, semanticRanking, scopeRanking], k);
+    } else {
+      rrfScores = rrfFuse([bm25Ranking, semanticRanking], k);
+    }
   }
 
   // Load-bearing centrality (EngramRAG CATD): hoist the Hebbian config +
@@ -1184,6 +1201,7 @@ export async function retrieveTopK(params: {
             semanticEntropy: 1,
             validity: 1,
             entityScore: 0,
+            scopeCoverage: 0,
             polarityMultiplier: 1,
           },
           chunkId: hit.path,
@@ -1437,6 +1455,7 @@ export async function retrieveTopK(params: {
               semanticEntropy: 1,
               validity: 1,
               entityScore: 0,
+              scopeCoverage: 0,
               polarityMultiplier: 1,
             },
             chunkId: cid,
