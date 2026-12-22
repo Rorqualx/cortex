@@ -763,6 +763,10 @@ function supersede(
 ): LongTermTypedFact {
   const merged = mergeChunkIds(prior.sourceChunkIds, c.sourceChunkIds);
   const effectiveSession = sessionId ?? prior.sourceSessionId;
+  // QW-3 (2026-12-22, AgentForgetBench): per-field delta update — only the
+  // value-bearing fields are rewritten; untouched fields (id, firstSeenAt,
+  // lastAccessedAt, volatilityClass) carry forward verbatim. Never a
+  // whole-fact rewrite, which LLM-driven edits drift after ~3 updates.
   const result: LongTermTypedFact = {
     id: prior.id,
     slot: prior.slot,
