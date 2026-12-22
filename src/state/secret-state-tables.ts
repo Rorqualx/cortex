@@ -19,6 +19,7 @@ export const STATE_SECRET_TABLE_NAMES = [
   "vault_secret",
   "vault_session",
   "web_push_approval_deliveries",
+  "web_push_subscription_openclaw_id_grants",
   "web_push_subscriptions",
   "worker_environment_credentials",
 ] as const;

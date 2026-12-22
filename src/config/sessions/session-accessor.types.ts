@@ -254,7 +254,7 @@ export type TranscriptMessageAppendResult<TMessage> = {
 };
 
 export type TranscriptUpdatePayload = Partial<SessionTranscriptUpdate> &
-  Pick<InternalSessionTranscriptUpdate, "lifecycleRevision" | "assistantItemIds">;
+  Pick<InternalSessionTranscriptUpdate, "lifecycleRevision" | "assistantItemIds" | "anchor">;
 
 export type LatestTranscriptAssistantText = {
   id?: string;
@@ -277,6 +277,7 @@ export type SessionTranscriptWriteLockAccessorContext = {
   }>;
   readMessageFacts: (params: {
     idempotencyKeys: readonly string[];
+    maxMessageBytes?: number;
     activeBranchOnly?: boolean;
     sourceRunId?: string;
   }) => Promise<{
@@ -560,6 +561,15 @@ export type SessionCompactionCheckpointMutationResult =
   | { status: "model-selection-locked" }
   | { status: "failed" };
 
+export type SessionEditorMediaRef = {
+  origin?: "file" | "paste";
+  path: string;
+  contentType: string;
+  fileName?: string;
+  nativeAudio?: true;
+  recordingRevision?: string;
+};
+
 export type SessionMessageCutMutationResult =
   | {
       status: "created";
@@ -568,7 +578,7 @@ export type SessionMessageCutMutationResult =
       editorText?: string;
       editorAttachments?: Array<{ mimeType: string; data: string; fileName?: string }>;
       editorAttachmentsIncomplete?: boolean;
-      editorMediaRefs?: Array<{ path: string; contentType: string; fileName?: string }>;
+      editorMediaRefs?: SessionEditorMediaRef[];
     }
   | { status: "missing-session" }
   | { status: "missing-entry" }
