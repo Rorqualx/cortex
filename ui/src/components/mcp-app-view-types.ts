@@ -1,5 +1,4 @@
 import type { McpAppIdentity } from "../../../src/shared/mcp-app-extensions.js";
-import type { ApplicationContext } from "../app/context.ts";
 import type { SolidBridgeElement } from "../lib/solid-bridge.ts";
 import type { OpenClawAppBridge } from "./mcp-app-bridge.ts";
 import type { McpAppContextState, McpAppHostSandboxCsp } from "./mcp-app-security.ts";
@@ -39,7 +38,9 @@ export type McpAppResources = {
   reconnect?: () => Promise<void>;
 };
 export type McpAppBinding = {
-  client: NonNullable<ApplicationContext["gateway"]["snapshot"]["client"]>;
+  client: {
+    request: <T = unknown>(method: string, params?: unknown, options?: unknown) => Promise<any>;
+  };
   sessionKey: string;
   viewId: string;
   agentId?: string;

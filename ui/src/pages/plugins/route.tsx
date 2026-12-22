@@ -31,13 +31,20 @@ function definePluginsPage(routeId: "plugins" | "plugin-settings", surface: Plug
         hasOperatorReadAccess(snapshot.hello?.auth ?? null)
       ) {
         const signal = options.signal;
+        const requestClient = snapshot.client as {
+          request: <T = unknown>(
+            method: string,
+            params?: unknown,
+            options?: unknown,
+          ) => Promise<any>;
+        };
         data.inventory = {
           gateway,
           gatewaySnapshot: { ...snapshot },
           generation: snapshot.pluginCapabilities?.generation,
           signal,
           // Observe rejection now, even if navigation never adopts this page.
-          result: snapshot.client.request<PluginListResult>("plugins.list", {}, { signal }).then(
+          result: requestClient.request<PluginListResult>("plugins.list", {}, { signal }).then(
             (value) => ({ value }),
             (error: unknown) => ({ error }),
           ),

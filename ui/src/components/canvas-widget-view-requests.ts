@@ -1,9 +1,10 @@
 import { GatewayProtocolRequestError } from "@openclaw/gateway-client/browser";
 import type { CanvasDocumentViewResult } from "@openclaw/gateway-protocol";
-import type { ApplicationContext } from "../app/context.ts";
 import { WIDGET_LOAD_TIMEOUT_MS } from "../lib/widget-sandbox-host.ts";
 
-type WidgetClient = NonNullable<ApplicationContext["gateway"]["snapshot"]["client"]>;
+type WidgetClient = {
+  request: <T = unknown>(method: string, params?: unknown, options?: unknown) => Promise<any>;
+};
 
 export type CanvasWidgetViewBinding = {
   client: WidgetClient;

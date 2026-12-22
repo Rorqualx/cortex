@@ -159,7 +159,9 @@ function ScratchFields(props: {
   }
 
   function request(content?: string | null) {
-    const client = props.scope.gateway.snapshot.client;
+    const client = props.scope.gateway.snapshot.client as {
+      request: <T = unknown>(method: string, params?: unknown, options?: unknown) => Promise<any>;
+    } | null;
     const snapshot = view.snapshot;
     const isSave = content !== undefined;
     if (!client || !props.scope.jobId || pending || !isCurrent()) {
