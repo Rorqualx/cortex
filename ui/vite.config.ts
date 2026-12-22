@@ -480,6 +480,13 @@ function controlUiPrecompressedAssetsPlugin(): Plugin {
     writeBundle(options, bundle) {
       // scripts/ui.mts builds into a staging directory via --outDir; honor it.
       const bundleDir = options.dir ?? outDir;
+      // Fork (upstream-merge humpback 2026-12-21): also emit the assets/gzip.list
+      // manifest that scripts/check-control-ui-precompressed-assets.mts verifies.
+      // Upstream's vite config writes it alongside the sidecars; the fork config had
+      // only the sidecar half, so the merged check crashed with ENOENT and failed
+      // ui:build. Mirror upstream's manifest: the .gz sidecar's source path, relative
+      // to the output directory, one per line, sorted.
+      const gzipAssets: string[] = [];
       for (const output of Object.values(bundle)) {
         // Vite's post-build import analysis rewrites lazy preload markers in a
         // later generateBundle hook. Read from disk here so sidecars always
@@ -487,8 +494,12 @@ function controlUiPrecompressedAssetsPlugin(): Plugin {
         const source = fs.readFileSync(path.join(bundleDir, output.fileName));
         for (const variant of createControlUiPrecompressedAssetVariants(output.fileName, source)) {
           fs.writeFileSync(path.join(bundleDir, variant.fileName), variant.source);
+          if (variant.fileName.endsWith(".gz")) {
+            gzipAssets.push(output.fileName);
+          }
         }
       }
+      fs.writeFileSync(path.join(bundleDir, "assets/gzip.list"), gzipAssets.toSorted().join("\n"));
     },
   };
 }

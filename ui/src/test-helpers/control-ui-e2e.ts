@@ -52,7 +52,9 @@ export type ControlUiMockGatewayScenario = {
     id: string;
     label: string;
     path?: string;
+    placement?: string;
     pluginId: string;
+    slug?: string;
   }>;
   featureCapabilities?: string[];
   defaultAgentId?: string;

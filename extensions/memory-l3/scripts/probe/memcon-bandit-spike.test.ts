@@ -37,7 +37,7 @@ function findDbFile(root: string): string {
 
 /** Storage subclass whose telemetry lane throws — proves non-fatal shape. */
 class ThrowingTelemetryStorage extends Storage {
-  async recordRetrievalEvent(): Promise<void> {
+  override async recordRetrievalEvent(): Promise<void> {
     throw new Error("telemetry down");
   }
 }
@@ -127,7 +127,9 @@ describe("memcon bandit spike", () => {
     const dbPath = findDbFile(root);
     const db = new DatabaseSync(dbPath, { readOnly: true });
     const tables = (
-      db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>
+      db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{
+        name: string;
+      }>
     ).map((r) => r.name);
     db.close();
     expect(tables).toContain("retrieval_events");
@@ -138,7 +140,7 @@ describe("memcon bandit spike", () => {
       sessionId: "sess-1",
       sessionKey: "telegram:probe:123",
       intentClass: "factual",
-      preset: 5,
+      preset: "5",
       topK: 1,
       factIds: ["chunk-000001-aaaaaaaa"],
       estTokens: 120,
@@ -148,13 +150,18 @@ describe("memcon bandit spike", () => {
       sessionId: "sess-2",
       sessionKey: null,
       intentClass: "synthesis",
-      preset: 4,
+      preset: "4",
       topK: 2,
       factIds: ["a", "b"],
       estTokens: 80,
       source: "engine-fresh",
     });
-    await storage.recordRetrievalOutcome({ sessionKey: "telegram:probe:123", ok: true, detail: "success" });
+    await storage.recordRetrievalOutcome({
+      sessionKey: "telegram:probe:123",
+      ts: Date.now(),
+      ok: true,
+      detail: "success",
+    });
 
     const events = await storage.listRetrievalEvents();
     expect(events).toHaveLength(2);
@@ -203,12 +210,24 @@ describe("memcon bandit spike", () => {
     await seedFact(healthy);
     // direct probe: does the seeded fact surface in raw retrieval?
     const seeded = await healthy.readLongTerm();
-    console.log("[spike] seeded longterm facts:", seeded.facts.length, seeded.facts.map((f) => f.dedupKey));
-    const topDirect = await retrieveTopK({ query: "how deep is the greenhouse?", storage: healthy, topK: 5 });
+    console.log(
+      "[spike] seeded longterm facts:",
+      seeded.facts.length,
+      seeded.facts.map((f) => f.dedupKey),
+    );
+    const topDirect = await retrieveTopK({
+      query: "how deep is the greenhouse?",
+      storage: healthy,
+      topK: 5,
+    });
     console.log(
       "[spike] direct retrieveTopK facts:",
       topDirect.facts.length,
-      topDirect.facts.map((f) => ({ tier: (f as any).tier, chunkId: (f as any).chunkId, keys: Object.keys(f).slice(0, 8) })),
+      topDirect.facts.map((f) => ({
+        tier: (f as any).tier,
+        chunkId: (f as any).chunkId,
+        keys: Object.keys(f).slice(0, 8),
+      })),
     );
     const engine = new HierarchicalL3Engine(healthy, { caller, agentDir: root });
     await engine.bootstrap();

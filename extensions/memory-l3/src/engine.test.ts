@@ -141,12 +141,12 @@ describe("HierarchicalL3Engine retrieval telemetry (ARCH-2 v1, 2026-11-11)", () 
 
   it("throwing telemetry storage is non-fatal on both lanes (T-E3)", async () => {
     class ThrowingSyncStorage extends Storage {
-      recordRetrievalEvent(): void {
+      override recordRetrievalEvent(): void {
         throw new Error("telemetry down (sync)");
       }
     }
     class ThrowingAsyncStorage extends Storage {
-      recordRetrievalEvent(): Promise<void> {
+      override recordRetrievalEvent(): Promise<void> {
         return Promise.reject(new Error("telemetry down (async)"));
       }
     }
