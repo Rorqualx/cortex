@@ -3,6 +3,7 @@
 import { getCategoryScoringPreset, resolveTypedFactCategory } from "./category-presets.js";
 import { readSharedFacts } from "./cross-context.js";
 import { recordRetrievalSignals } from "./entities.js";
+import { DEFAULT_FIVE_W_WEIGHT, extractFiveWTags, fiveWTagBoost } from "./five-w-tags.js";
 import {
   buildEdgeLookup,
   extractEdgesFromRetrieval,
@@ -332,6 +333,18 @@ export type RetrievalConfig = {
    * 2000 for a 2K-token budget.
    */
   maxInjectedTokens?: number;
+  /**
+   * TagGraph v2 (arXiv:2612.36145) Five-W alignment boost. When true, the
+   * query and each fact are tagged with grounded Who/What/When/Where/Why
+   * hints and a weighted-overlap boost is added to the composite score, so
+   * context-aligned facts (same actor / place / time) surface ahead of
+   * lexically-similar but context-free ones. Purely additive — facts with
+   * no overlap get a zero boost. Default false (opt-in, mirrors the
+   * temporal-alignment seam).
+   */
+  fiveWTags?: boolean;
+  /** Weight applied to the 5W overlap boost (0–1). Default 0.05. */
+  fiveWWeight?: number;
 };
 
 export const DEFAULT_RETRIEVAL_CONFIG: RetrievalConfig = {
@@ -990,6 +1003,11 @@ export async function retrieveTopK(params: {
   // footprint overlaps it earn a small alignment boost in the composite
   // (weight 0.05 — non-temporal queries parse to null and are unaffected).
   const queryTimeRange = parseQueryTimeRange(params.query, now);
+  // TagGraph v2 (arXiv:2612.36145): extract the query's Five-W tags once when
+  // the additive alignment boost is enabled. Facts whose own tags overlap the
+  // query's tags earn a small score boost in the scoring loop below.
+  const queryFiveW = retConfig.fiveWTags ? extractFiveWTags(params.query) : null;
+  const fiveWWeight = retConfig.fiveWWeight ?? DEFAULT_FIVE_W_WEIGHT;
 
   for (const item of items) {
     // Check deadline before scoring each item (avoids per-item timer overhead)
@@ -1109,7 +1127,12 @@ export async function retrieveTopK(params: {
     } else {
       baseScore = composite(signals, itemConfig);
     }
-    const rawScore = signals.lexical > 0 ? baseScore + item.tierBoost : baseScore;
+    // TagGraph v2 (arXiv:2612.36145): additive Five-W alignment boost. Zero
+    // for facts with no Who/What/When/Where/Why overlap with the query, so
+    // the default path is unchanged; matching context earns a small edge.
+    const fiveWScore = fiveWTagBoost(queryFiveW, item.fact.text, fiveWWeight);
+    const rawScore =
+      signals.lexical > 0 ? baseScore + item.tierBoost + fiveWScore : baseScore + fiveWScore;
     // Stale-utility demotion: facts never retrieved across multiple epochs
     // get their composite score multiplied down to reflect low demonstrated
     // utility (RMM — arXiv:2607.19873). Load-bearing facts keep more of
