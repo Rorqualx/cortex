@@ -20,7 +20,6 @@ import { SessionGoalSchema } from "./sessions-goal.js";
 import { SessionPermissionModeSchema, SessionToolOverridesSchema } from "./sessions-row.js";
 import { stringLiteralUnion } from "./string-literal-union.js";
 
-
 export const LogsTailParamsSchema = closedObject({
   cursor: Type.Optional(Type.Integer({ minimum: 0 })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 5000 })),
@@ -361,6 +360,7 @@ export type ChatMessageGetResult = Static<typeof ChatMessageGetResultSchema>;
 
 export const ChatAttachmentSchema = Type.Object(
   {
+    recordingRevision: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
     type: Type.Optional(Type.String()),
     mimeType: Type.Optional(Type.String()),
     fileName: Type.Optional(Type.String()),
