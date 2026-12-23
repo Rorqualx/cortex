@@ -6098,6 +6098,9 @@ var External = [
     typeof value == "object" &&
     value !== null &&
     !Array.isArray(value) &&
+    (value.recordingRevision === void 0 ||
+      !("recordingRevision" in value) ||
+      check_267(value.recordingRevision)) &&
     (value.type === void 0 || !("type" in value) || check_95(value.type)) &&
     (value.mimeType === void 0 || !("mimeType" in value) || check_95(value.mimeType)) &&
     (value.fileName === void 0 || !("fileName" in value) || check_95(value.fileName)) &&
