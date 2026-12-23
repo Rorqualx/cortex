@@ -129,7 +129,7 @@ export default defineSingleProviderPluginEntry({
     // control. minimal/xhigh/max collapse onto the same budgets, so they're
     // intentionally not offered (would be indistinguishable).
     resolveThinkingProfile: (ctx) =>
-      isKimiK3ModelId(ctx.modelId)
+      isKimiEffortModelId(ctx.modelId)
         ? resolveThinkingProfile(ctx)
         : {
             levels: [
