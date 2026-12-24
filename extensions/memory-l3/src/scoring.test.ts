@@ -11,6 +11,7 @@ import {
   fsrsRetrievability,
   jaccard,
   parseQueryTimeRange,
+  queryTokenCoverage,
   rankByScore,
   recencyScore,
   rrfFuse,
@@ -81,6 +82,28 @@ describe("jaccard", () => {
   });
 });
 
+describe("queryTokenCoverage", () => {
+  it("is the fraction of query tokens present in the fact (query-side scope)", () => {
+    expect(queryTokenCoverage(new Set(["alpha", "beta"]), new Set(["alpha", "beta"]))).toBe(1);
+    expect(queryTokenCoverage(new Set(["alpha", "beta"]), new Set(["alpha"]))).toBe(0.5);
+    expect(queryTokenCoverage(new Set(["alpha", "beta"]), new Set(["alpha", "gamma"]))).toBe(0.5);
+    expect(queryTokenCoverage(new Set(["alpha"]), new Set(["beta"]))).toBe(0);
+  });
+
+  it("is 0 for an empty query (no scope to cover)", () => {
+    expect(queryTokenCoverage(new Set(), new Set(["alpha"]))).toBe(0);
+  });
+
+  it("is asymmetric to jaccard (query-side, not union-normalized)", () => {
+    // A verbose fact that covers the whole query still scores 1.0 here, whereas
+    // jaccard penalizes the extra fact-side tokens.
+    const query = new Set(["alpha"]);
+    const fact = new Set(["alpha", "beta", "gamma", "delta"]);
+    expect(queryTokenCoverage(query, fact)).toBe(1);
+    expect(jaccard(query, fact)).toBeCloseTo(0.25, 6);
+  });
+});
+
 describe("recencyScore", () => {
   it("returns 1.0 at age 0", () => {
     expect(recencyScore(0, 7)).toBeCloseTo(1, 6);
@@ -120,6 +143,58 @@ describe("scoreFact + composite", () => {
     const signals = scoreFact({ queryTokens, fact, now: Date.now(), config });
     expect(signals.lexical).toBeGreaterThan(0);
     expect(composite(signals, config)).toBeGreaterThan(0);
+  });
+
+  it("computes scopeCoverage as query-token coverage (QW-1, RepeatMem)", () => {
+    const config = DEFAULT_SCORING_CONFIG;
+    const fact = {
+      id: "f1",
+      text: "morning standups",
+      importance: 0.5,
+      createdAt: Date.now(),
+      dedupKey: "k:1",
+    };
+    // Query has three tokens; the fact covers two of them → 2/3 coverage.
+    const partial = scoreFact({
+      queryTokens: tokenize("morning standups retro"),
+      fact,
+      now: Date.now(),
+      config,
+    });
+    expect(partial.scopeCoverage).toBeCloseTo(2 / 3, 6);
+    // A fact covering every query token → 1.0 coverage.
+    const full = scoreFact({
+      queryTokens: tokenize("morning standups"),
+      fact,
+      now: Date.now(),
+      config,
+    });
+    expect(full.scopeCoverage).toBe(1);
+  });
+
+  it("scopeCoverage contributes to composite only when weighted (QW-1, opt-in)", () => {
+    const base = {
+      lexical: 0,
+      bm25: 0,
+      importance: 0,
+      recency: 0,
+      l3Boost: 0,
+      semantic: 0,
+      informationGain: 0,
+      goalRelevance: 0,
+      reliability: 0,
+      semanticEntropy: 1.0,
+      validity: 1.0,
+      entityScore: 0,
+      scopeCoverage: 1,
+      polarityMultiplier: 1.0,
+      provenanceMultiplier: 1.0,
+    };
+    const cfg = { ...DEFAULT_SCORING_CONFIG, weightScopeCoverage: 0 };
+    const off = composite(base, cfg);
+    // weightScopeCoverage 0.2 → 1.0 scopeCoverage adds exactly 0.2 over baseline.
+    const on = composite(base, { ...cfg, weightScopeCoverage: 0.2 });
+    expect(on - off).toBeCloseTo(0.2, 6);
   });
 
   it("decays with age", () => {

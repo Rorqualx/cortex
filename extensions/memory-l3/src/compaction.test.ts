@@ -673,6 +673,10 @@ describe("applyCategoryBudgetWithOperators", () => {
     // QW1 (2026-08-16): fact-merge prompt must demand verbatim temporal expressions.
     expect(capturedUserPrompt).toContain("Preserve dates and times verbatim");
     expect(capturedSystemPrompt).toContain("never abbreviate or drop temporal expressions");
+    // QW-3 (2026-12-22, AgentForgetBench): combine prompt must demand verbatim
+    // preservation of unchanged fact text ("update only changed fields").
+    expect(capturedUserPrompt).toContain("Preserve each input fact's wording verbatim");
+    expect(capturedSystemPrompt).toContain("Preserve unchanged fact text verbatim");
   });
 
   it("QW-3: parses structured JSON abstraction output and clamps certainty", async () => {
