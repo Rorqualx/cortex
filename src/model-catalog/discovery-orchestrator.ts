@@ -1,3 +1,6 @@
+import { normalizeModelCatalogProviderId } from "@openclaw/model-catalog-core/model-catalog-refs";
+import { resolveApiKeyForProviderCore } from "../agents/model-auth.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 /**
  * Orchestrates one provider's model discovery: resolve endpoint + credentials,
  * fetch the live /models list, reconcile it into the persisted snapshot.
@@ -8,9 +11,6 @@
  * secret resolver (`resolveUsableCustomProviderApiKey`).
  */
 import type { EngineConnection } from "../infra/sql-connection.js";
-import { normalizeModelCatalogProviderId } from "@openclaw/model-catalog-core/model-catalog-refs";
-import { resolveApiKeyForProviderCore } from "../agents/model-auth.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { runOpenClawStateWriteTransaction } from "../state/openclaw-state-db.js";
 import { upsertProbedServedModels } from "./discovered-store.js";
 import { fetchAnthropicMessagesModels, fetchOpenAiCompatibleModels } from "./model-discovery.js";
@@ -47,6 +47,9 @@ const MAX_PROBE_CANDIDATES = 24;
  *   Image-Text-to-Text).
  * - Nov-2026 landscape: GLM-5.3 (zai), Qwen3.5-397B (qwen), GPT-5.4/5.5
  *   (openai), Gemini 3.5 Flash (google), Claude Opus 4.6 (anthropic).
+ * - Dec-2026 landscape: Claude 5.6 (Opus/Sonnet) added to the anthropic
+ *   watchlist (2026-12-24); claude-opus-4.6 stays so silent serve-swaps of the
+ *   4.6 stable name keep surfacing as upgrade links.
  */
 const LANDSCAPE_PROBE_WATCHLIST: Readonly<Record<string, readonly string[]>> = {
   deepseek: ["DeepSeek-V4.1-Flash-1017"],
@@ -54,7 +57,7 @@ const LANDSCAPE_PROBE_WATCHLIST: Readonly<Record<string, readonly string[]>> = {
   qwen: ["qwen3.5-397b"],
   openai: ["gpt-5.4", "gpt-5.5"],
   google: ["gemini-3.5-flash"],
-  anthropic: ["claude-opus-4.6"],
+  anthropic: ["claude-opus-4.6", "claude-opus-5.6", "claude-sonnet-5.6"],
 };
 
 /** Candidate ids to probe for served-but-unlisted models: the curated config
