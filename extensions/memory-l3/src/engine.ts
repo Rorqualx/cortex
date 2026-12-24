@@ -61,11 +61,22 @@ import { cosineSimilarity } from "./scoring.js";
 import { selectSlidingWindow } from "./sliding-window.js";
 import { Storage, type RetrievalEventRow } from "./storage.js";
 import { estimateTotalTokens } from "./token-estimate.js";
-import type { L3State, MessageChunkFacets } from "./types.js";
+import type { L3State, MessageChunkFacets, PendingHandoverState } from "./types.js";
 
 const ASSEMBLE_TOP_K = 5;
 const ASSEMBLE_TOP_K_MIN = 3;
 const AFTER_TURN_COMPACTION_THRESHOLD_TOKENS = 4000;
+/**
+ * QW-3 (2026-12-24): while the runtime reports pending handover state (queued
+ * steers, an in-flight tool loop, uncommitted decisions), afterTurn defers
+ * buffer compaction so a resumed/steered turn re-assembles from un-compacted
+ * messages instead of a fresh chunk summary. The deferral is bounded three
+ * ways so it can never starve compaction: consecutive deferral ticks, a
+ * wall-clock TTL, and a hard buffer-token cap (3x threshold).
+ */
+const AFTER_TURN_COMPACTION_MAX_DEFERRAL_TICKS = 3;
+const AFTER_TURN_COMPACTION_DEFERRAL_TTL_MS = 5 * 60_000;
+const AFTER_TURN_COMPACTION_FORCE_TOKENS = 3 * AFTER_TURN_COMPACTION_THRESHOLD_TOKENS;
 
 /**
  * Transient upstream failures (rate limits, quota exhaustion, timeouts)
@@ -251,6 +262,9 @@ export class HierarchicalL3Engine implements ContextEngine {
   private state: L3State | null = null;
   /** ReTopK session-scoped retrieval cache (bounded LRU). */
   private retrievalCache: ReTopKCacheEntry[] = [];
+  /** QW-3 (2026-12-24): consecutive afterTurn compaction deferrals + wall-clock start. */
+  private compactionDeferralTicks = 0;
+  private compactionDeferralStartedAt = 0;
 
   constructor(storage: Storage, options?: HierarchicalL3EngineOptions) {
     this.storage = storage;
@@ -563,6 +577,8 @@ export class HierarchicalL3Engine implements ContextEngine {
     autoCompactionSummary?: string;
     isHeartbeat?: boolean;
     tokenBudget?: number;
+    /** QW-3 (2026-12-24): runtime-reported handover state; defers compaction while set (bounded). */
+    pendingHandover?: PendingHandoverState;
   }): Promise<void> {
     // Lazy bootstrap: if the engine hasn't been bootstrapped yet
     // (e.g. embedded-agent-runner path doesn't call bootstrap() explicitly),
@@ -605,13 +621,21 @@ export class HierarchicalL3Engine implements ContextEngine {
     if (totalBuffered < AFTER_TURN_COMPACTION_THRESHOLD_TOKENS) {
       return;
     }
+    const now = Date.now();
+    if (this.shouldDeferAfterTurnCompaction(params.pendingHandover, totalBuffered, now)) {
+      l3debug(
+        `afterTurn(): deferring compaction — pending handover state (deferralTicks=${this.compactionDeferralTicks}/${AFTER_TURN_COMPACTION_MAX_DEFERRAL_TICKS} deferredForMs=${now - this.compactionDeferralStartedAt} totalBuffered=${totalBuffered}/forceAt=${AFTER_TURN_COMPACTION_FORCE_TOKENS})`,
+      );
+      return;
+    }
+    this.compactionDeferralTicks = 0;
+    this.compactionDeferralStartedAt = 0;
     const caller = await this.resolveCaller();
     if (!caller) {
       l3debug("afterTurn(): no caller resolved; skipping compaction");
       return;
     }
     l3debug(`afterTurn(): triggering compaction for sessionId=${params.sessionId}`);
-    const now = Date.now();
     try {
       const result = await compactSession({
         sessionId: params.sessionId,
@@ -789,6 +813,47 @@ export class HierarchicalL3Engine implements ContextEngine {
       // are operational signals worth surfacing.
       console.error(`[memory-l3] afterTurn compaction failed: ${(err as Error).message}`);
     }
+  }
+
+  /**
+   * QW-3 (2026-12-24): true when the runtime reported pending handover state
+   * AND none of the deferral bounds has tripped. Bounded three ways so a
+   * mid-loop turn can defer its own compaction without starving it:
+   * consecutive deferral ticks, wall-clock TTL since the first deferral, and
+   * a hard buffer-token cap (3x the afterTurn threshold). Explicit compact()
+   * calls never route through here — they keep their force semantics.
+   */
+  private shouldDeferAfterTurnCompaction(
+    pending: PendingHandoverState | undefined,
+    totalBuffered: number,
+    now: number,
+  ): boolean {
+    const handoverActive = Boolean(
+      pending &&
+      (pending.hasQueuedSteers || pending.hasInFlightToolCalls || pending.hasUncommittedDecisions),
+    );
+    if (!handoverActive) {
+      this.compactionDeferralTicks = 0;
+      this.compactionDeferralStartedAt = 0;
+      return false;
+    }
+    // Hard buffer cap: never let the un-compacted buffer grow unbounded.
+    if (totalBuffered >= AFTER_TURN_COMPACTION_FORCE_TOKENS) {
+      return false;
+    }
+    if (this.compactionDeferralStartedAt === 0) {
+      this.compactionDeferralStartedAt = now;
+    }
+    this.compactionDeferralTicks += 1;
+    // Tick bound: N consecutive deferrals, then force.
+    if (this.compactionDeferralTicks > AFTER_TURN_COMPACTION_MAX_DEFERRAL_TICKS) {
+      return false;
+    }
+    // TTL bound: a deferral window older than the TTL forces.
+    if (now - this.compactionDeferralStartedAt >= AFTER_TURN_COMPACTION_DEFERRAL_TTL_MS) {
+      return false;
+    }
+    return true;
   }
 
   async compact(params: {

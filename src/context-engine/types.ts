@@ -129,6 +129,19 @@ export type IngestBatchResult = {
   ingestedCount: number;
 };
 
+/**
+ * QW-3 (2026-12-24): pending handover/steering state the runtime reports at
+ * afterTurn time — queued cooperative steers, an in-flight tool loop, or
+ * uncommitted agent decisions. Context engines that honor it (memory-l3)
+ * defer buffer compaction while any flag is set, bounded so it can never
+ * starve compaction (deferral ticks, TTL, hard buffer cap).
+ */
+export type ContextEnginePendingHandover = {
+  hasQueuedSteers?: boolean;
+  hasInFlightToolCalls?: boolean;
+  hasUncommittedDecisions?: boolean;
+};
+
 export type BootstrapResult = {
   bootstrapped: boolean;
   importedMessages?: number;
@@ -294,6 +307,7 @@ export interface ContextEngine {
     tokenBudget?: number;
     runtimeSettings?: ContextEngineRuntimeSettings;
     runtimeContext?: ContextEngineRuntimeContext;
+    pendingHandover?: ContextEnginePendingHandover;
   }): Promise<void>;
 
   commitTurn?(params: {

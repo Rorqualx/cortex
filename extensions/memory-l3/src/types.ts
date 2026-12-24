@@ -42,6 +42,20 @@ export const INITIAL_L3_STATE: L3State = {
 export type FactCertainty = "tentative" | "confirmed" | "instructional";
 
 /**
+ * QW-3 (2026-12-24): pending handover/steering state the runtime reports on
+ * afterTurn — queued steers, an in-flight tool loop, or uncommitted agent
+ * decisions. The engine defers afterTurn compaction while any flag is set
+ * (bounded by max deferral ticks, a wall-clock TTL, and a hard buffer-token
+ * cap — see the AFTER_TURN_COMPACTION_* constants in engine.ts). Explicit
+ * compact() calls are unaffected and keep their force semantics.
+ */
+export type PendingHandoverState = {
+  hasQueuedSteers?: boolean;
+  hasInFlightToolCalls?: boolean;
+  hasUncommittedDecisions?: boolean;
+};
+
+/**
  * Outcome polarity for a fact — MERIT-inspired dual-polarity memory.
  *
  * - `positive` = this approach worked, was validated, or succeeded.
