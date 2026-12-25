@@ -210,6 +210,20 @@ export type TypedFact = {
    */
   applicability?: string[];
   /**
+   * QW-1 (2026-12-25, Auth2State-inspired): consent scope attached at
+   * capture — the authorization category under which this value may be
+   * recalled or shared ("private" = this agent only; anything else is a
+   * free-form category for future policy). Absent = unrestricted
+   * (default-open, backward compatible with pre-field emissions).
+   */
+  consentScope?: string;
+  /**
+   * QW-1: consent expiry (ms epoch). When present and in the past, the
+   * value must not be injected or shared (dropped, never deleted — the
+   * underlying record stays for forensics). Absent = no expiry.
+   */
+  consentExpiresAt?: number;
+  /**
    * QW-A (LAPSE Finding 2 delta): structured verb-aspect class emitted per
    * the TEMPORAL_ASPECT rule (PROMPT_VERSION=20) — progressive ("is
    * migrating"), habitual ("runs every Tuesday"), stative ("lives in
@@ -402,6 +416,19 @@ export type LongTermFact = {
    * See {@link FactPolarity}.
    */
   polarity?: FactPolarity;
+  /**
+   * QW-1 (2026-12-25, Auth2State-inspired): consent scope carried on prose
+   * facts at the cross-agent boundary. "private" withholds the fact from
+   * the shared-store publish seam; absent = shareable (default-open,
+   * backward compatible with every pre-field fact).
+   */
+  consentScope?: string;
+  /**
+   * QW-1: consent expiry (ms epoch). Present and past → the fact is
+   * withheld from cross-agent publish and re-checked on shared-store read
+   * (rows published before expiry). Absent = no expiry.
+   */
+  consentExpiresAt?: number;
 };
 
 /**
@@ -587,6 +614,25 @@ export type LongTermTypedFact = {
    * ignored at retrieval until relation-aware retrieval (LB2) lands.
    */
   mergedWith?: string[];
+
+  /**
+   * QW-1 (2026-12-25, Auth2State-inspired): consent scope threaded from
+   * the winning emission at promotion/supersession; a reaffirm without a
+   * scope keeps the prior one (conservative — same threading as
+   * validity/applicability). "private" blocks cross-agent sharing at the
+   * shared-store publish seam; other values are free-form authorization
+   * categories for future policy. Absent = unrestricted (default-open so
+   * pre-field rows and benchmark facts are unaffected).
+   */
+  consentScope?: string;
+  /**
+   * QW-1: consent expiry (ms epoch) threaded from the winning emission.
+   * When present and in the past, the fact is dropped at the injection lane
+   * and the shared-store publish seam (injection-only enforcement: dropped
+   * ≠ deleted, the canonical record is preserved for forensics). Absent =
+   * no expiry.
+   */
+  consentExpiresAt?: number;
 };
 
 /**

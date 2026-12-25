@@ -32,6 +32,7 @@ import {
   requireNodeSqlite,
 } from "openclaw/plugin-sdk/memory-core-host-engine-storage";
 import { runSqliteImmediateTransactionSync } from "openclaw/plugin-sdk/sqlite-runtime";
+import { consentActive, consentShareable } from "./consent-gate.js";
 import type { LongTermFact } from "./types.js";
 
 export type SharedLongTermFact = LongTermFact & {
@@ -182,6 +183,14 @@ function readAllSync(db: DatabaseSync): SharedLongTermFact[] {
  */
 export type ReadSharedFactsOptions = {
   admissibleAgentIds?: ReadonlyArray<string>;
+  /**
+   * QW-1 (Auth2State): consent re-check epoch (ms). Present and past
+   * `consentExpiresAt` values on stored payloads are dropped at read time —
+   * a fact that lapses after publishing must not keep flowing cross-agent
+   * until the next publish rewrites the row. Absent = no re-check (the
+   * publish-side filter remains the primary gate).
+   */
+  now?: number;
 };
 
 /**
@@ -248,10 +257,19 @@ export async function readSharedFacts(
 ): Promise<SharedLongTermFact[]> {
   const db = openSharedDb(sharedDir);
   try {
+    // QW-1 (Auth2State): re-check consent at the read boundary. Rows
+    // published while consent was active can lapse afterwards; the read
+    // lane is the last choke point before cross-agent injection.
+    const consentCheck =
+      opts?.now !== undefined
+        ? (facts: SharedLongTermFact[]) => facts.filter((f) => consentActive(f, opts.now!))
+        : undefined;
     if (opts?.admissibleAgentIds && opts.admissibleAgentIds.length > 0) {
-      return readAdmissibleSync(db, opts.admissibleAgentIds);
+      const admissible = readAdmissibleSync(db, opts.admissibleAgentIds);
+      return consentCheck ? consentCheck(admissible) : admissible;
     }
-    return readAllSync(db);
+    const all = readAllSync(db);
+    return consentCheck ? consentCheck(all) : all;
   } finally {
     closeSharedDb(db);
   }
@@ -293,21 +311,38 @@ export async function publishToFacts(
   facts: ReadonlyArray<LongTermFact>,
   sharedDir?: string,
   embeddingIdentity?: string,
+  /** QW-1 (Auth2State): consent evaluation epoch (ms). Defaults to
+   * Date.now() at call time. */
+  now?: number,
 ): Promise<{
   published: number;
   conflicts: number;
+  /** QW-1 (Auth2State): facts withheld by consent at this seam — "private"
+   * scope or lapsed `consentExpiresAt`. Counted so a silent widening of
+   * the privacy boundary is visible in logs. */
+  withheld: number;
   /** QW-B mirror (2026-11-28): embedding-identity guard outcome for this
    * publish. Present only when `embeddingIdentity` was provided. Mismatch
    * never blocks the publish — shared facts carry valid text without their
    * vectors — but is surfaced so callers can warn. */
   embeddingIdentityStatus?: "adopted" | "match" | "mismatch";
 }> {
+  const consentNow = now ?? Date.now();
   // Stamp agent ID on new facts (independent of the transaction).
+  // QW-1 (Auth2State): the publish seam is the cross-agent privacy
+  // boundary — agent-private and consent-lapsed facts never leave the
+  // owning agent's store.
   const newShared: SharedLongTermFact[] = [];
+  let withheld = 0;
   for (const fact of facts) {
-    if (!fact.archived) {
-      newShared.push({ ...fact, sourceAgentId: agentId });
+    if (fact.archived) {
+      continue;
     }
+    if (!consentShareable(fact, consentNow)) {
+      withheld += 1;
+      continue;
+    }
+    newShared.push({ ...fact, sourceAgentId: agentId });
   }
 
   const db = openSharedDb(sharedDir);
@@ -357,6 +392,7 @@ export async function publishToFacts(
       return {
         published: newShared.length,
         conflicts: Math.max(0, -conflicts),
+        withheld,
         ...(embeddingIdentityStatus ? { embeddingIdentityStatus } : {}),
       };
     });

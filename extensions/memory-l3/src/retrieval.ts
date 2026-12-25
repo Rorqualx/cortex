@@ -171,6 +171,7 @@ export const SUPERSEDED_REMISSION_PENALTY = 0.5;
 export function intentAdmitsSuperseded(intent: QueryIntent): boolean {
   return intent === "multihop";
 }
+import { consentActive } from "./consent-gate.js";
 import type { Storage } from "./storage.js";
 import type {
   Insight,
@@ -829,6 +830,11 @@ export async function retrieveTopK(params: {
       if (canonicalSlots.has(typed.slot)) {
         continue;
       }
+      // QW-1 (Auth2State): consent-expired emissions are dropped at this
+      // injection lane — not scored, not injected. Dropped ≠ deleted.
+      if (!consentActive(typed, now)) {
+        continue;
+      }
       items.push({
         fact: typedFactAsL2Fact(typed),
         chunkId,
@@ -844,6 +850,12 @@ export async function retrieveTopK(params: {
   // Long-term typed tier
   for (const ltt of longtermTyped.facts) {
     if (ltt.archived) {
+      continue;
+    }
+    // QW-1 (Auth2State): consent-expired facts are dropped at this
+    // injection lane (injection-only enforcement — the canonical record
+    // stays on disk for forensics; a future re-consent re-admits it).
+    if (!consentActive(ltt, now)) {
       continue;
     }
     items.push({
@@ -1228,6 +1240,9 @@ export async function retrieveTopK(params: {
     try {
       const shared = await readSharedFacts(params.sharedMemoryDir, {
         admissibleAgentIds: params.sharedAdmissibleAgentIds,
+        // QW-1 (Auth2State): re-check consent at this read boundary —
+        // shared rows can lapse after their publish-time check.
+        now,
       });
       for (const sf of shared) {
         if (sf.archived) {

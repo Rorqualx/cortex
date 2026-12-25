@@ -667,10 +667,17 @@ export class HierarchicalL3Engine implements ContextEngine {
                 this.state.agentId ?? "unknown",
                 activeFacts,
                 this.sharedMemoryDir,
+                undefined,
+                now,
               );
               if (pub.published > 0) {
                 l3debug(
                   `afterTurn(): cross-context published=${pub.published} conflicts=${pub.conflicts}`,
+                );
+              }
+              if (pub.withheld > 0) {
+                l3debug(
+                  `afterTurn(): cross-context consent-withheld=${pub.withheld} (private or lapsed)`,
                 );
               }
             }

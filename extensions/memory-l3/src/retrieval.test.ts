@@ -1311,6 +1311,101 @@ describe("retrieveTopK longterm-typed tier", () => {
     expect(perChunk).toBeUndefined();
   });
 
+  it("drops consent-expired typed facts at the injection lane (QW-1)", async () => {
+    // Need at least one L2 chunk or retrieveTopK returns empty.
+    await writeChunk(
+      "chunk-consent-inj",
+      [
+        {
+          id: "f1",
+          text: "placeholder",
+          importance: 0.1,
+          createdAt: NOW,
+          dedupKey: "k:placeholder",
+        },
+      ],
+      NOW,
+    );
+    await storage.writeLongTermTyped(
+      {
+        version: 1,
+        agentId: "j-rorqual",
+        lastConsolidatedAt: NOW,
+        facts: [
+          {
+            id: "ltt-live",
+            slot: "user:phone",
+            value: "555-1234",
+            unit: null,
+            confidence: 0.95,
+            firstSeenAt: NOW - 5 * 86400000,
+            lastConfirmedAt: NOW,
+            recallCount: 2,
+            sourceChunkIds: ["chunk-consent-inj"],
+            history: [],
+            validFrom: NOW - 5 * 86400000,
+            validUntil: null,
+            supersededBy: null,
+            archived: false,
+            archivedAt: null,
+            lastAccessedAt: NOW,
+            consentExpiresAt: NOW + 86400000,
+          },
+          {
+            id: "ltt-lapsed",
+            slot: "user:account_balance",
+            value: "750.00",
+            unit: null,
+            confidence: 0.95,
+            firstSeenAt: NOW - 5 * 86400000,
+            lastConfirmedAt: NOW,
+            recallCount: 2,
+            sourceChunkIds: ["chunk-consent-inj"],
+            history: [],
+            validFrom: NOW - 5 * 86400000,
+            validUntil: null,
+            supersededBy: null,
+            archived: false,
+            archivedAt: null,
+            lastAccessedAt: NOW,
+            consentExpiresAt: NOW - 86400000,
+          },
+          {
+            id: "ltt-open",
+            slot: "user:city",
+            value: "Denver",
+            unit: null,
+            confidence: 0.95,
+            firstSeenAt: NOW - 5 * 86400000,
+            lastConfirmedAt: NOW,
+            recallCount: 2,
+            sourceChunkIds: ["chunk-consent-inj"],
+            history: [],
+            validFrom: NOW - 5 * 86400000,
+            validUntil: null,
+            supersededBy: null,
+            archived: false,
+            archivedAt: null,
+            lastAccessedAt: NOW,
+          },
+        ],
+      },
+      "",
+    );
+
+    const { facts: result } = await retrieveTopK({
+      query: "phone balance Denver",
+      storage,
+      topK: 10,
+      now: NOW,
+    });
+    const slots = result.filter((r) => r.tier === "longterm-typed").map((r) => r.fact.dedupKey);
+    // The lapsed fact must be dropped; live and consent-free facts flow.
+    expect(slots).toContain("user:phone");
+    expect(slots).toContain("user:city");
+    expect(slots).not.toContain("user:account_balance");
+  });
+
   it("applies access-time decay to typed-fact confidence", async () => {
     // Need at least one L2 chunk or retrieveTopK returns empty
     await writeChunk("chunk-000000-x", [

@@ -659,6 +659,9 @@ function promote(c: TypedCandidate, sessionId?: string, modelId?: string): LongT
     applicability: c.latest.applicability,
     // QW-A (LAPSE Finding 2 delta): winning emission's aspect class wins.
     temporalAspect: c.latest.temporalAspect,
+    // QW-1 (Auth2State): winning emission's consent wins at promotion.
+    consentScope: c.latest.consentScope,
+    consentExpiresAt: c.latest.consentExpiresAt,
     lastAccessedAt: c.latest.createdAt,
     volatilityClass: deriveVolatilityClass(c.slot, c.latest.value),
     sourceSessionId: sessionId,
@@ -719,6 +722,11 @@ function reaffirm(
     // QW-A (LAPSE Finding 2 delta): same conservative threading — a reaffirm
     // without an aspect class keeps the prior one (absent stays absent).
     temporalAspect: c.latest.temporalAspect ?? prior.temporalAspect,
+    // QW-1 (Auth2State): same conservative threading — a reaffirm without
+    // consent metadata keeps the prior scope/expiry (a re-statement in a
+    // consent-free emission must not silently widen or narrow consent).
+    consentScope: c.latest.consentScope ?? prior.consentScope,
+    consentExpiresAt: c.latest.consentExpiresAt ?? prior.consentExpiresAt,
     recallCount: merged.length,
     sourceChunkIds: merged,
     validFrom: prior.validFrom,
@@ -777,6 +785,11 @@ function supersede(
     // one — the old scope died with the old value.
     applicability: c.latest.applicability,
     temporalAspect: c.latest.temporalAspect,
+    // QW-1 (Auth2State): the superseding value's consent replaces the prior
+    // one — consent is a property of the emission, and the old consent died
+    // with the old value.
+    consentScope: c.latest.consentScope,
+    consentExpiresAt: c.latest.consentExpiresAt,
     recallCount: merged.length,
     sourceChunkIds: merged,
     history: [...prior.history, { value: prior.value, supersededAt: now }],

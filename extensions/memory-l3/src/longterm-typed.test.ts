@@ -1936,3 +1936,148 @@ describe("promotedFacts payload (ARCH-1)", () => {
     }
   });
 });
+
+describe("consent threading (QW-1, Auth2State)", () => {
+  it("promotes the winning emission's consent scope and expiry", async () => {
+    await writeChunkWithTyped(
+      "chunk-consent-promote",
+      [
+        {
+          id: "tf-consent-1",
+          slot: "user:phone",
+          value: "555-1234",
+          sourceSpan: "my phone is 555-1234",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW,
+          consentScope: "private",
+          consentExpiresAt: NOW + 30 * DAY,
+        },
+      ],
+      NOW,
+    );
+
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts).toHaveLength(1);
+    expect(ltt.facts[0]!.consentScope).toBe("private");
+    expect(ltt.facts[0]!.consentExpiresAt).toBe(NOW + 30 * DAY);
+  });
+
+  it("keeps prior consent on a consent-free reaffirm (conservative)", async () => {
+    await writeChunkWithTyped(
+      "chunk-consent-affirm-a",
+      [
+        {
+          id: "tf-consent-a",
+          slot: "user:phone",
+          value: "555-1234",
+          sourceSpan: "my phone is 555-1234",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW - 5 * DAY,
+          consentScope: "private",
+          consentExpiresAt: NOW + 30 * DAY,
+        },
+      ],
+      NOW - 5 * DAY,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 5 * DAY });
+
+    // Later emission of the SAME value carries no consent metadata — the
+    // prior scope/expiry must survive (a re-statement cannot silently
+    // widen consent).
+    await writeChunkWithTyped(
+      "chunk-consent-affirm-b",
+      [
+        {
+          id: "tf-consent-b",
+          slot: "user:phone",
+          value: "555-1234",
+          sourceSpan: "still 555-1234",
+          unit: null,
+          confidence: 0.95,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts).toHaveLength(1);
+    expect(ltt.facts[0]!.consentScope).toBe("private");
+    expect(ltt.facts[0]!.consentExpiresAt).toBe(NOW + 30 * DAY);
+  });
+
+  it("replaces consent when the value is superseded by a scoped emission", async () => {
+    await writeChunkWithTyped(
+      "chunk-consent-super-a",
+      [
+        {
+          id: "tf-super-a",
+          slot: "user:account_balance",
+          value: "500.00",
+          sourceSpan: "balance is 500.00",
+          unit: "USD",
+          confidence: 0.95,
+          createdAt: NOW - 5 * DAY,
+          consentScope: "private",
+        },
+      ],
+      NOW - 5 * DAY,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 5 * DAY });
+
+    await writeChunkWithTyped(
+      "chunk-consent-super-b",
+      [
+        {
+          id: "tf-super-b",
+          slot: "user:account_balance",
+          value: "750.00",
+          sourceSpan: "balance is now 750.00",
+          unit: "USD",
+          confidence: 0.95,
+          createdAt: NOW,
+          consentScope: "team",
+          consentExpiresAt: NOW + 90 * DAY,
+        },
+      ],
+      NOW,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts).toHaveLength(1);
+    expect(ltt.facts[0]!.value).toBe("750.00");
+    // The superseding value's consent replaces the prior one.
+    expect(ltt.facts[0]!.consentScope).toBe("team");
+    expect(ltt.facts[0]!.consentExpiresAt).toBe(NOW + 90 * DAY);
+  });
+
+  it("promotes consent-free emissions with undefined consent fields", async () => {
+    await writeChunkWithTyped(
+      "chunk-consent-none",
+      [
+        {
+          id: "tf-none",
+          slot: "user:city",
+          value: "Denver",
+          sourceSpan: "I live in Denver",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.consentScope).toBeUndefined();
+    expect(ltt.facts[0]!.consentExpiresAt).toBeUndefined();
+  });
+});

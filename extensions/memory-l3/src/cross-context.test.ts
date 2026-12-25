@@ -259,5 +259,54 @@ describe("cross-context", () => {
       assert.ok(agents.has("agent-2"));
       await cleanup();
     });
+
+    it("withholds private and lapsed-consent facts at the publish seam (QW-1)", async () => {
+      const dir = path.join(tmpBase, "publish-consent");
+      const facts = [
+        makeLongTermFact("key:open", { text: "shareable" }),
+        makeLongTermFact("key:private", { text: "agent only", consentScope: "private" }),
+        makeLongTermFact("key:lapsed", {
+          text: "expired consent",
+          consentExpiresAt: 1500,
+        }),
+        makeLongTermFact("key:scoped-team", {
+          text: "team category",
+          consentScope: "team",
+        }),
+      ];
+      const result = await publishToFacts("agent-1", facts, dir, undefined, 2000);
+      // Only the open + non-private scoped facts crossed the boundary.
+      assert.strictEqual(result.published, 2);
+      assert.strictEqual(result.withheld, 2);
+      const stored = await readSharedFacts(dir);
+      const keys = stored.filter((f) => !f.archived).map((f) => f.dedupKey);
+      assert.ok(keys.includes("key:open"));
+      assert.ok(keys.includes("key:scoped-team"));
+      assert.ok(!keys.includes("key:private"));
+      assert.ok(!keys.includes("key:lapsed"));
+      await cleanup();
+    });
+
+    it("re-checks consent on shared reads so lapsed rows stop flowing (QW-1)", async () => {
+      const dir = path.join(tmpBase, "read-consent");
+      // Published while consent was active (expires at 3000).
+      await publishToFacts(
+        "agent-1",
+        [makeLongTermFact("key:timeboxed", { text: "lapses soon", consentExpiresAt: 3000 })],
+        dir,
+        undefined,
+        2000,
+      );
+      // Before expiry: readable.
+      const before = await readSharedFacts(dir, { now: 2500 });
+      assert.strictEqual(before.filter((f) => !f.archived).length, 1);
+      // After expiry: the read boundary drops it without rewriting the row.
+      const after = await readSharedFacts(dir, { now: 4000 });
+      assert.strictEqual(after.filter((f) => !f.archived).length, 0);
+      // Without a `now`, no re-check runs (backward-compatible callers).
+      const unchecked = await readSharedFacts(dir);
+      assert.strictEqual(unchecked.filter((f) => !f.archived).length, 1);
+      await cleanup();
+    });
   });
 });
