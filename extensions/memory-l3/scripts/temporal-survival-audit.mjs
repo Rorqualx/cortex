@@ -26,7 +26,7 @@
 //
 // Usage:
 //   node extensions/memory-l3/scripts/temporal-survival-audit.mjs \
-//     [--root=<l3 dir>] [--limit=N] [--verbose] \
+//     [--root=<l3 dir>] [--limit=N] [--verbose] [--since=<ISO|epoch-ms>] \
 //     [--drift-sample=N] [--embed-provider=<id>] [--embed-model=<name>]
 //
 // Root resolution: --root → <cwd>/.openclaw/l3 → ~/.openclaw/workspace/.openclaw/l3.
@@ -157,6 +157,22 @@ const argVal = (name) => {
 };
 const VERBOSE = args.includes("--verbose");
 const LIMIT = Number.parseInt(argVal("limit") ?? "0", 10);
+// Lab card 589ecc79 (QW-2, 2026-12-25): population filter — count only chunks
+// whose frontmatter createdAt is at/after the cutoff, so a re-measure can
+// isolate a prompt-generation cohort (e.g. everything extracted under
+// PROMPT_VERSION=21, shipped 2026-12-07). Accepts ISO-8601 or epoch-ms.
+// Chunk frontmatter carries no prompt-version field (confirmed against the
+// live schema), so createdAt is the cohort boundary.
+const SINCE_RAW = argVal("since");
+const SINCE_MS = SINCE_RAW
+  ? /^[0-9]+$/.test(SINCE_RAW)
+    ? Number(SINCE_RAW)
+    : Date.parse(SINCE_RAW)
+  : null;
+if (SINCE_RAW && !Number.isFinite(SINCE_MS)) {
+  console.error(`error: --since must be ISO-8601 or epoch-ms (got "${SINCE_RAW}")`);
+  process.exit(1);
+}
 // QW2 (2026-11-14): opt-in axis-drift measurement. Provider resolution mirrors
 // the engine: --embed-provider → OPENCLAW_L3_EMBEDDING_PROVIDER → "openai".
 const DRIFT_SAMPLE = Number.parseInt(argVal("drift-sample") ?? "0", 10);
@@ -188,6 +204,20 @@ try {
   process.exit(1);
 }
 if (LIMIT > 0) archiveFiles = archiveFiles.slice(0, LIMIT);
+let filteredBySince = 0;
+/** QW-2 (lab 589ecc79): cohort gate — null passes everything. */
+function passesSince(frontmatterRaw) {
+  if (SINCE_MS === null) {
+    return true;
+  }
+  try {
+    const fm = JSON.parse(frontmatterRaw);
+    const createdAt = typeof fm.createdAt === "number" ? fm.createdAt : NaN;
+    return Number.isFinite(createdAt) && createdAt >= SINCE_MS;
+  } catch {
+    return false;
+  }
+}
 
 let db;
 try {
@@ -216,6 +246,12 @@ for (const file of archiveFiles) {
   const row = selectChunk.get(chunkId);
   if (!row) {
     unpaired += 1;
+    continue;
+  }
+  // QW-2 (lab 589ecc79): cohort filter — both sides of the pair share the
+  // chunk, so one createdAt gate covers pre and post.
+  if (!passesSince(row.frontmatter)) {
+    filteredBySince += 1;
     continue;
   }
   let pre = "";
@@ -325,8 +361,13 @@ const pct = (n, d) => (d === 0 ? null : `${((100 * n) / d).toFixed(1)}%`);
 const overall = totalAll === 0 ? null : survivedAll / totalAll;
 
 console.log(`temporal-survival-audit — root: ${root}`);
+if (SINCE_MS !== null) {
+  console.log(
+    `cohort: createdAt >= ${SINCE_RAW} (${SINCE_MS}) — filtered ${filteredBySince} chunks outside the window`,
+  );
+}
 console.log(
-  `chunks audited: ${archiveFiles.length - unpaired} (unpaired: ${unpaired}, with temporal anchors: ${chunksWithAnchors})`,
+  `chunks audited: ${archiveFiles.length - unpaired - filteredBySince} (unpaired: ${unpaired}, with temporal anchors: ${chunksWithAnchors})`,
 );
 console.log("");
 console.log("category      survived/total  survival");
