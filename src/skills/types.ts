@@ -34,6 +34,14 @@ export type OpenClawSkillMetadata = {
     config?: string[];
   };
   install?: SkillInstallSpec[];
+  /**
+   * QW-3 (2026-12-25, Lambda Meta Genesis-inspired): machine-readable
+   * applicability predicate — a flat AND of equals/gte terms
+   * (`env.NODE_ENV=production & tool.node>=22 & repo.file=package.json`).
+   * Absent = allow (backward compat with every existing SKILL.md). Parsed
+   * and evaluated by src/skill-forge/applicability.ts.
+   */
+  applicability?: string;
 };
 
 export type SkillInvocationPolicy = {

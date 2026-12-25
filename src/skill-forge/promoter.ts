@@ -1,5 +1,6 @@
 import fsp from "node:fs/promises";
 import path from "node:path";
+import { stampSkillApplicabilityInFrontmatter } from "./applicability.js";
 import {
   scanSkillBundle,
   writeCapabilityScanSidecar,
@@ -87,6 +88,22 @@ async function stampLifecycleInSkillMd(dir: string, lifecycle: SkillLifecycle): 
   }
 }
 
+/** QW-3 (2026-12-25): best-effort applicability stamp into promoted SKILL.md. */
+async function stampApplicabilityInSkillMd(dir: string, applicability: string): Promise<void> {
+  const skillMdPath = path.join(dir, "SKILL.md");
+  try {
+    const content = await fsp.readFile(skillMdPath, "utf8");
+    await fsp.writeFile(
+      skillMdPath,
+      stampSkillApplicabilityInFrontmatter(content, applicability),
+      "utf8",
+    );
+  } catch {
+    // A dir without SKILL.md cannot carry the field; the caller's intent is
+    // recorded in the promotion parameters either way.
+  }
+}
+
 export async function promoteStagedSkill(params: {
   name: string;
   env?: NodeJS.ProcessEnv;
@@ -101,6 +118,14 @@ export async function promoteStagedSkill(params: {
    * and never blocks; "gate" applies the robustness threshold (fail-closed on
    * UNSAFE_OR_HARMFUL, fail-open when the judge did not run). */
   replayGate?: ReplayGateDecision;
+  /**
+   * QW-3 (2026-12-25): machine-readable applicability predicate to stamp
+   * into the promoted SKILL.md frontmatter (flat AND of equals/gte terms,
+   * e.g. `env.NODE_ENV=production & tool.node>=22`). Validated by the strict
+   * parser — an unparseable value is ignored, never persisted. Absent = no
+   * field stamped (skill auto-invokes everywhere, current behavior).
+   */
+  applicability?: string;
 }): Promise<PromotionResult> {
   const env = params.env ?? process.env;
   // Skills with no intrinsic self-correction mechanism need a higher bar:
@@ -165,6 +190,12 @@ export async function promoteStagedSkill(params: {
   // library but not auto-invokable until fitness is proven (first successful
   // task flips trial→active via recordSkillUsageOutcome).
   await stampLifecycleInSkillMd(promotedDir, "trial");
+  // QW-3: mirror the applicability predicate into the promoted SKILL.md so
+  // the recovery auto-invoke gate (and any future admission control) reads
+  // the same machine-readable field the distiller/staging path declared.
+  if (params.applicability) {
+    await stampApplicabilityInSkillMd(promotedDir, params.applicability);
+  }
   await recordSkillPromotion({
     name: params.name,
     now: params.now,

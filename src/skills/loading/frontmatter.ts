@@ -146,6 +146,10 @@ export function resolveSkillManifestMetadata(
     os: osRaw.length > 0 ? osRaw : undefined,
     requires,
     install: install.length > 0 ? install : undefined,
+    // QW-3 (2026-12-25): machine-readable applicability predicate — flat
+    // top-level field (same level the forge stamps forge-lifecycle at);
+    // strict parsing/evaluation lives in skill-forge/applicability.ts.
+    applicability: getFrontmatterString(frontmatter, "applicability"),
   };
 }
 

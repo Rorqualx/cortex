@@ -9,6 +9,11 @@
 import fsp from "node:fs/promises";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
 import {
+  processApplicabilityContext,
+  readSkillApplicabilityFromContent,
+  skillApplicabilityHolds,
+} from "../../../skill-forge/applicability.js";
+import {
   isAutoInvocableLifecycle,
   readSkillLifecycleFromContent,
 } from "../../../skill-forge/lifecycle.js";
@@ -175,6 +180,18 @@ export function installForgeRecoveryHook(params: {
       // resolved but never auto-invoked; an absent marker backfills to
       // "active" so pre-existing promoted skills keep firing.
       if (!isAutoInvocableLifecycle(readSkillLifecycleFromContent(content))) {
+        return hookResult;
+      }
+      // QW-3 (2026-12-25): applicability admission control (arXiv:2612.40671).
+      // A promoted skill scoped to an env/tool/repo the runtime does not
+      // match must not auto-invoke. Absent predicate = allow (backward
+      // compat with every existing SKILL.md). Blocked invocations warn so
+      // scope drift stays visible in logs (usage decay shows the rest).
+      const applicability = readSkillApplicabilityFromContent(content);
+      if (applicability && !skillApplicabilityHolds(applicability, processApplicabilityContext())) {
+        console.warn(
+          `[skill-forge] recovery skill "${skill.name}" not auto-invoked: applicability predicate does not hold`,
+        );
         return hookResult;
       }
       body = stripFrontmatter(content);

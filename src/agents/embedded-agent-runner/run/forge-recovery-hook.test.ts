@@ -305,4 +305,82 @@ describe("installForgeRecoveryHook", () => {
     expect(text).toContain("prev");
     expect(text).toContain("<system-reminder>");
   });
+
+  /** Like snapshotWith, but stamps an applicability predicate into the frontmatter. */
+  async function snapshotWithApplicability(
+    name: string,
+    body: string,
+    applicability: string,
+  ): Promise<SkillSnapshot> {
+    const skillDir = path.join(dir, name);
+    await fsp.mkdir(skillDir, { recursive: true });
+    const filePath = path.join(skillDir, "SKILL.md");
+    await fsp.writeFile(
+      filePath,
+      `---\nname: ${name}\ndescription: d\nforge-lifecycle: active\napplicability: ${applicability}\n---\n\n${body}\n`,
+      "utf8",
+    );
+    return {
+      prompt: "",
+      skills: [],
+      resolvedSkills: [{ name, filePath, baseDir: skillDir, source: "openclaw-skill-forge" }],
+    } as unknown as SkillSnapshot;
+  }
+
+  it("does NOT auto-invoke when the applicability predicate does not hold (QW-3)", async () => {
+    // NODE_ENV in the test process is "test" or unset — never "production",
+    // so an env-scoped production skill must be blocked.
+    const skills = await snapshotWithApplicability(
+      "forge-recover-exec-via-exec",
+      "Prod-only recovery.",
+      "env.NODE_ENV=production",
+    );
+    const recordUsage = vi.fn();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { agent, getHook } = fakeAgent();
+    try {
+      installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage });
+      const result = await getHook()!(errorContext("exec"));
+      expect(result).toBeUndefined();
+      expect(recordUsage).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("applicability predicate does not hold"),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("auto-invokes when the applicability predicate holds (QW-3)", async () => {
+    // tool.node>=1 holds in any Node test process.
+    const skills = await snapshotWithApplicability(
+      "forge-recover-exec-via-exec",
+      "Any-node recovery.",
+      "tool.node>=1",
+    );
+    const recordUsage = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage });
+
+    const result = await getHook()!(errorContext("exec"));
+    const text = result?.content?.map((c) => (c.type === "text" ? c.text : "")).join("") ?? "";
+    expect(text).toContain("Any-node recovery.");
+    expect(recordUsage).toHaveBeenCalledExactlyOnceWith("forge-recover-exec-via-exec");
+  });
+
+  it("fails open (auto-invokes) on a malformed applicability field (QW-3)", async () => {
+    const skills = await snapshotWithApplicability(
+      "forge-recover-exec-via-exec",
+      "Fail-open recovery.",
+      "not a real predicate",
+    );
+    const recordUsage = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage });
+
+    const result = await getHook()!(errorContext("exec"));
+    const text = result?.content?.map((c) => (c.type === "text" ? c.text : "")).join("") ?? "";
+    expect(text).toContain("Fail-open recovery.");
+    expect(recordUsage).toHaveBeenCalledExactlyOnceWith("forge-recover-exec-via-exec");
+  });
 });
