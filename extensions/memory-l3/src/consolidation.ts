@@ -1,13 +1,7 @@
 import type { LlmCaller } from "./llm.js";
 import { summarizeChunkUse } from "./retrieval-use-store.js";
 import type { Storage } from "./storage.js";
-import type {
-  EvidenceConfidence,
-  FactCertainty,
-  FactModality,
-  L2Fact,
-  LongTermFact,
-} from "./types.js";
+import type { FactCertainty, FactModality, L2Fact, LongTermFact } from "./types.js";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -140,14 +134,6 @@ export type ConsolidationCandidate = {
    * Optional so hand-built candidates may omit it; mergeFact always sets it.
    */
   modality?: FactModality;
-  /**
-   * QW-2 (2026-12-22, T-MEM): structured evidence-confidence verdict threaded
-   * from retrieval. When `inconsistent` (the candidate's top retrieval match
-   * is a superseded version), the promotion gate holds it to the higher
-   * tentative bar until the supersession chain resolves. Optional — absent
-   * on hand-built candidates and older call sites, which behave as before.
-   */
-  evidenceConfidence?: EvidenceConfidence;
 };
 
 /**
@@ -247,12 +233,7 @@ export function passesPromotionThresholds(
   candidate: ConsolidationCandidate,
   config: ConsolidationConfig = DEFAULT_CONSOLIDATION_CONFIG,
 ): boolean {
-  // QW-2 (2026-12-22, T-MEM): an inconsistent candidate (top retrieval match
-  // superseded by a later version) is held to the higher tentative bar until
-  // the supersession chain resolves — a contradicted fact must not harden
-  // into confirmed L3 on the strength of a stale retrieval match.
-  const tentative =
-    candidate.certainty === "tentative" || candidate.evidenceConfidence === "inconsistent";
+  const tentative = candidate.certainty === "tentative";
   // QW-B (2026-11-07): evidence floor for preference-type facts — a single
   // distinct source chunk is not independent-enough evidence to harden a
   // preference into a durable user trait, no matter how the extractor rated

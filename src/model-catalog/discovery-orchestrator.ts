@@ -51,9 +51,6 @@ const MAX_PROBE_CANDIDATES = 24;
  *   never advertised as served until then.
  * - Nov-2026 landscape: GLM-5.3 (zai), Qwen3.5-397B (qwen), GPT-5.4/5.5
  *   (openai), Gemini 3.5 Flash (google), Claude Opus 4.6 (anthropic).
- * - Dec-2026 landscape: Claude 5.6 (Opus/Sonnet) added to the anthropic
- *   watchlist (2026-12-24); claude-opus-4.6 stays so silent serve-swaps of the
- *   4.6 stable name keep surfacing as upgrade links.
  */
 const LANDSCAPE_PROBE_WATCHLIST: Readonly<Record<string, readonly string[]>> = {
   deepseek: ["DeepSeek-V4.1-Flash-1214", "DeepSeek-V4.1-Flash-1017"],
@@ -61,7 +58,7 @@ const LANDSCAPE_PROBE_WATCHLIST: Readonly<Record<string, readonly string[]>> = {
   qwen: ["qwen3.5-397b"],
   openai: ["gpt-5.4", "gpt-5.5"],
   google: ["gemini-3.5-flash"],
-  anthropic: ["claude-opus-4.6", "claude-opus-5.6", "claude-sonnet-5.6"],
+  anthropic: ["claude-opus-4.6"],
 };
 
 /** Candidate ids to probe for served-but-unlisted models: the curated config

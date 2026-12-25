@@ -189,20 +189,7 @@ export function evaluatePolicy(
   // Check banned first
   const bannedMatch = evaluateBanned(tokens, policy.banned);
   if (bannedMatch) {
-    const hint = buildEvaluationHint({
-      commandTokens: tokens,
-      policy,
-      decision: "forbidden",
-      bannedMatch,
-      matchedRules: [],
-    });
-    return {
-      decision: "forbidden",
-      matchedRules: [],
-      bannedMatch,
-      matched: true,
-      ...(hint ? { hint } : {}),
-    };
+    return { decision: "forbidden", matchedRules: [], bannedMatch, matched: true };
   }
 
   // Lookup rules by first token
@@ -219,120 +206,12 @@ export function evaluatePolicy(
   const matchedRules = evaluateRules(tokens, allCandidateRules);
 
   if (matchedRules.length === 0) {
-    const hint = buildEvaluationHint({
-      commandTokens: tokens,
-      policy,
-      decision: "prompt",
-      matchedRules: [],
-    });
-    return { decision: "prompt", matchedRules: [], matched: false, ...(hint ? { hint } : {}) };
+    return { decision: "prompt", matchedRules: [], matched: false };
   }
 
-  const decision = effectiveDecision(matchedRules);
-  const hint = buildEvaluationHint({ commandTokens: tokens, policy, decision, matchedRules });
   return {
-    decision,
+    decision: effectiveDecision(matchedRules),
     matchedRules,
     matched: true,
-    ...(hint ? { hint } : {}),
   };
-}
-
-// ── QW-5 (2026-12-24): corrective deny payload ───────────────────────
-
-const MAX_NEAREST_ALTERNATIVES = 3;
-
-/** Render a rule's first-alternative path as a suggested command ("git status"). */
-function formatRuleAsCommand(rule: PrefixRule): string {
-  return rule.pattern
-    .map((alternatives) => alternatives[0] ?? "")
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-}
-
-/**
- * Lexically nearest permitted alternatives: allow rules reachable from the
- * command's first token (including wildcard rules), rendered as commands.
- */
-function nearestPermittedAlternatives(
-  commandTokens: string[],
-  policy: { rules: Map<string, PrefixRule[]> },
-): string[] {
-  const firstToken = commandTokens[0];
-  if (firstToken === undefined) {
-    return [];
-  }
-  const candidates = [...(policy.rules.get(firstToken) ?? []), ...(policy.rules.get("*") ?? [])];
-  const out: string[] = [];
-  for (const rule of candidates) {
-    if (rule.decision !== "allow") {
-      continue;
-    }
-    const text = formatRuleAsCommand(rule);
-    if (text && !out.includes(text)) {
-      out.push(text);
-    }
-    if (out.length >= MAX_NEAREST_ALTERNATIVES) {
-      break;
-    }
-  }
-  return out;
-}
-
-/**
- * Derives the corrective hint for a non-allow decision. An operator-authored
- * hint (on the matched banned prefix or strictest matched rule) wins verbatim;
- * otherwise the hint is composed from the matched justification plus the
- * nearest permitted alternatives.
- */
-function buildEvaluationHint(params: {
-  commandTokens: string[];
-  policy: { rules: Map<string, PrefixRule[]> };
-  decision: ExecPolicyDecision;
-  bannedMatch?: BannedPrefix;
-  matchedRules: PrefixRule[];
-}): string | undefined {
-  const { bannedMatch, matchedRules, commandTokens, policy, decision } = params;
-  if (decision === "allow") {
-    return undefined;
-  }
-  const alternatives = nearestPermittedAlternatives(commandTokens, policy);
-  const alternativeText =
-    alternatives.length > 0
-      ? ` Nearest permitted: ${alternatives.map((alt) => `${alt}`).join(", ")}.`
-      : "";
-  if (bannedMatch) {
-    if (bannedMatch.hint) {
-      return bannedMatch.hint;
-    }
-    const why = bannedMatch.justification ?? "the command matches a banned prefix";
-    return `${why}.${alternativeText}`;
-  }
-  const strictest =
-    matchedRules.find((rule) => rule.decision === "forbidden") ??
-    matchedRules.find((rule) => rule.decision === "prompt") ??
-    matchedRules[0];
-  if (strictest?.hint) {
-    return strictest.hint;
-  }
-  if (strictest) {
-    const why =
-      strictest.justification ?? `the command matched a rule with decision ${strictest.decision}`;
-    return `${why}.${alternativeText}`;
-  }
-  if (alternatives.length === 0) {
-    return undefined;
-  }
-  return `no rule matched this command.${alternativeText}`;
-}
-
-/**
- * QW-5 (2026-12-24): model-facing denial message with the corrective payload —
- * why the command was not allowed plus the nearest permitted alternatives.
- * Use this in the exec tool forbidden error and approval prompts.
- */
-export function formatPolicyDenialMessage(command: string, evaluation: PolicyEvaluation): string {
-  const base = `Command not permitted by exec policy: ${command}`;
-  return evaluation.hint ? `${base} — ${evaluation.hint}` : base;
 }

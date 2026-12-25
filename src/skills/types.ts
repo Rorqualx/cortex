@@ -27,14 +27,6 @@ export type OpenClawSkillMetadata = {
   emoji?: string;
   homepage?: string;
   os?: string[];
-  /**
-   * QW-4 (2026-12-24): capability classes the skill declares it uses, for the
-   * security bundle scan's declaration-vs-usage check. Optional; a skill whose
-   * body/support files use an undeclared class gets a warn finding (surfaced,
-   * never blocking). Recognized classes: shell-exec, fs-write, network-egress,
-   * credential-access (see src/skills/security/skill-bundle-scan.ts).
-   */
-  capabilities?: string[];
   requires?: {
     bins?: string[];
     anyBins?: string[];

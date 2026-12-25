@@ -60,9 +60,6 @@ export function ensureDefaultPolicyFile(): void {
     if (r.justification) {
       lines.push(`justification = "${r.justification}"`);
     }
-    if (r.hint) {
-      lines.push(`hint = "${r.hint}"`);
-    }
     lines.push("");
   }
 
@@ -77,9 +74,6 @@ export function ensureDefaultPolicyFile(): void {
     if (r.justification) {
       lines.push(`justification = "${r.justification}"`);
     }
-    if (r.hint) {
-      lines.push(`hint = "${r.hint}"`);
-    }
     lines.push("");
   }
 
@@ -89,9 +83,6 @@ export function ensureDefaultPolicyFile(): void {
     lines.push(`pattern = [${b.pattern.map((p) => `"${p}"`).join(", ")}]`);
     if (b.justification) {
       lines.push(`justification = "${b.justification}"`);
-    }
-    if (b.hint) {
-      lines.push(`hint = "${b.hint}"`);
     }
     lines.push("");
   }

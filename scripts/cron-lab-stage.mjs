@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Deep-pipeline stage recorder (recreated 2026-12-23 from commit 77f372891e0f).
+// Deep-pipeline stage recorder (recreated 2026-12-22 from commit 77f372891e0f).
 // The workboard_* agent tools are not exposed to cron sessions, so this
 // replicates the write semantics of the workboard.research.stage RPC handler
 // directly against the shared state DB (~/.openclaw/state/openclaw.sqlite, WAL).

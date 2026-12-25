@@ -135,13 +135,6 @@ export type ScoringConfig = {
    * LongMemEval temporal-category gains. 0 disables. */
   weightTemporalAlignment?: number;
   /**
-   * QW-1 (2026-12-22, RepeatMem): weight of the scope-coverage signal — the
-   * fraction of the query's token scope a fact addresses. Computed in every
-   * `scoreFact` call, but contributes nothing until a caller raises it
-   * above 0 (opt-in). Default 0.
-   */
-  weightScopeCoverage?: number;
-  /**
    * Fact count threshold above which BM25 weight is scaled up. Research
    * (arXiv:2607.26497) shows BM25 overtakes agent-based retrieval at
    * ~10M tokens (~50k facts at current avg fact length). Below this,
@@ -183,7 +176,6 @@ export const DEFAULT_SCORING_CONFIG: ScoringConfig = {
   staleCentralityAttenuation: 0.5,
   staleCentralityMaxDegree: 6,
   weightTemporalAlignment: 0.05,
-  weightScopeCoverage: 0,
   corpusSizeBm25Threshold: 50_000,
   corpusSizeBm25ScaleFactor: 1.5,
 };
@@ -350,10 +342,6 @@ export type Signals = {
    * text that appear in the query. 0 when entity scoring is disabled or
    * no entities are found. */
   entityScore: number;
-  /** Scope-completeness coverage (0–1). Fraction of the query's tokens that
-   * appear in the fact — RepeatMem scope-aware ranking (QW-1, 2026-12-22).
-   * Query-side complement to `entityScore` (fact-side entity recall). */
-  scopeCoverage: number;
   /** TEMPS temporal-alignment score (0–1). Interval overlap between the
    * query's parsed time range and the fact's temporal footprint
    * (eventTime ?? createdAt, extended to validity.validThrough).
@@ -431,26 +419,6 @@ export function jaccard(a: Set<string>, b: Set<string>): number {
   }
   const union = a.size + b.size - intersect;
   return union === 0 ? 0 : intersect / union;
-}
-
-/**
- * Query-side token coverage (0–1): the fraction of the query's tokens that
- * appear in the fact — a "scope-completeness" signal (how much of what the
- * query asks about does this fact address). Distinct from `jaccard` (which
- * divides the intersection by the union, penalizing fact-side extras) and
- * from `entityOverlapScore` (which is fact-side entity recall).
- *
- * QW-1 (2026-12-22, RepeatMem arXiv:2612.34253): scope-aware ranking — a
- * fact that addresses a larger slice of the query's scope should outrank
- * one that covers only a narrow fragment, all else equal.
- */
-export function queryTokenCoverage(queryTokens: Set<string>, factTokens: Set<string>): number {
-  if (queryTokens.size === 0) return 0;
-  let covered = 0;
-  for (const t of queryTokens) {
-    if (factTokens.has(t)) covered++;
-  }
-  return covered / queryTokens.size;
 }
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
@@ -666,7 +634,6 @@ export function scoreFact(params: {
       params.config.useEntityScoring && params.queryText
         ? entityOverlapScore(params.queryText, params.fact.text)
         : 0,
-    scopeCoverage: queryTokenCoverage(params.queryTokens, factTokens),
     temporalAlignment: params.queryTimeRange
       ? temporalAlignmentScore(params.fact, params.queryTimeRange)
       : 0,
@@ -910,8 +877,7 @@ export function composite(signals: Signals, config: ScoringConfig): number {
     signals.semanticEntropy * config.weightSemanticEntropy +
     signals.validity * config.weightValidity +
     (signals.temporalAlignment ?? 0) * (config.weightTemporalAlignment ?? 0.05) +
-    signals.entityScore * config.weightEntity +
-    (signals.scopeCoverage ?? 0) * (config.weightScopeCoverage ?? 0);
+    signals.entityScore * config.weightEntity;
   return weighted * signals.polarityMultiplier * signals.provenanceMultiplier;
 }
 

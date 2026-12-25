@@ -57,18 +57,6 @@ export function resolveOpenClawManifestRequires(
   };
 }
 
-/**
- * QW-4 (2026-12-24): declared capability classes for the security bundle
- * scan's declaration-vs-usage check. CSV-or-loose-list, same shape as the
- * requires.bins field.
- */
-export function resolveOpenClawManifestCapabilities(
-  metadataObj: Record<string, unknown>,
-): string[] | undefined {
-  const raw = normalizeCsvOrLooseStringList(metadataObj.capabilities);
-  return raw.length > 0 ? raw : undefined;
-}
-
 export function resolveOpenClawManifestInstall<T>(
   metadataObj: Record<string, unknown>,
   parseInstallSpec: (input: unknown) => T | undefined,

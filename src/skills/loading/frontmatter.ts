@@ -12,7 +12,6 @@ import {
   parseOpenClawManifestInstallBase,
   parseFrontmatterBool,
   resolveOpenClawManifestBlock,
-  resolveOpenClawManifestCapabilities,
   resolveOpenClawManifestInstall,
   resolveOpenClawManifestOs,
   resolveOpenClawManifestRequires,
@@ -138,7 +137,6 @@ export function resolveSkillManifestMetadata(
   const requires = resolveOpenClawManifestRequires(metadataObj);
   const install = resolveOpenClawManifestInstall(metadataObj, parseInstallSpec);
   const osRaw = resolveOpenClawManifestOs(metadataObj);
-  const capabilities = resolveOpenClawManifestCapabilities(metadataObj);
   return {
     always: typeof metadataObj.always === "boolean" ? metadataObj.always : undefined,
     emoji: readStringValue(metadataObj.emoji),
@@ -146,7 +144,6 @@ export function resolveSkillManifestMetadata(
     skillKey: readNonEmptyStringPreservingWhitespace(metadataObj.skillKey),
     primaryEnv: readStringValue(metadataObj.primaryEnv),
     os: osRaw.length > 0 ? osRaw : undefined,
-    ...(capabilities ? { capabilities } : {}),
     requires,
     install: install.length > 0 ? install : undefined,
     // QW-3 (2026-12-25): machine-readable applicability predicate — flat

@@ -6,10 +6,9 @@ import {
   evaluatePolicy,
   effectiveDecision,
   parseAlternatives,
-  formatPolicyDenialMessage,
 } from "./matcher.js";
 import { parsePolicyToml, indexRules } from "./parser.js";
-import type { PrefixRule, BannedPrefix } from "./types.js";
+import type { PrefixRule } from "./types.js";
 
 // Build a rule helper for test brevity
 function rule(decision: "allow" | "prompt" | "forbidden", patternLength: number): PrefixRule {
@@ -287,123 +286,5 @@ describe("indexRules", () => {
     expect(index.get("npm")).toHaveLength(1);
     expect(index.get("pnpm")).toHaveLength(1);
     expect(index.get("yarn")).toHaveLength(1);
-  });
-});
-
-describe("corrective deny payload (QW-5 2026-12-24)", () => {
-  function policyWith(rules: PrefixRule[], banned: BannedPrefix[] = []) {
-    return { rules: indexRules(rules), banned };
-  }
-  const gitReadRules: PrefixRule[] = [
-    {
-      pattern: [["git"], ["status"]],
-      decision: "allow",
-      justification: "Safe read-only git query",
-    },
-    { pattern: [["git"], ["diff"]], decision: "allow", justification: "Safe read-only diff" },
-  ];
-
-  it("derives a hint from a banned justification plus nearest permitted alternatives", () => {
-    const banned = [{ pattern: ["git", "push"], justification: "Shared-history rewrite risk" }];
-    const evaluation = evaluatePolicy("git push", policyWith(gitReadRules, banned));
-    expect(evaluation.decision).toBe("forbidden");
-    expect(evaluation.hint).toContain("Shared-history rewrite risk.");
-    expect(evaluation.hint).toMatch(/Nearest permitted: .*git status/);
-  });
-
-  it("returns an operator-authored banned hint verbatim", () => {
-    const banned = [
-      {
-        pattern: ["git", "push"],
-        hint: "Use git push --force-with-lease only after confirming the branch is yours.",
-      },
-    ];
-    const evaluation = evaluatePolicy("git push", policyWith(gitReadRules, banned));
-    expect(evaluation.hint).toBe(
-      "Use git push --force-with-lease only after confirming the branch is yours.",
-    );
-  });
-
-  it("derives a hint from a forbidden rule justification", () => {
-    const rules: PrefixRule[] = [
-      ...gitReadRules,
-      {
-        pattern: [["git"], ["push"]],
-        decision: "forbidden",
-        justification: "Git remote push is disabled here",
-      },
-    ];
-    const evaluation = evaluatePolicy("git push", policyWith(rules));
-    expect(evaluation.decision).toBe("forbidden");
-    expect(evaluation.hint).toContain("Git remote push is disabled here.");
-    expect(evaluation.hint).toContain("git status");
-  });
-
-  it("returns an operator-authored rule hint verbatim over the computed one", () => {
-    const rules: PrefixRule[] = [
-      ...gitReadRules,
-      {
-        pattern: [["git"], ["push"]],
-        decision: "prompt",
-        hint: "Push needs approval; run git push from a terminal.",
-      },
-    ];
-    const evaluation = evaluatePolicy("git push", policyWith(rules));
-    expect(evaluation.hint).toBe("Push needs approval; run git push from a terminal.");
-  });
-
-  it("suggests nearest permitted alternatives when no rule matched", () => {
-    const evaluation = evaluatePolicy("git frobnicate", policyWith(gitReadRules));
-    expect(evaluation.decision).toBe("prompt");
-    expect(evaluation.hint).toContain("no rule matched this command.");
-    expect(evaluation.hint).toContain("git diff");
-  });
-
-  it("omits the hint when nothing useful can be derived", () => {
-    const evaluation = evaluatePolicy("frobnicate --all", policyWith([]));
-    expect(evaluation.decision).toBe("prompt");
-    expect(evaluation.hint).toBeUndefined();
-  });
-
-  it("omits the hint for allow decisions", () => {
-    const evaluation = evaluatePolicy("git status", policyWith(gitReadRules));
-    expect(evaluation.decision).toBe("allow");
-    expect(evaluation.hint).toBeUndefined();
-  });
-
-  it("threads hint fields from TOML rules and banned entries", () => {
-    const toml = [
-      "[[rule]]",
-      'pattern = "git status"',
-      'decision = "allow"',
-      "",
-      "[[rule]]",
-      'pattern = "git push"',
-      'decision = "prompt"',
-      'hint = "Push requires human approval."',
-      "",
-      "[[banned]]",
-      'pattern = "rm -rf /"',
-      'hint = "Never delete the filesystem root; scope deletions to named subdirectories."',
-    ].join(String.fromCharCode(10));
-    const parsed = parsePolicyToml(toml);
-    expect(parsed.rules[1]?.hint).toBe("Push requires human approval.");
-    expect(parsed.banned[0]?.hint).toBe(
-      "Never delete the filesystem root; scope deletions to named subdirectories.",
-    );
-    const evaluation = evaluatePolicy("git push", {
-      rules: indexRules(parsed.rules),
-      banned: parsed.banned,
-    });
-    expect(evaluation.hint).toBe("Push requires human approval.");
-  });
-
-  it("renders the model-facing denial message with the corrective payload", () => {
-    const banned = [{ pattern: ["git", "push"], justification: "Shared-history rewrite risk" }];
-    const evaluation = evaluatePolicy("git push", policyWith(gitReadRules, banned));
-    const message = formatPolicyDenialMessage("git push", evaluation);
-    expect(message).toContain("Command not permitted by exec policy: git push");
-    expect(message).toContain("Shared-history rewrite risk.");
-    expect(message).toContain("git status");
   });
 });

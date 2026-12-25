@@ -318,11 +318,6 @@ export function installContextEngineLoopHook(params: {
             tokenBudget,
             runtimeContext,
             runtimeSettings: params.runtimeSettings,
-            // QW-3 (2026-12-24): this call fires between tool batches of an
-            // active turn — the tool loop is in flight, so context engines that
-            // honor handover state (memory-l3) defer buffer compaction until
-            // the loop ends (bounded: ticks/TTL/hard buffer cap on their side).
-            pendingHandover: { hasInFlightToolCalls: true },
           });
         } else {
           const newMessages = transcriptMessages.slice(prePromptMessageCount);

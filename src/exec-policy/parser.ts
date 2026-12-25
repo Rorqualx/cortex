@@ -20,12 +20,10 @@ function normalizeDecision(value: string): "allow" | "prompt" | "forbidden" {
 
 function parseRuleFromToml(raw: NonNullable<ExecPolicyToml["rule"]>[number]): PrefixRule {
   const pattern = parseAlternatives(raw.pattern as string | string[] | Array<string | string[]>);
-  const hint = raw.hint?.trim();
   return {
     pattern,
     decision: normalizeDecision(raw.decision),
     justification: raw.justification,
-    ...(hint ? { hint } : {}),
   };
 }
 
@@ -42,7 +40,6 @@ function parseBannedFromToml(raw: NonNullable<ExecPolicyToml["banned"]>[number])
   return {
     pattern: tokens,
     justification: raw.justification,
-    ...(raw.hint?.trim() ? { hint: raw.hint.trim() } : {}),
   };
 }
 

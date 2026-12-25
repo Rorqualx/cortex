@@ -384,7 +384,6 @@ ${JSON.stringify(structuredFacts, null, 2)}
 
 Output strict JSON only: {"text": "the combined statement", "certainty": "tentative|confirmed|instructional"}
 - Preserve dates and times verbatim; do not abbreviate or drop temporal expressions from the input facts.
-- Preserve each input fact's wording verbatim where it is unchanged — only rewrite the parts that actually differ across inputs; carry forward unchanged fact text as-is instead of rephrasing it (AgentForgetBench: LLM edits drift after ~3 updates).
 - Preserve verb aspect: ongoing ("is migrating"), habitual ("runs every Tuesday"), and completed ("migrated") stay distinct — never flatten progressive/habitual forms into completed ones.
 - Preserve hedged wording ("might", "plans to", "reportedly", "unconfirmed") in the merged text — never launder a hedge into a definitive statement.
 - If any input fact has certainty "tentative", the output certainty must be "tentative".
@@ -395,7 +394,7 @@ Output strict JSON only: {"text": "the combined statement", "certainty": "tentat
   try {
     raw = await caller({
       systemPrompt:
-        "You are a fact compressor. Combine multiple related facts into one concise statement. Preserve dates and times verbatim — never abbreviate or drop temporal expressions. Preserve verb aspect (ongoing vs habitual vs completed) and hedged wording exactly. Preserve unchanged fact text verbatim — only change the fields that actually differ across inputs; carry the rest forward as-is. Output strict JSON with 'text' and 'certainty' fields. The 'certainty' field must be the most conservative (weakest) certainty from the inputs.",
+        "You are a fact compressor. Combine multiple related facts into one concise statement. Preserve dates and times verbatim — never abbreviate or drop temporal expressions. Preserve verb aspect (ongoing vs habitual vs completed) and hedged wording exactly. Output strict JSON with 'text' and 'certainty' fields. The 'certainty' field must be the most conservative (weakest) certainty from the inputs.",
       userPrompt: prompt,
       thinking: false,
     });

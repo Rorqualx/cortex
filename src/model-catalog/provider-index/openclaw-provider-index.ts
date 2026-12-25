@@ -37,13 +37,6 @@ export const OPENCLAW_PROVIDER_INDEX = {
             contextWindow: 1048576,
           },
           {
-            id: "kimi-k3.2-flash",
-            name: "Kimi K3.2 Flash",
-            reasoning: true,
-            input: ["text", "image"],
-            contextWindow: 1048576,
-          },
-          {
             id: "kimi-k2.7-code",
             name: "Kimi K2.7 Code",
             reasoning: true,

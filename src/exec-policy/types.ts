@@ -10,13 +10,6 @@ export interface PrefixRule {
   decision: ExecPolicyDecision;
   /** Human-readable reason shown in approval UIs. */
   justification?: string;
-  /**
-   * QW-5 (2026-12-24, SteerGen-style corrective deny payload): operator-authored
-   * corrective guidance (why + nearest permitted alternative) surfaced on
-   * prompt/forbidden outcomes. When absent, the evaluator derives guidance from
-   * the matched justification plus lexically nearest allow rules.
-   */
-  hint?: string;
 }
 
 /** A banned prefix — always forbidden regardless of other rules. */
@@ -25,8 +18,6 @@ export interface BannedPrefix {
   pattern: string[];
   /** Why it's banned. */
   justification?: string;
-  /** QW-5 (2026-12-24): operator-authored corrective guidance for the deny message. */
-  hint?: string;
 }
 
 /** Web egress allowlist/denylist of host-glob patterns (e.g. "docs.openclaw.ai", "*.github.com", "*"). */
@@ -61,13 +52,6 @@ export interface PolicyEvaluation {
   bannedMatch?: BannedPrefix;
   /** Whether any rule matched at all. */
   matched: boolean;
-  /**
-   * QW-5 (2026-12-24): corrective guidance for prompt/forbidden decisions —
-   * why the command was not allowed plus the nearest permitted alternatives.
-   * Undefined for allow decisions and when nothing useful can be derived.
-   * Render it in the model-facing denial/approval message.
-   */
-  hint?: string;
 }
 
 /** TOML schema for the config file. */
@@ -76,12 +60,10 @@ export interface ExecPolicyToml {
     pattern: string | string[];
     decision: string;
     justification?: string;
-    hint?: string;
   }>;
   banned?: Array<{
     pattern: string | string[];
     justification?: string;
-    hint?: string;
   }>;
   web?: {
     allow?: string[];

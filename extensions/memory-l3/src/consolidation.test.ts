@@ -343,43 +343,6 @@ describe("passesPromotionThresholds", () => {
     });
   });
 
-  it("holds an inconsistent candidate to the tentative bar (QW-2, T-MEM)", () => {
-    // Confirmed candidate that clears the confirmed bar but not the tentative bar.
-    const confirmedBar = {
-      dedupKey: "k:inconsistent",
-      text: "server was at 1.2.3.4",
-      importance: 0.7,
-      recallCount: 2,
-      firstSeenAt: NOW - 3 * MS_PER_DAY,
-      lastConfirmedAt: NOW,
-      sourceChunkIds: ["chunk-a", "chunk-b"],
-      certainty: "confirmed" as const,
-    };
-    // Without the flag: clears the confirmed bar (recall 2 >= 2, dayspan 3d >= 3d).
-    expect(passesPromotionThresholds(confirmedBar, baseCfg)).toBe(true);
-    // Inconsistent → held to the tentative bar (recall >= 3, dayspan >= 5d) → blocked.
-    expect(
-      passesPromotionThresholds({ ...confirmedBar, evidenceConfidence: "inconsistent" }, baseCfg),
-    ).toBe(false);
-    // A well-supported inconsistent candidate still clears the tentative bar.
-    expect(
-      passesPromotionThresholds(
-        {
-          ...confirmedBar,
-          recallCount: 3,
-          firstSeenAt: NOW - 5 * MS_PER_DAY,
-          sourceChunkIds: ["chunk-a", "chunk-b", "chunk-c"],
-          evidenceConfidence: "inconsistent" as const,
-        },
-        baseCfg,
-      ),
-    ).toBe(true);
-    // A "sufficient" flag changes nothing.
-    expect(
-      passesPromotionThresholds({ ...confirmedBar, evidenceConfidence: "sufficient" }, baseCfg),
-    ).toBe(true);
-  });
-
   it("retrieval-use credit lets an otherwise-barred single-recall fact promote", () => {
     const candidate = {
       dedupKey: "k:used",
