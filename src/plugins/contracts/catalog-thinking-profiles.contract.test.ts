@@ -59,6 +59,7 @@ const EXPECTED: Record<string, { levels: string[]; defaultLevel: string }> = {
   "moonshot/kimi-k3": { levels: ["max"], defaultLevel: "max" },
   "moonshot/kimi-k3.1-pro": { levels: ["max"], defaultLevel: "max" },
   "moonshot/kimi-k3.1-pro-highspeed": { levels: ["max"], defaultLevel: "max" },
+  "moonshot/kimi-k3.2-flash": { levels: ["max"], defaultLevel: "max" },
   "tencent-tokenhub/hy4": {
     levels: ["off", "minimal", "low", "medium", "high"],
     defaultLevel: "high",

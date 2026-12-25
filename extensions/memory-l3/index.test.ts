@@ -115,3 +115,108 @@ describe("afterTurn buffer-threshold trigger", () => {
     }
   });
 });
+
+describe("afterTurn compaction deferral on pending handover state (QW-3 2026-12-24)", () => {
+  async function buildEngine() {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { Storage } = await import("./src/storage.js");
+    const { HierarchicalL3Engine } = await import("./src/engine.js");
+    const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "memory-l3-handover-"));
+    const storage = new Storage(path.join(tmpRoot, ".openclaw", "l3"));
+    let calls = 0;
+    const stub = async () => {
+      calls += 1;
+      return JSON.stringify({ facts: [] });
+    };
+    const engine = new HierarchicalL3Engine(storage, { caller: stub });
+    await engine.bootstrap();
+    const fatMessage = { role: "user", content: "x".repeat(20000) } as never;
+    return {
+      engine,
+      getCalls: () => calls,
+      fatMessage,
+      cleanup: () => rmSync(tmpRoot, { recursive: true, force: true }),
+    };
+  }
+
+  it("defers threshold compaction while tool calls are in flight", async () => {
+    const ctx = await buildEngine();
+    try {
+      await ctx.engine.ingest({ sessionId: "s1", message: ctx.fatMessage });
+      await ctx.engine.afterTurn({
+        sessionId: "s1",
+        sessionFile: "/tmp/x",
+        messages: [],
+        prePromptMessageCount: 0,
+        pendingHandover: { hasInFlightToolCalls: true },
+      } as never);
+      expect(ctx.getCalls()).toBe(0);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it("forces compaction after the max deferral tick bound", async () => {
+    const ctx = await buildEngine();
+    try {
+      await ctx.engine.ingest({ sessionId: "s1", message: ctx.fatMessage });
+      for (let i = 0; i < 4; i += 1) {
+        await ctx.engine.afterTurn({
+          sessionId: "s1",
+          sessionFile: "/tmp/x",
+          messages: [],
+          prePromptMessageCount: 0,
+          pendingHandover: { hasInFlightToolCalls: true },
+        } as never);
+      }
+      expect(ctx.getCalls()).toBe(1);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it("defers only while handover state is reported", async () => {
+    const ctx = await buildEngine();
+    try {
+      await ctx.engine.ingest({ sessionId: "s1", message: ctx.fatMessage });
+      await ctx.engine.afterTurn({
+        sessionId: "s1",
+        sessionFile: "/tmp/x",
+        messages: [],
+        prePromptMessageCount: 0,
+        pendingHandover: { hasQueuedSteers: true },
+      } as never);
+      expect(ctx.getCalls()).toBe(0);
+      await ctx.engine.afterTurn({
+        sessionId: "s1",
+        sessionFile: "/tmp/x",
+        messages: [],
+        prePromptMessageCount: 0,
+      } as never);
+      expect(ctx.getCalls()).toBe(1);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  it("forces compaction at the hard buffer cap despite handover state", async () => {
+    const ctx = await buildEngine();
+    try {
+      for (let i = 0; i < 3; i += 1) {
+        await ctx.engine.ingest({ sessionId: "s1", message: ctx.fatMessage });
+      }
+      await ctx.engine.afterTurn({
+        sessionId: "s1",
+        sessionFile: "/tmp/x",
+        messages: [],
+        prePromptMessageCount: 0,
+        pendingHandover: { hasInFlightToolCalls: true },
+      } as never);
+      expect(ctx.getCalls()).toBe(1);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});
