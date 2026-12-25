@@ -442,6 +442,14 @@ export class HierarchicalL3Engine implements ContextEngine {
       messageFacets: this.messageFacets,
       queryEmbedding,
     });
+    if (top.abstained) {
+      // QW-2 (2026-12-25): retrieval had candidates but the packet's top
+      // composite score was below the abstention floor. Log the abstention
+      // so the rate is observable before any default-on decision.
+      l3debug(
+        `retrieval abstained below certainty floor (candidates existed, top score under OPENCLAW_MEMORY_L3_ABSTAIN_BELOW_CERTAINTY); skipping injection`,
+      );
+    }
     if (top.facts.length === 0) {
       return undefined;
     }

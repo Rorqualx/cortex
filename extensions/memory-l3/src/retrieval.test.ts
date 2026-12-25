@@ -14,6 +14,7 @@ import {
   intentAdmitsSuperseded,
   retrieveTopK,
   type RetrievedFact,
+  DEFAULT_RETRIEVAL_CONFIG,
   SUPERSEDED_REMISSION_PENALTY,
 } from "./retrieval.js";
 import { DEFAULT_SCORING_CONFIG } from "./scoring.js";
@@ -2672,5 +2673,134 @@ describe("retrieveTopK evidence-conditioned drill (QW-C)", () => {
       },
     });
     expect(result.drillDepth).toBeUndefined();
+  });
+});
+
+describe("retrieveTopK abstention below certainty (QW-2)", () => {
+  const seed = async (): Promise<void> => {
+    await writeChunk("chunk-abstain", [
+      {
+        id: "f-abstain",
+        text: "denver altitude is exactly one mile high",
+        importance: 0.5,
+        createdAt: NOW,
+        dedupKey: "k:altitude",
+      },
+    ]);
+    await storage.writeLongTermTyped(
+      {
+        version: 1,
+        agentId: "j-rorqual",
+        lastConsolidatedAt: NOW,
+        facts: [
+          {
+            id: "ltt-abstain",
+            slot: "user:city",
+            value: "Denver",
+            unit: null,
+            confidence: 0.9,
+            firstSeenAt: NOW - 86400000,
+            lastConfirmedAt: NOW,
+            recallCount: 1,
+            sourceChunkIds: ["chunk-abstain"],
+            history: [],
+            validFrom: NOW - 86400000,
+            validUntil: null,
+            supersededBy: null,
+            archived: false,
+            archivedAt: null,
+            lastAccessedAt: NOW - 86400000,
+          },
+        ],
+      },
+      "",
+    );
+  };
+
+  it("is off by default: low-scoring packets are still injected", async () => {
+    await seed();
+    const { facts, abstained } = await retrieveTopK({
+      query: "denver altitude",
+      storage,
+      topK: 10,
+      now: NOW,
+    });
+    expect(facts.length).toBeGreaterThan(0);
+    expect(abstained).toBeUndefined();
+  });
+
+  it("drops the packet when the top composite score is under the floor", async () => {
+    await seed();
+    const { facts, abstained } = await retrieveTopK({
+      query: "denver altitude",
+      storage,
+      topK: 10,
+      now: NOW,
+      retrievalConfig: { ...DEFAULT_RETRIEVAL_CONFIG, abstainBelowCertainty: 0.999 },
+    });
+    expect(facts).toHaveLength(0);
+    expect(abstained).toBe(true);
+  });
+
+  it("keeps a strong packet above a low floor", async () => {
+    await seed();
+    const { facts, abstained } = await retrieveTopK({
+      query: "denver altitude",
+      storage,
+      topK: 10,
+      now: NOW,
+      retrievalConfig: { ...DEFAULT_RETRIEVAL_CONFIG, abstainBelowCertainty: 0.001 },
+    });
+    expect(facts.length).toBeGreaterThan(0);
+    expect(abstained).toBeUndefined();
+  });
+
+  it("arms from OPENCLAW_MEMORY_L3_ABSTAIN_BELOW_CERTAINTY env", async () => {
+    process.env.OPENCLAW_MEMORY_L3_ABSTAIN_BELOW_CERTAINTY = "0.999";
+    try {
+      await seed();
+      const { facts, abstained } = await retrieveTopK({
+        query: "denver altitude",
+        storage,
+        topK: 10,
+        now: NOW,
+      });
+      expect(facts).toHaveLength(0);
+      expect(abstained).toBe(true);
+    } finally {
+      delete process.env.OPENCLAW_MEMORY_L3_ABSTAIN_BELOW_CERTAINTY;
+    }
+  });
+
+  it("ignores an out-of-range env value (never arms from garbage)", async () => {
+    process.env.OPENCLAW_MEMORY_L3_ABSTAIN_BELOW_CERTAINTY = "17";
+    try {
+      await seed();
+      const { facts, abstained } = await retrieveTopK({
+        query: "denver altitude",
+        storage,
+        topK: 10,
+        now: NOW,
+      });
+      expect(facts.length).toBeGreaterThan(0);
+      expect(abstained).toBeUndefined();
+    } finally {
+      delete process.env.OPENCLAW_MEMORY_L3_ABSTAIN_BELOW_CERTAINTY;
+    }
+  });
+
+  it("does not bump lastAccessedAt on abstained typed facts", async () => {
+    await seed();
+    const { abstained } = await retrieveTopK({
+      query: "denver altitude",
+      storage,
+      topK: 10,
+      now: NOW,
+      retrievalConfig: { ...DEFAULT_RETRIEVAL_CONFIG, abstainBelowCertainty: 0.999 },
+    });
+    expect(abstained).toBe(true);
+    const ltt = await storage.readLongTermTyped();
+    // Seeded at NOW - 1d; an injected retrieval would have bumped it to NOW.
+    expect(ltt.facts[0]!.lastAccessedAt).toBe(NOW - 86400000);
   });
 });

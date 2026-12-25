@@ -282,6 +282,18 @@ export type RetrievalConfig = {
    */
   reformulationThreshold?: number;
   /**
+   * QW-2 (2026-12-25, Memory in the Last Place, arXiv:2612.41406):
+   * packet-level certainty floor. When set (0..1) and the assembled
+   * packet's TOP composite score is below the floor, the packet is
+   * dropped — bounded loss (an unanswered memory) over unbounded loss
+   * (a confidently injected wrong fact). Default undefined (off);
+   * env OPENCLAW_MEMORY_L3_ABSTAIN_BELOW_CERTAINTY (0..1] arms it.
+   * Abstention is injection-only: nothing is deleted, and the result
+   * carries `abstained: true` so harnesses can measure the abstention
+   * rate against recall.
+   */
+  abstainBelowCertainty?: number;
+  /**
    * QW-C (2026-10-11): evidence-conditioned drill rounds. When > 0, after
    * the initial retrieval the result packet is checked for the query's
    * entity/time anchors; if any are missing, ONE extra round re-queries
@@ -379,7 +391,28 @@ export type RetrievalResult = {
    * guard (commit timestamp in the future of `now` beyond tolerance);
    * absent = none dropped. */
   causalDropped?: number;
+  /** QW-2 (2026-12-25): the packet was dropped by the certainty-abstention
+   * floor (candidates existed but the top composite score was below
+   * `abstainBelowCertainty`). Absent = normal retrieval. */
+  abstained?: boolean;
 };
+
+/**
+ * QW-2: resolve the abstention floor from config, then env. Strictly (0, 1]
+ * — a malformed or out-of-range value never arms the gate.
+ */
+function resolveAbstainBelowCertainty(config: RetrievalConfig): number | undefined {
+  if (config.abstainBelowCertainty !== undefined) {
+    const value = config.abstainBelowCertainty;
+    return Number.isFinite(value) && value > 0 && value <= 1 ? value : undefined;
+  }
+  const raw = process.env.OPENCLAW_MEMORY_L3_ABSTAIN_BELOW_CERTAINTY;
+  if (!raw) {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 1 ? parsed : undefined;
+}
 
 // ---------------------------------------------------------------------------
 // QW-A (2026-11-07, AttentionIndex-inspired): causal-prefix guard
@@ -1649,6 +1682,33 @@ export async function retrieveTopK(params: {
   }
 
   const finalFacts = result.slice(0, topK);
+
+  // -----------------------------------------------------------------
+  // QW-2 (2026-12-25, Memory in the Last Place): abstention below certainty
+  // -----------------------------------------------------------------
+  // Evaluated on the assembled packet, before the side effects below
+  // (lastAccessedAt bump, Hebbian strengthening) so an abstained fact is
+  // not marked as used. The floor compares against the TOP composite
+  // score: results are sorted descending, so if the best candidate is
+  // below the floor the whole packet is. Abstention is bounded loss —
+  // an unanswered memory — versus the unbounded loss of injecting a
+  // wrong fact with retrieval confidence. Injection-only: nothing is
+  // deleted; the flag lets the LongMemEval harness measure the
+  // recall-vs-safety trade before any default-on.
+  const abstainBelowCertainty = resolveAbstainBelowCertainty(retConfig);
+  if (
+    abstainBelowCertainty !== undefined &&
+    finalFacts.length > 0 &&
+    (finalFacts[0]?.score ?? 0) < abstainBelowCertainty
+  ) {
+    return {
+      facts: [],
+      abstained: true,
+      reformulated,
+      ...(drillDepth > 0 ? { drillDepth } : {}),
+      ...(causalDroppedTotal > 0 ? { causalDropped: causalDroppedTotal } : {}),
+    };
+  }
 
   // -----------------------------------------------------------------
   // Access-time tracking for typed facts (SaliMory-style decay)
