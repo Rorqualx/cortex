@@ -64,6 +64,23 @@ export const OPENCLAW_PROVIDER_INDEX = {
       previewCatalog: {
         models: [
           {
+            // QW-4 (2026-12-25, discovery-feed §10): DeepSeek-V4.1-Flash-1214
+            // probe candidate — the 1214 snapshot of V4.1 Flash (MIT, ~1M
+            // context), newest snapshot first. Aggregator-sourced id: never
+            // advertised as served until the 1-token probe verifies. Shape
+            // mirrors the served deepseek-flash entry (same generation and
+            // Flash pricing); no default-pin changes.
+            id: "DeepSeek-V4.1-Flash-1214",
+            name: "DeepSeek V4.1 Flash (1214 Snapshot)",
+            input: ["text", "image"],
+            reasoning: true,
+            contextWindow: 1000000,
+            compat: {
+              thinkingFormat: "deepseek",
+              supportsReasoningEffort: true,
+            },
+          },
+          {
             // 2026-09 DeepSeek alias consolidation: deepseek-v4-flash (and the
             // experimental vision variant) were folded into `deepseek-flash`.
             // Pins on the retired ids are repointed here by doctor --fix.

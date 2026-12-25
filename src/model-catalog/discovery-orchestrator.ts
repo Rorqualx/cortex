@@ -1,3 +1,6 @@
+import { normalizeModelCatalogProviderId } from "@openclaw/model-catalog-core/model-catalog-refs";
+import { resolveApiKeyForProviderCore } from "../agents/model-auth.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 /**
  * Orchestrates one provider's model discovery: resolve endpoint + credentials,
  * fetch the live /models list, reconcile it into the persisted snapshot.
@@ -8,9 +11,6 @@
  * secret resolver (`resolveUsableCustomProviderApiKey`).
  */
 import type { EngineConnection } from "../infra/sql-connection.js";
-import { normalizeModelCatalogProviderId } from "@openclaw/model-catalog-core/model-catalog-refs";
-import { resolveApiKeyForProviderCore } from "../agents/model-auth.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { runOpenClawStateWriteTransaction } from "../state/openclaw-state-db.js";
 import { upsertProbedServedModels } from "./discovered-store.js";
 import { fetchAnthropicMessagesModels, fetchOpenAiCompatibleModels } from "./model-discovery.js";
@@ -45,11 +45,15 @@ const MAX_PROBE_CANDIDATES = 24;
  *
  * - DeepSeek-V4.1-Flash-1017 — the 1017 checkpoint of V4.1 Flash (763B,
  *   Image-Text-to-Text).
+ * - DeepSeek-V4.1-Flash-1214 — the 1214 snapshot of V4.1 Flash (QW-4
+ *   2026-12-25, discovery-feed finding §10: MIT-licensed, ~1M context).
+ *   Newest snapshot first; availability is verified by the 1-token probe —
+ *   never advertised as served until then.
  * - Nov-2026 landscape: GLM-5.3 (zai), Qwen3.5-397B (qwen), GPT-5.4/5.5
  *   (openai), Gemini 3.5 Flash (google), Claude Opus 4.6 (anthropic).
  */
 const LANDSCAPE_PROBE_WATCHLIST: Readonly<Record<string, readonly string[]>> = {
-  deepseek: ["DeepSeek-V4.1-Flash-1017"],
+  deepseek: ["DeepSeek-V4.1-Flash-1214", "DeepSeek-V4.1-Flash-1017"],
   zai: ["glm-5.3"],
   qwen: ["qwen3.5-397b"],
   openai: ["gpt-5.4", "gpt-5.5"],

@@ -138,9 +138,13 @@ describe("runProviderModelDiscovery", () => {
       const u = String(url);
       if (u.endsWith("/chat/completions")) {
         const body = JSON.parse(String((init as { body?: string }).body ?? "{}"));
-        // QW7 watchlist: the provider has not shipped the landscape id yet —
-        // the probe fails and is skipped gracefully (never throws).
-        if (body.model === "DeepSeek-V4.1-Flash-1017") {
+        // QW7 watchlist: landscape ids not shipped yet — probes fail and are
+        // skipped gracefully (never throws). QW-4 (2026-12-25): covers both
+        // the 1017 and 1214 DeepSeek snapshots.
+        if (
+          body.model === "DeepSeek-V4.1-Flash-1017" ||
+          body.model === "DeepSeek-V4.1-Flash-1214"
+        ) {
           return new Response("not found", { status: 404 });
         }
         return new Response(JSON.stringify({ model: "DeepSeek-V4-Flash-0731" }), {
@@ -189,8 +193,12 @@ describe("runProviderModelDiscovery", () => {
       const u = String(url);
       if (u.endsWith("/chat/completions")) {
         const body = JSON.parse(String((init as { body?: string }).body ?? "{}"));
-        // QW7 watchlist: landscape id not shipped yet — probe fails, skipped.
-        if (body.model === "DeepSeek-V4.1-Flash-1017") {
+        // QW7 watchlist: landscape ids not shipped yet — probes fail, skipped.
+        // QW-4 (2026-12-25): covers both DeepSeek snapshot watchlist ids.
+        if (
+          body.model === "DeepSeek-V4.1-Flash-1017" ||
+          body.model === "DeepSeek-V4.1-Flash-1214"
+        ) {
           return new Response("not found", { status: 404 });
         }
         return new Response(JSON.stringify({ model: "DeepSeek-V4-Flash-0731" }), {
@@ -239,9 +247,15 @@ describe("runProviderModelDiscovery", () => {
     // link recorded — with no deprecation, so the pin keeps riding the alias
     // until the provider truly drops it.
     const { db } = await openTempDb();
-    const fetchFn = vi.fn(async (url: unknown) => {
+    const fetchFn = vi.fn(async (url: unknown, init?: unknown) => {
       const u = String(url);
       if (u.endsWith("/chat/completions")) {
+        const body = JSON.parse(String((init as { body?: string }).body ?? "{}"));
+        // QW-4 (2026-12-25): the 1214 watchlist snapshot is not shipped —
+        // probing it fails and is skipped. Only aliases echo the snapshot.
+        if (body.model === "DeepSeek-V4.1-Flash-1214") {
+          return new Response("not found", { status: 404 });
+        }
         return new Response(JSON.stringify({ model: "DeepSeek-V4.1-Flash-1017" }), {
           status: 200,
           headers: { "content-type": "application/json" },
@@ -322,15 +336,21 @@ describe("runProviderModelDiscovery", () => {
         resolveEndpoint: () => ({ baseUrl: "https://api.deepseek.com", apiKey: "***" }),
       });
     const first = await run();
-    // Config ids first, then the provider's landscape watchlist entry
-    // (QW7 2026-11-27: DeepSeek-V4.1-Flash-1017) — config list still wins over
-    // the /models list (neither deepseek-v4-pro nor other live ids probed).
+    // Config ids first, then the provider's landscape watchlist ids
+    // (QW7 2026-11-27: DeepSeek-V4.1-Flash-1017; QW-4 2026-12-25 added the
+    // 1214 snapshot, newest first) — config list still wins over the
+    // /models list (neither deepseek-v4-pro nor other live ids probed).
     expect(requested).toEqual([
       "deepseek-v4-flash",
       "deepseek-v4-flash-vision-exp",
+      "DeepSeek-V4.1-Flash-1214",
       "DeepSeek-V4.1-Flash-1017",
     ]);
-    expect(first.probedAdded).toEqual(["deepseek-v4-flash-vision-exp", "DeepSeek-V4.1-Flash-1017"]);
+    expect(first.probedAdded).toEqual([
+      "deepseek-v4-flash-vision-exp",
+      "DeepSeek-V4.1-Flash-1214",
+      "DeepSeek-V4.1-Flash-1017",
+    ]);
     const visionRow = listDiscoveredModels(db, { provider: "deepseek" }).find(
       (r) => r.modelId === "deepseek-v4-flash-vision-exp",
     );

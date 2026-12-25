@@ -185,6 +185,7 @@ describe("OpenClaw provider index", () => {
         contextWindow,
       })),
     ).toEqual([
+      { id: "DeepSeek-V4.1-Flash-1214", reasoning: true, contextWindow: 1000000 },
       { id: "deepseek-flash", reasoning: true, contextWindow: 1000000 },
       { id: "deepseek-v4-flash", reasoning: true, contextWindow: 1000000 },
       { id: "deepseek-v4-flash-vision-exp", reasoning: true, contextWindow: 1000000 },
@@ -192,6 +193,9 @@ describe("OpenClaw provider index", () => {
       { id: "deepseek-chat", reasoning: undefined, contextWindow: 1000000 },
       { id: "deepseek-reasoner", reasoning: true, contextWindow: 1000000 },
     ]);
+    // QW-4 (2026-12-25): the 1214 snapshot leads the catalog (newest
+    // generation first) as an aggregator-sourced probe candidate — never
+    // advertised as served until the 1-token probe verifies.
     // 2026-09 consolidation: v4-flash (and its experimental vision variant) are
     // deprecated with a forward map to the renamed deepseek-flash survivor.
     const v4Flash = index.providers.deepseek?.previewCatalog?.models.find(

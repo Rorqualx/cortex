@@ -61,6 +61,9 @@ it("keeps standalone and onboarding defaults plain while captured values own cat
     "deepseek-v4-pro",
     "deepseek-v4-flash-vision-exp",
     "deepseek-flash",
+    // QW-4 (2026-12-25): the 1214 snapshot joins the static catalog as an
+    // aggregator-sourced probe candidate (serving verified by the probe).
+    "DeepSeek-V4.1-Flash-1214",
   ]);
   for (const row of standalone.models) {
     const raw = expectDefined(
@@ -79,6 +82,7 @@ it("keeps standalone and onboarding defaults plain while captured values own cat
   }
 
   expect(standalone.models.map((model) => model.compat?.defaultThinkingLevel)).toEqual([
+    "high",
     "high",
     "high",
     "high",
@@ -162,6 +166,7 @@ it("keeps the legacy vision alias multimodal and isolates its thinking default",
     { id: "deepseek-v4-pro", compat: { defaultThinkingLevel: "high" } },
     { id, compat: { defaultThinkingLevel: "low" } },
     { id: "deepseek-flash", compat: { defaultThinkingLevel: "high" } },
+    { id: "DeepSeek-V4.1-Flash-1214", compat: { defaultThinkingLevel: "high" } },
   ]);
   expect(catalogFetch).toHaveBeenCalledOnce();
 });
