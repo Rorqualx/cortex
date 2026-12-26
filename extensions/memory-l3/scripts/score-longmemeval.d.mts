@@ -61,3 +61,30 @@ export declare function summarizeSlateCompleteness(
     } | null;
   }>,
 ): { probed: number; exact: number; approximate: number; counts: Record<string, number> };
+
+// QW3 (2026-12-26, finding 3): writer-fidelity lane — reader/writer split of
+// LongMemEval recall (store contents vs response recall).
+export declare function buildWriterFidelityPrompt(
+  question: string,
+  answer: string,
+  storeFacts: string,
+): string;
+export declare function parseWriterFidelity(raw: string | null | undefined): {
+  present: boolean | null;
+  correctlyValued: boolean | null;
+};
+export declare function summarizeWriterFidelity(
+  rows: ReadonlyArray<{
+    verdict: boolean | null;
+    present: boolean | null;
+    correctlyValued: boolean | null;
+  }>,
+): {
+  probed: number;
+  unparseable: number;
+  present: number;
+  correctlyValued: number;
+  staleValued: number;
+  judgedMisses: { n: number; writerMiss: number; storeHadEvidence: number };
+  judgedCorrect: { n: number; storeHadEvidence: number };
+};

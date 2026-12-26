@@ -363,6 +363,15 @@ type QResult = {
   packet: string;
   /** QW1 (2026-11-14): gold-evidence admission decomposition for this packet. */
   slate_completeness?: ReturnType<typeof classifySlateCompleteness>;
+  /**
+   * QW3 (2026-12-26, "Good Readers Can Be Poor Writers"): store facts that
+   * survived from the gold evidence sessions — what extraction/consolidation
+   * actually WROTE — recorded so the scorer's writer-fidelity lane can judge
+   * the writer side independently of response recall. Empty array = nothing
+   * from the gold sessions survived (writer-miss by construction); absent =
+   * the question carries no injection ids (no exact gold session set).
+   */
+  store_facts?: string[];
   retrieved: number;
   memory_chars: number;
   /** REMORY compaction proxy metrics over the replayed haystack log (QW2, 2026-10-09). */
@@ -444,6 +453,49 @@ async function collectStoreSessions(storage: Storage): Promise<Set<string>> {
     }
   }
   return sessions;
+}
+
+// QW3 (2026-12-26, finding 3 "Good Readers Can Be Poor Writers"): the
+// writer-side store contents for one question — facts (prose + typed, across
+// every store surface) whose provenance session is a gold evidence session,
+// i.e. what extraction/promote() actually wrote from the evidence the gold
+// answer rests on. Rendered as short judge-readable lines, deduped, capped
+// to bound the scorer payload.
+async function collectGoldSessionStoreFacts(
+  storage: Storage,
+  goldSessions: ReadonlySet<string>,
+  maxFacts = 40,
+): Promise<string[]> {
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  const push = (sessionId: string | undefined, line: string) => {
+    if (!sessionId || !goldSessions.has(sessionId) || lines.length >= maxFacts) {
+      return;
+    }
+    const text = line.trim();
+    if (!text || seen.has(text)) {
+      return;
+    }
+    seen.add(text);
+    lines.push(text);
+  };
+  for (const p of await storage.listL2ChunkPaths()) {
+    const doc = await storage.readL2ChunkAtPath(p);
+    if (!doc) {
+      continue;
+    }
+    for (const f of doc.frontmatter.facts) {
+      push(f.sessionId, f.text);
+    }
+    for (const t of doc.frontmatter.typedFacts ?? []) {
+      push(t.sessionId, `${t.slot} = ${t.value}`);
+    }
+  }
+  const ltt = await storage.readLongTermTyped();
+  for (const f of ltt.facts) {
+    push(f.provenance?.sessionId, `${f.slot} = ${f.value}`);
+  }
+  return lines;
 }
 
 async function runQuestion(
@@ -571,6 +623,13 @@ async function runQuestion(
       storeSessions,
       answerInContext,
     });
+    // QW3 (2026-12-26): writer-side payload — store facts surviving from the
+    // gold evidence sessions (undefined when the question has no injection
+    // ids, so the scorer's writer lane skips those questions).
+    const storeFacts =
+      goldSessions.length > 0
+        ? await collectGoldSessionStoreFacts(storage, new Set(goldSessions))
+        : undefined;
     const userPrompt = `<memory>\n${memorySection || "(no facts retrieved)"}\n</memory>\n\nQuestion: ${q.question}`;
     const rawAnswer = await deps.caller({
       systemPrompt: ANSWER_SYSTEM_PROMPT,
@@ -589,6 +648,7 @@ async function runQuestion(
       answer_in_context: answerInContext,
       packet: memorySection,
       slate_completeness: slate,
+      ...(storeFacts ? { store_facts: storeFacts } : {}),
       retrieved: top.facts.length,
       memory_chars: memorySection.length,
       proxy: computeCompactionProxyMetrics(q.haystack_sessions.flat() as never),
@@ -796,6 +856,7 @@ async function main(): Promise<void> {
           question_type: r.question_type,
           packet: r.packet,
           slate_completeness: r.slate_completeness,
+          store_facts: r.store_facts,
         }),
       )
       .join("\n") + "\n",

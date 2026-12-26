@@ -45,6 +45,14 @@ const STABILITY_SEED = 20261002;
 // knowledge-update question measures whether revision→slot-merge answers land
 // in the right slot. Disable with --no-supersession.
 const SUPERSESSION_SPLIT = !args.includes("--no-supersession");
+// Writer-fidelity split (QW3, 2026-12-26, finding 3 "Good Readers Can Be Poor
+// Writers"): one extra judge pass per question with engine-recorded store
+// facts splits recall into the reader side (response recall — the main
+// verdict) and the writer side (did the store actually write the gold
+// evidence, with the correct current value?). An empty store-facts array is
+// a deterministic present=no (writer-miss) with no judge call spent.
+// Disable with --no-writer-fidelity.
+const WRITER_FIDELITY_SPLIT = !args.includes("--no-writer-fidelity");
 // Robustness bar (ARCH-2, 2026-10-12): --robustness[=N] re-judges a
 // deterministic sample with each judge variant from ROBUSTNESS_JUDGE_MODELS
 // (CSV of SECONDARY judges; the primary judge is always variant 0) and
@@ -332,6 +340,92 @@ export function summarizeSupersession(rows) {
 
 // ── End supersession split helpers ───────────────────────────────────────
 
+// ── Writer-fidelity split (reader/writer recall decomposition, QW3 2026-12-26) ──
+// Finding 3 ("Good Readers Can Be Poor Writers", arXiv:2612.41143): cache-
+// reading and cache-writing quality decouple — in looped LMs a policy can
+// lead reading another's cache while trailing at building its own. The main
+// verdict lane measures the READER side (response recall). This lane
+// measures the WRITER side: the post-consolidation store facts that survived
+// from the gold evidence sessions — what extraction/promote() actually
+// wrote — judged against the gold answer on two axes, borrowing the
+// supersession lane's label semantics:
+//   present — the store contains the facts the gold answer rests on
+//   valued  — the stored value is the correct current one, not a stale value
+//             superseded elsewhere but never updated in place
+// present=no on a judged miss is a writer-miss (extraction/consolidation
+// loss); present=yes on a judged miss is a reader/retrieval-side loss.
+// valued=stale is the "poor writer" regime the reader lane cannot see. This
+// is the measurement prerequisite for the ARCH-2 grouped-extraction quality
+// gate: extraction changes land only against a green writer-fidelity
+// baseline. Payload: run-longmemeval-engine.ts records store_facts per
+// question in packet-engine-<tag>.jsonl (empty array = writer-miss by
+// construction — deterministic, no judge call). Questions without injection
+// ids carry no store_facts and are silently skipped.
+
+export function buildWriterFidelityPrompt(question, answer, storeFacts) {
+  return `I will give you a question, its correct answer, and the facts a memory system extracted and stored from the conversation sessions that contain the evidence for that answer. Judge the STORE on two independent axes:
+
+1. present: Do the stored facts contain the information the correct answer rests on (allowing trivial paraphrase or simple one-step derivation)?
+2. valued: For that information, does the store carry the correct current value, or a stale value that was later superseded (the user changed it elsewhere but the stored value was never updated)?
+
+Question: ${question}
+
+Correct Answer: ${answer}
+
+Stored facts:
+${storeFacts}
+
+Answer with exactly one line in this format (choose one value for each label) and nothing else:
+present=<yes|no> valued=<correct|stale>
+Example: present=yes valued=correct`;
+}
+
+// Same parsing discipline as the supersession lane: instruction line spells
+// labels in angle brackets so an echo of the format line cannot match, and
+// the LAST match per axis wins (judges that elaborate put the final answer
+// on the final line).
+export function parseWriterFidelity(raw) {
+  const s = String(raw ?? "").toLowerCase();
+  const present = lastLabelMatch(/present\s*=\s*(yes|no)/g, s);
+  const valued = lastLabelMatch(/valued\s*=\s*(correct|stale)/g, s);
+  return {
+    present: present ? present[1] === "yes" : null,
+    correctlyValued: valued ? valued[1] === "correct" : null,
+  };
+}
+
+/** Cross-tab of the writer-fidelity probe against the main yes/no verdict. */
+export function summarizeWriterFidelity(rows) {
+  const out = {
+    probed: rows.length,
+    unparseable: rows.filter((r) => r.present === null || r.correctlyValued === null).length,
+    present: rows.filter((r) => r.present === true).length,
+    correctlyValued: rows.filter((r) => r.correctlyValued === true).length,
+    staleValued: rows.filter((r) => r.correctlyValued === false).length,
+    judgedMisses: { n: 0, writerMiss: 0, storeHadEvidence: 0 },
+    judgedCorrect: { n: 0, storeHadEvidence: 0 },
+  };
+  for (const r of rows) {
+    if (r.verdict === false) {
+      out.judgedMisses.n += 1;
+      if (r.present === false) {
+        out.judgedMisses.writerMiss += 1;
+      }
+      if (r.present === true) {
+        out.judgedMisses.storeHadEvidence += 1;
+      }
+    } else if (r.verdict === true) {
+      out.judgedCorrect.n += 1;
+      if (r.present === true) {
+        out.judgedCorrect.storeHadEvidence += 1;
+      }
+    }
+  }
+  return out;
+}
+
+// ── End writer-fidelity split helpers ───────────────────────────────────
+
 // ── Judge-spec stamp (ARCH-2 H1, 2026-10-12) ───────────────────────────────
 // Composes this run's JudgeSpec: canonical core (surface/estimand/resolution)
 // + the evaluator stamp. Resolution flips to "confidence" when dimension
@@ -606,6 +700,9 @@ async function main() {
   if (!SUPERSESSION_SPLIT) {
     console.log(`Supersession split: disabled (--no-supersession)`);
   }
+  if (!WRITER_FIDELITY_SPLIT) {
+    console.log(`Writer-fidelity split: disabled (--no-writer-fidelity)`);
+  }
   // H3: render the judge spec beside the results so every number this run
   // prints is attributable to an estimator + evaluator pair.
   const judgeSpec = buildJudgeSpec();
@@ -671,6 +768,12 @@ async function main() {
       console.log(
         `Attribution: loaded ${packetsById.size} retrieval packets from ${path.basename(packetPath)} — misses will be split retrieval-vs-reader`,
       );
+      if (WRITER_FIDELITY_SPLIT) {
+        const wfRows = [...packetsById.values()].filter((p) => Array.isArray(p.store_facts));
+        console.log(
+          `Writer fidelity: ${wfRows.length} of ${packetsById.size} packet rows carry store_facts — the writer lane probes those questions`,
+        );
+      }
     } catch {
       console.log(
         `Attribution: no packet file at ${packetPath} — retrieval-vs-reader split disabled (real-engine runner writes one)`,
@@ -777,6 +880,36 @@ async function main() {
         result.supersession_error = e.message;
       }
     }
+    // Writer-fidelity split (QW3 2026-12-26): one judge pass per question with
+    // engine-recorded store facts — the reader/writer split of recall. Runs
+    // regardless of verdict: a store can hold the evidence while the response
+    // misses it (reader loss), and a store can miss what a lucky response
+    // still recalled. An empty store-facts array is a deterministic
+    // present=false (the writer wrote nothing from the gold sessions) — no
+    // judge call is spent on an empty store.
+    if (WRITER_FIDELITY_SPLIT && packetsById) {
+      const prow = packetsById.get(t.hyp.question_id);
+      if (prow && Array.isArray(prow.store_facts)) {
+        const facts = prow.store_facts.map((f) => String(f)).filter(Boolean);
+        if (facts.length === 0) {
+          result.writer_fidelity = { present: false, correctlyValued: null };
+        } else {
+          try {
+            const rawWf = await callJudge({
+              apiKey,
+              prompt: buildWriterFidelityPrompt(
+                t.oracle.question,
+                String(t.oracle.answer),
+                facts.join("\n"),
+              ),
+            });
+            result.writer_fidelity = parseWriterFidelity(rawWf);
+          } catch (e) {
+            result.writer_fidelity_error = e.message;
+          }
+        }
+      }
+    }
     return result;
   });
   const elapsedMin = ((Date.now() - t0) / 60000).toFixed(1);
@@ -880,6 +1013,48 @@ async function main() {
     const supErrors = verdicts.filter((v) => v.supersession_error).length;
     if (supErrors > 0) {
       console.log(`  supersession probe errors: ${supErrors}`);
+    }
+  }
+
+  // Writer-fidelity split (QW3 2026-12-26): the writer column beside the
+  // reader (response-recall) numbers — present-in-store and correctly-valued
+  // rates plus the miss cross-tab that decomposes judged misses into
+  // writer-side (evidence never written) vs reader/retrieval-side (written
+  // but not recalled). Deliberately "X of N" shaped; must not match the
+  // `type hits/total (pct%)` lines optimize-weights.ts parses.
+  const wfRows = verdicts
+    .filter((v) => v.writer_fidelity)
+    .map((v) => ({
+      verdict: v.verdict,
+      present: typeof v.writer_fidelity.present === "boolean" ? v.writer_fidelity.present : null,
+      correctlyValued:
+        typeof v.writer_fidelity.correctlyValued === "boolean"
+          ? v.writer_fidelity.correctlyValued
+          : null,
+    }));
+  if (wfRows.length > 0) {
+    const w = summarizeWriterFidelity(wfRows);
+    const presentPct = Math.round((w.present / w.probed) * 100);
+    const valuedPct = Math.round((w.correctlyValued / w.probed) * 100);
+    console.log(
+      `  writer fidelity: store evidence present for ${w.present} of ${w.probed} probed questions (${presentPct}%); correctly valued ${w.correctlyValued} (${valuedPct}%), stale valued ${w.staleValued}`,
+    );
+    if (w.judgedMisses.n > 0) {
+      console.log(
+        `  writer-miss split of judged misses: ${w.judgedMisses.writerMiss} of ${w.judgedMisses.n} never written (writer-side), ${w.judgedMisses.storeHadEvidence} had store evidence (reader/retrieval-side)`,
+      );
+    }
+    if (w.judgedCorrect.n > 0) {
+      console.log(
+        `  store evidence among judged-correct: ${w.judgedCorrect.storeHadEvidence} of ${w.judgedCorrect.n}`,
+      );
+    }
+    if (w.unparseable > 0) {
+      console.log(`  writer-fidelity unparseable probe outputs: ${w.unparseable}`);
+    }
+    const wfErrors = verdicts.filter((v) => v.writer_fidelity_error).length;
+    if (wfErrors > 0) {
+      console.log(`  writer-fidelity probe errors: ${wfErrors}`);
     }
   }
 
