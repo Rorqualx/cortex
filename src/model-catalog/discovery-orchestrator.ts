@@ -1,3 +1,6 @@
+import { normalizeModelCatalogProviderId } from "@openclaw/model-catalog-core/model-catalog-refs";
+import { resolveApiKeyForProviderCore } from "../agents/model-auth.js";
+import type { OpenClawConfig } from "../config/types.openclaw.js";
 /**
  * Orchestrates one provider's model discovery: resolve endpoint + credentials,
  * fetch the live /models list, reconcile it into the persisted snapshot.
@@ -8,9 +11,6 @@
  * secret resolver (`resolveUsableCustomProviderApiKey`).
  */
 import type { EngineConnection } from "../infra/sql-connection.js";
-import { normalizeModelCatalogProviderId } from "@openclaw/model-catalog-core/model-catalog-refs";
-import { resolveApiKeyForProviderCore } from "../agents/model-auth.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
 import { runOpenClawStateWriteTransaction } from "../state/openclaw-state-db.js";
 import { upsertProbedServedModels } from "./discovered-store.js";
 import { fetchAnthropicMessagesModels, fetchOpenAiCompatibleModels } from "./model-discovery.js";
@@ -43,14 +43,20 @@ const MAX_PROBE_CANDIDATES = 24;
  * row (never vanish-deprecated by a later /models reconcile). Providers not
  * configured as refreshable simply never look this up.
  *
- * - DeepSeek-V4.1-Flash-1017 — the 1017 checkpoint of V4.1 Flash (763B,
- *   Image-Text-to-Text).
- * - Nov-2026 landscape: GLM-5.3 (zai), Qwen3.5-397B (qwen), GPT-5.4/5.5
- *   (openai), Gemini 3.5 Flash (google), Claude Opus 4.6 (anthropic).
+ * - deepseek-flash — the stable API alias for the V4.1 Flash generation
+ *   (serving the 1214 checkpoint since 2026-12-14; rotated 2026-12-26 and
+ *   live-probe-verified: the alias answers itself, the snapshot display names
+ *   DeepSeek-V4.1-Flash-{1017,1214} are NOT requestable ids — 400 — so the
+ *   previous "DeepSeek-V4.1-Flash-1017" entry was a dead probe; retired
+ *   aliases deepseek-v4-flash / deepseek-chat silently serve the alias).
+ * - Nov-2026 landscape: GLM-5.3 + GLM-5.3-Flash (zai — both live-probe-verified
+ *   2026-12-26; glm-5.2 pins now silently serve glm-5.3), Qwen3.5-397B (qwen),
+ *   GPT-5.4/5.5 (openai), Gemini 3.5 Flash (google), Claude Opus 4.6
+ *   (anthropic).
  */
 const LANDSCAPE_PROBE_WATCHLIST: Readonly<Record<string, readonly string[]>> = {
-  deepseek: ["DeepSeek-V4.1-Flash-1017"],
-  zai: ["glm-5.3"],
+  deepseek: ["deepseek-flash"],
+  zai: ["glm-5.3", "glm-5.3-flash"],
   qwen: ["qwen3.5-397b"],
   openai: ["gpt-5.4", "gpt-5.5"],
   google: ["gemini-3.5-flash"],
