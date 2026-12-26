@@ -73,6 +73,17 @@ export const OPENCLAW_PROVIDER_INDEX = {
             // ids now silently serve the snapshot DeepSeek-V4.1-Flash-1017 at
             // Flash pricing. Discovery stamps alias→snapshot upgrade links so
             // doctor --fix can distinguish future silent re-points.
+            // 2026-12-26 (lab card 9cccecc3, research finding 1): the 1214
+            // generation (released 2026-12-14). Live-probe-verified on the
+            // API: `deepseek-flash` answers itself, /models lists
+            // deepseek-flash + deepseek-v4-pro, retired aliases
+            // deepseek-v4-flash/deepseek-chat silently serve the alias, and
+            // the snapshot display names DeepSeek-V4.1-Flash-1017/-1214 are
+            // NOT requestable ids (400) — the snapshot identity lives in this
+            // comment chain only, and the discovery watchlist probes the
+            // alias (rotated to deepseek-flash, QW-2 2026-12-26). No
+            // separate snapshot catalog entry: an unprobeable id would be a
+            // dead probe candidate, not a discoverable model.
             id: "deepseek-flash",
             name: "DeepSeek V4.1 Flash",
             input: ["text", "image"],
