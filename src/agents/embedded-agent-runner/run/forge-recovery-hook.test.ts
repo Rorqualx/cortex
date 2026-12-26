@@ -22,6 +22,28 @@ function errorContext(toolName: string, isError = true): AfterToolCallContext {
   } as unknown as AfterToolCallContext;
 }
 
+function successContext(toolName: string): AfterToolCallContext {
+  return {
+    toolCall: { name: toolName },
+    isError: false,
+    result: {
+      content: [{ type: "text", text: "ok" }],
+      details: { status: "completed", exitCode: 0 },
+    },
+  } as unknown as AfterToolCallContext;
+}
+
+function completedNonZeroContext(toolName: string): AfterToolCallContext {
+  return {
+    toolCall: { name: toolName },
+    isError: false,
+    result: {
+      content: [{ type: "text", text: "no match" }],
+      details: { status: "completed", exitCode: 1 },
+    },
+  } as unknown as AfterToolCallContext;
+}
+
 describe("installForgeRecoveryHook", () => {
   let dir: string;
 
@@ -240,13 +262,17 @@ describe("installForgeRecoveryHook", () => {
   it("fires at most once per attempt for the same skill", async () => {
     const skills = await snapshotWith("forge-recover-exec-via-exec", "Recovery body.");
     const recordUsage = vi.fn();
+    const recordOutcome = vi.fn();
     const { agent, getHook } = fakeAgent();
-    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage });
+    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage, recordOutcome });
 
     await getHook()!(errorContext("exec"));
     const second = await getHook()!(errorContext("exec"));
     expect(second).toBeUndefined();
     expect(recordUsage).toHaveBeenCalledTimes(1);
+    // QW4 (2026-12-26): the repeat failure resolves the pending verification —
+    // the recovery did not fix the tool.
+    expect(recordOutcome).toHaveBeenCalledExactlyOnceWith("forge-recover-exec-via-exec", "wrong");
   });
 
   it("does nothing on a successful tool result", async () => {
@@ -304,5 +330,78 @@ describe("installForgeRecoveryHook", () => {
     // Prior hook's content is kept and the reminder is appended after it.
     expect(text).toContain("prev");
     expect(text).toContain("<system-reminder>");
+  });
+
+  // QW4 (2026-12-26, Obs2Act per-step verification): a fired recovery skill's
+  // invocationOutcome is stamped deterministically from the NEXT observed
+  // result of the same tool — error again → "wrong", any non-failure →
+  // "correct", no further observation → unstamped ("missed" stays judge-side).
+
+  it("stamps invocationOutcome=correct when the recovered tool succeeds next", async () => {
+    const skills = await snapshotWith("forge-recover-exec-via-exec", "Recovery body.");
+    const recordUsage = vi.fn();
+    const recordOutcome = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage, recordOutcome });
+
+    await getHook()!(errorContext("exec"));
+    const success = await getHook()!(successContext("exec"));
+    expect(success).toBeUndefined();
+    expect(recordUsage).toHaveBeenCalledExactlyOnceWith("forge-recover-exec-via-exec");
+    expect(recordOutcome).toHaveBeenCalledExactlyOnceWith("forge-recover-exec-via-exec", "correct");
+  });
+
+  it("stamps invocationOutcome=wrong when the recovered tool fails again, without re-recording usage", async () => {
+    const skills = await snapshotWith("forge-recover-exec-via-exec", "Recovery body.");
+    const recordUsage = vi.fn();
+    const recordOutcome = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage, recordOutcome });
+
+    await getHook()!(errorContext("exec"));
+    const second = await getHook()!(errorContext("exec"));
+    expect(second).toBeUndefined();
+    expect(recordUsage).toHaveBeenCalledTimes(1);
+    expect(recordOutcome).toHaveBeenCalledExactlyOnceWith("forge-recover-exec-via-exec", "wrong");
+  });
+
+  it("counts a benign non-zero exit after recovery as correct (the tool ran to completion)", async () => {
+    const skills = await snapshotWith("forge-recover-exec-via-exec", "Recovery body.");
+    const recordUsage = vi.fn();
+    const recordOutcome = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage, recordOutcome });
+
+    await getHook()!(errorContext("exec"));
+    await getHook()!(completedNonZeroContext("exec"));
+    expect(recordOutcome).toHaveBeenCalledExactlyOnceWith("forge-recover-exec-via-exec", "correct");
+  });
+
+  it("leaves invocationOutcome unstamped when the recovered tool is never observed again", async () => {
+    const skills = await snapshotWith("forge-recover-read-file-via-mkdir", "Recovery body.");
+    const recordUsage = vi.fn();
+    const recordOutcome = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage, recordOutcome });
+
+    await getHook()!(errorContext("read_file"));
+    // A different tool's error must not resolve the read_file pending entry.
+    await getHook()!(errorContext("exec"));
+    expect(recordUsage).toHaveBeenCalledExactlyOnceWith("forge-recover-read-file-via-mkdir");
+    expect(recordOutcome).not.toHaveBeenCalled();
+  });
+
+  it("resolves each pending recovery invocation exactly once", async () => {
+    const skills = await snapshotWith("forge-recover-exec-via-exec", "Recovery body.");
+    const recordUsage = vi.fn();
+    const recordOutcome = vi.fn();
+    const { agent, getHook } = fakeAgent();
+    installForgeRecoveryHook({ agent, skillsSnapshot: skills, recordUsage, recordOutcome });
+
+    await getHook()!(errorContext("exec"));
+    await getHook()!(successContext("exec"));
+    await getHook()!(successContext("exec"));
+    expect(recordOutcome).toHaveBeenCalledTimes(1);
+    expect(recordOutcome).toHaveBeenCalledWith("forge-recover-exec-via-exec", "correct");
   });
 });

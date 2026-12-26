@@ -5,6 +5,13 @@
  * its usage is recorded. Without this the forged recovery skills are never
  * applied, the same tool errors recur every session, and the decay sweep retires
  * the (never-used) skills — the loop this hook breaks.
+ *
+ * Per-step verification (QW4 2026-12-26, Obs2Act blackboard field): after a
+ * recovery skill fires for tool T, the next observed result of T stamps that
+ * invocation's `invocationOutcome` deterministically — tool error again →
+ * "wrong" (recovery did not fix it), any non-failure result → "correct"
+ * (recovery worked). No further T call before the run ends leaves the field
+ * absent: "missed" stays judge-side, never auto-stamped.
  */
 import fsp from "node:fs/promises";
 import type { OpenClawConfig } from "../../../config/types.openclaw.js";
@@ -12,7 +19,11 @@ import {
   isAutoInvocableLifecycle,
   readSkillLifecycleFromContent,
 } from "../../../skill-forge/lifecycle.js";
-import { recordSkillUsage } from "../../../skill-forge/telemetry.js";
+import {
+  recordSkillUsage,
+  recordSkillUsageOutcome,
+  type SkillInvocationOutcome,
+} from "../../../skill-forge/telemetry.js";
 import type { SkillSnapshot } from "../../../skills/types.js";
 import type { AfterToolCallContext, AfterToolCallResult, Agent } from "../../runtime/index.js";
 import { readToolResultDetails, readToolResultStatus } from "../../tool-result-error.js";
@@ -109,6 +120,12 @@ export function installForgeRecoveryHook(params: {
   config?: OpenClawConfig;
   /** Injectable usage recorder (tests); defaults to forge telemetry, fire-and-forget. */
   recordUsage?: (name: string) => void;
+  /**
+   * Injectable per-step outcome stamper (tests); defaults to forge telemetry
+   * via recordSkillUsageOutcome, fire-and-forget. Only "correct" | "wrong"
+   * are stamped deterministically — "missed" stays judge-side.
+   */
+  recordOutcome?: (name: string, invocationOutcome: SkillInvocationOutcome) => void;
 }): void {
   // Opt-out switch for a hot-path behavior change (default on).
   if (params.config?.skills?.forge?.autoInvoke === false) {
@@ -126,12 +143,26 @@ export function installForgeRecoveryHook(params: {
       // Inline injection bypasses the SKILL.md read path that normally records
       // usage, so record here; otherwise the decay sweep retires the recovery
       // skills that are actually firing. Invoke-time only: each call snapshots
-      // the skill-pool size for the precision-vs-pool-size curve. Post-run
-      // outcomes (taskSucceeded / invocationOutcome) are stamped separately via
-      // recordSkillUsageOutcome once the run result is known — never here.
-      // Best-effort: never block the result.
+      // the skill-pool size for the precision-vs-pool-size curve. Per-step
+      // invocationOutcome is stamped by this same hook when the recovered
+      // tool's next result is observed (pending map below); taskSucceeded
+      // stays a post-run stamp. Best-effort: never block the result.
       void recordSkillUsage({ name }).catch(() => {});
     });
+  const recordOutcome =
+    params.recordOutcome ??
+    ((name: string, invocationOutcome: SkillInvocationOutcome): void => {
+      // Per-step verification stamp (QW4 2026-12-26): recordSkillUsageOutcome
+      // targets the most recent usage record still missing the field — the
+      // record this run's invocation just appended. Fire-and-forget like
+      // recordUsage; never blocks the tool result.
+      void recordSkillUsageOutcome({ name, invocationOutcome }).catch(() => {});
+    });
+
+  // QW4 (2026-12-26): skill name → tool token awaiting verification. A fired
+  // recovery skill lands here; the next observation of the same tool resolves
+  // it and is removed after stamping (one outcome per invocation).
+  const pendingVerification = new Map<string, string>();
 
   // Inject + record each matching skill at most once per attempt: repeated
   // identical errors must not re-paste prose or inflate usage counts.
@@ -154,10 +185,23 @@ export function installForgeRecoveryHook(params: {
     const failed =
       isRecoverableToolFailure(context.result) ||
       (broadIsError && !isCompletedNonZeroExit(context.result));
+    const failingTool = toNameToken(context.toolCall.name);
+    // QW4 (2026-12-26): resolve pending recovery invocations with THIS observed
+    // tool result — the per-step verification heuristic. A recoverable failure
+    // again → "wrong" (the recovery did not fix the tool); any non-failure
+    // result → "correct" (the tool ran after recovery). Absent pending = no
+    // stamp, so "missed" stays judge-side.
+    if (failingTool && pendingVerification.size > 0) {
+      for (const [pendingSkill, pendingTool] of [...pendingVerification]) {
+        if (pendingTool === failingTool) {
+          pendingVerification.delete(pendingSkill);
+          recordOutcome(pendingSkill, failed ? "wrong" : "correct");
+        }
+      }
+    }
     if (!failed) {
       return hookResult;
     }
-    const failingTool = toNameToken(context.toolCall.name);
     if (!failingTool) {
       return hookResult;
     }
@@ -185,6 +229,9 @@ export function installForgeRecoveryHook(params: {
       return hookResult;
     }
     recordUsage(skill.name);
+    // QW4: this invocation now awaits verification — the next observed result
+    // of the same tool stamps its invocationOutcome.
+    pendingVerification.set(skill.name, failingTool);
     const inlineBody =
       body.length > MAX_INLINE_BODY_CHARS ? `${body.slice(0, MAX_INLINE_BODY_CHARS)}\n…` : body;
     const reminder =
