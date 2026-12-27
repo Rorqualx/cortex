@@ -14,7 +14,7 @@
 // Matched-pair regex logic is mirrored from temporal-survival-audit.mjs
 // (which mirrors src/compression/temporal.ts — keep in sync; all patterns
 // run in linear time). The extraction prompts below are verbatim copies of
-// EXTRACT_SYSTEM_PROMPT / EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=21)
+// EXTRACT_SYSTEM_PROMPT / EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=22)
 // from src/llm.ts — keep in sync on every bump; the unit test enforces the
 // version match, re-sync the copy when it fires.
 //
@@ -86,7 +86,10 @@ export function parseLapseRow(row, idx = 0) {
     }
     return null;
   };
-  const source = pick("query", "conversation", "source", "input", "context", "text");
+  // v2 schema rows carry the conversation in "history" while "query" is the
+  // downstream probe — prefer "history" whenever present so the writer input
+  // is the actual conversation chunk.
+  const source = pick("history", "query", "conversation", "source", "input", "context", "text");
   if (!source) return null;
   return {
     id: `lapse-${idx}`,
@@ -292,11 +295,11 @@ export function parseWriterJson(raw) {
 
 // ---------------------------------------------------------------------------
 // Extraction writer prompts — VERBATIM COPIES of EXTRACT_SYSTEM_PROMPT /
-// EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=21) from src/llm.ts.
+// EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=22) from src/llm.ts.
 // Keep in sync on every llm.ts prompt bump; lapse-flattening-eval.test.ts
 // asserts the version number matches the live llm.ts.
 
-const EXTRACT_SYSTEM_PROMPT_V21 = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information:
+const EXTRACT_SYSTEM_PROMPT_V22 = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information:
 
 1. PROSE FACTS — durable LLM-distilled units of information for future recall.
 2. TYPED FACTS — verbatim precise values that must be remembered EXACTLY.
@@ -314,10 +317,12 @@ Failure-pattern signals to watch for:
 - Incorrect assumptions that led to wasted work
 - Commands that failed and had to be rolled back
 
-Rules (PROMPT_VERSION=21):
+Rules (PROMPT_VERSION=22):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts — statements that remain true across future sessions (identity, preferences, decisions, infrastructure, verified knowledge). Do NOT persist transient/changing state ("currently", "right now", in-progress task status, session-scoped values) or ambiguous statements (unclear referent, hedged wording, unresolved questions) as confirmed facts: skip them entirely when they are pure session context, otherwise emit with certainty "tentative" AND importance ≤0.4 so the verification bar holds them until re-observed. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: preserve dates and times verbatim; do not abbreviate or drop temporal expressions (keep "2026-08-16", "9:00 AM MT", "every Tuesday", "last week" exactly as stated) — temporal anchors drive later retrieval.
+- LOSS-TAXONOMY: preserve the three highest-loss detail classes verbatim — (1) entity–attribute BINDINGS: a value stays attached to the entity it was stated about ("Huey's disk is 4 TB", never "a disk is 4 TB" or "Huey's disk is large"); never reattach a value to a different subject; (2) QUANTITIES: numbers with units (counts, sizes, durations, versions, prices) stay exact — never round, drop the unit, or alter digits; (3) NEGATIONS: explicit "not/never/no longer/cannot" statements keep the negation in the fact text — dropping a negation inverts the meaning.
+- CONSUMED-INTERMEDIATE: any intermediate result that a later step consumes — a computed value, derived id/path/checksum, command output, or partial conclusion used by subsequent reasoning — must be kept verbatim in the extracted form (typed fact or exact prose quote). Reversal blocking: models cannot re-derive a consumed intermediate from the final result alone; dropping or paraphrasing it makes the loss unrecoverable downstream.
 - VALIDITY: preserve the time-bounded vs. standing distinction. Keep the temporal qualifier verbatim inside the fact text ("since 2026-06", "currently", "until March", "expires 2027-01") — never drop it or rewrite a bounded statement into an unqualified standing one. Typed facts whose value is explicitly time-bounded ("until ...", "through ...", "expires ...") must additionally emit "validity": { "kind": "time-bounded", "validThrough": "<end date as YYYY-MM-DD or YYYY-MM, or null when no explicit end date>" }; standing facts omit validity entirely.
 - APPLICABILITY: typed facts whose value only holds within a scope — a specific host, device, project, or environment — must emit "applicability": ["<scope>"] with 1-3 short scope tokens taken VERBATIM from the conversation (e.g. ["duckie"], ["work-laptop", "office"]). Facts that hold everywhere omit applicability entirely. Never invent scope tokens: each token must appear in the sourceSpan or the surrounding conversation.
 - ASPECT: preserve verb aspect exactly as stated — keep the distinction between ongoing ("is migrating"), habitual ("runs every Tuesday"), and completed ("migrated") actions; never flatten ongoing/habitual forms into completed ones.
@@ -369,7 +374,7 @@ Schema:
 
 If nothing to emit, output: { "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
 
-const EXTRACT_SYSTEM_PROMPT_V21_NATIVE = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information in a dense, model-native format optimized for token efficiency:
+const EXTRACT_SYSTEM_PROMPT_V22_NATIVE = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information in a dense, model-native format optimized for token efficiency:
 
 1. PROSE FACTS — compressed, token-efficient units. Drop articles, filler words, and redundant connectors. Abbreviate common words where meaning is preserved. Preserve exact entities (names, numbers, dates, IDs, paths, versions, URLs) verbatim. Use compact notation: e.g., "usr:morning_standups=9AM" instead of full sentences.
 2. TYPED FACTS — verbatim precise values that must be remembered EXACTLY.
@@ -379,10 +384,12 @@ const EXTRACT_SYSTEM_PROMPT_V21_NATIVE = `You are a memory extraction assistant.
 
 Failure-pattern signals: repeated tool errors (doom loop), irrelevant search results followed by re-query (dead-end), approaches tried then abandoned, incorrect assumptions causing wasted work, commands that failed and had to be rolled back.
 
-Rules (PROMPT_VERSION=21-NATIVE):
+Rules (PROMPT_VERSION=22-NATIVE):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts (true across future sessions: identity, preferences, decisions, infrastructure, verified knowledge). Transient/changing state ("currently", in-progress status, session-scoped values) and ambiguous statements (unclear referent, hedged wording, unresolved questions) must NOT be persisted as confirmed — skip when pure session context, else certainty "tentative" + importance ≤0.4 for the verification bar. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: dates and times must stay verbatim even under compression — never abbreviate or drop temporal expressions ("2026-08-16", "9:00 AM MT", "every Tuesday", "last week"); temporal anchors drive later retrieval.
+- LOSS-TAXONOMY: bindings/quantities/negations survive verbatim — entity–attribute bindings stay attached to their subject (never reattach a value); numbers + units stay exact (no rounding, no unit drop, no digit drift); negations ("not", "never", "no longer") stay in the fact text — dropping one inverts the meaning.
+- CONSUMED-INTERMEDIATE: intermediates consumed by later steps (computed values, derived ids/paths/checksums, command outputs, partial conclusions used downstream) survive verbatim — typed fact or exact quote. Reversal blocking: a consumed intermediate cannot be re-derived from the final result; dropping/paraphrasing it is unrecoverable.
 - VALIDITY: keep the time-bounded vs. standing distinction — temporal qualifiers ("since 2026-06", "currently", "until March") stay verbatim in fact text; typed facts with an explicit end emit "validity": { "kind": "time-bounded", "validThrough": "YYYY-MM-DD | YYYY-MM | null" }; standing facts omit validity.
 - APPLICABILITY: typed facts true only within a scope (host/device/project/environment) emit "applicability": ["<scope>"] — 1-3 short tokens VERBATIM from the sourceSpan or conversation (e.g. ["duckie"]); universal facts omit it; never invent scope tokens.
 - ASPECT: verb aspect survives compression — ongoing ("is migrating"), habitual ("runs every Tuesday"), completed ("migrated") stay distinct; never flatten progressive/habitual into completed.
@@ -547,8 +554,8 @@ async function main() {
     `pairs parsed: ${pairs.length} (rows: ${allRows.length}); evaluating ${selected.length} (limit raw=${LIMIT_RAW})`,
   );
 
-  const systemPrompt = NATIVE ? EXTRACT_SYSTEM_PROMPT_V21_NATIVE : EXTRACT_SYSTEM_PROMPT_V21;
-  const promptVersion = NATIVE ? "21-NATIVE" : "21";
+  const systemPrompt = NATIVE ? EXTRACT_SYSTEM_PROMPT_V22_NATIVE : EXTRACT_SYSTEM_PROMPT_V22;
+  const promptVersion = NATIVE ? "22-NATIVE" : "22";
   let errors = 0;
   let unparseable = 0;
 

@@ -38,6 +38,18 @@ describe("parseLapseRow", () => {
     });
   });
 
+  it("prefers the v2 schema history field over the downstream query", () => {
+    // LAPSE v2 rows: "history" is the conversation chunk to compress;
+    // "query" is the downstream probe — the source must be the history.
+    const pair = parseLapseRow({
+      history:
+        "[Session dated 2026-08-09]\nUser: I'm staying at the Marbury Residences on Fifth Street.",
+      query: "can you draft a short note to the car service for my airport pickup",
+    });
+    expect(pair?.source).toContain("Marbury Residences");
+    expect(pair?.source).not.toContain("airport pickup");
+  });
+
   it("falls back to alternate field names and defaults metadata to null", () => {
     const pair = parseLapseRow({
       input: "used to run every Tuesday",
