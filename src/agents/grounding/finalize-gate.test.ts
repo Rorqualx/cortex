@@ -31,7 +31,11 @@ describe("renderMessagesAsGroundingSource", () => {
 
 describe("runGroundingFinalizeGate", () => {
   it("continues without calling the verifier for short answers", async () => {
-    const verify = verifyReturning({ status: "ungrounded", unsupported: ["x"], reason: "r" });
+    const verify = verifyReturning({
+      status: "ungrounded",
+      unsupported: [{ claim: "x", failureType: "fabrication" }],
+      reason: "r",
+    });
     const decision = await runGroundingFinalizeGate({
       cfg,
       agentId: "main",
@@ -44,7 +48,11 @@ describe("runGroundingFinalizeGate", () => {
   });
 
   it("continues when there is no source material", async () => {
-    const verify = verifyReturning({ status: "ungrounded", unsupported: ["x"], reason: "r" });
+    const verify = verifyReturning({
+      status: "ungrounded",
+      unsupported: [{ claim: "x", failureType: "fabrication" }],
+      reason: "r",
+    });
     const decision = await runGroundingFinalizeGate({
       cfg,
       agentId: "main",
@@ -59,7 +67,10 @@ describe("runGroundingFinalizeGate", () => {
   it("revises with a claim list when the verifier reports ungrounded", async () => {
     const verify = verifyReturning({
       status: "ungrounded",
-      unsupported: ["Attendees were 5000.", "It was in Munich."],
+      unsupported: [
+        { claim: "Attendees were 5000.", failureType: "contradiction" },
+        { claim: "It was in Munich.", failureType: "fabrication" },
+      ],
       reason: "contradicts source",
     });
     const decision = await runGroundingFinalizeGate({
@@ -104,7 +115,7 @@ describe("runGroundingFinalizeGate", () => {
     expect(decision).toEqual({ action: "continue" });
   });
 
-  it("records the check outcome and revision when the judge runs", async () => {
+  it("records the check outcome, revision, and violation types when the judge runs", async () => {
     const record = vi.fn();
     await runGroundingFinalizeGate({
       cfg,
@@ -114,7 +125,10 @@ describe("runGroundingFinalizeGate", () => {
       deps: {
         verifyGrounding: verifyReturning({
           status: "ungrounded",
-          unsupported: ["x"],
+          unsupported: [
+            { claim: "x", failureType: "fabrication" },
+            { claim: "y", failureType: "overgeneralization" },
+          ],
           reason: "r",
           preConfidence: 0.7,
           postConfidence: 0.3,
@@ -128,6 +142,8 @@ describe("runGroundingFinalizeGate", () => {
       revised: true,
       preConfidence: 0.7,
       postConfidence: 0.3,
+      // QW-3 (2026-12-27): failure-type tags ride along for stratification.
+      violationTypes: ["fabrication", "overgeneralization"],
     });
   });
 

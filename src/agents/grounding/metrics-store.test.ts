@@ -96,6 +96,63 @@ describe("grounding metrics store", () => {
   it("localDay formats the local calendar day", () => {
     expect(localDay(T)).toBe("2026-06-16");
   });
+
+  // QW-3 (2026-12-27, Audit Starvation): violation-type side table —
+  // per-type stratification of ungrounded checks, the slice the aggregate
+  // counters hide.
+  it("counts violation types per check (deduplicated) and stratifies the summary", () => {
+    recordGroundingCheck({
+      agentId: "main",
+      outcome: "ungrounded",
+      revised: true,
+      violationTypes: ["fabrication", "fabrication", "contradiction"],
+      now: T,
+      dir,
+    });
+    recordGroundingCheck({
+      agentId: "main",
+      outcome: "ungrounded",
+      revised: true,
+      violationTypes: ["fabrication"],
+      now: T,
+      dir,
+    });
+    recordGroundingCheck({
+      agentId: "main",
+      outcome: "grounded",
+      revised: false,
+      now: T,
+      dir,
+    });
+
+    const summary = summarizeGroundingMetrics({ fromDay: localDay(T), dir });
+    expect(summary.ungrounded).toBe(2);
+    expect(summary.byViolationType).toEqual([
+      // fabrication: one check flagged it twice (deduplicated) + one more check
+      { violationType: "fabrication", ungrounded: 2, shareOfUngrounded: 1 },
+      { violationType: "contradiction", ungrounded: 1, shareOfUngrounded: 0.5 },
+    ]);
+  });
+
+  it("reports an empty violation stratification when no types were recorded", () => {
+    recordGroundingCheck({ agentId: "main", outcome: "grounded", revised: false, now: T, dir });
+    const summary = summarizeGroundingMetrics({ fromDay: localDay(T), dir });
+    expect(summary.byViolationType).toEqual([]);
+  });
+
+  it("ignores violation types on days before fromDay", () => {
+    const yesterday = T - 24 * 60 * 60 * 1000;
+    recordGroundingCheck({
+      agentId: "main",
+      outcome: "ungrounded",
+      revised: true,
+      violationTypes: ["fabrication"],
+      now: yesterday,
+      dir,
+    });
+    const summary = summarizeGroundingMetrics({ fromDay: localDay(T), dir });
+    expect(summary.byViolationType).toEqual([]);
+  });
 });
 
 describe("reacquisition telemetry", () => {

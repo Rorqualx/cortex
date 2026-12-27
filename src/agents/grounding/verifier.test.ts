@@ -5,6 +5,7 @@ import {
   prepareSimpleCompletionModelForAgent,
 } from "../simple-completion-runtime.js";
 import { parseGroundingResponse, verifyGrounding } from "./verifier.js";
+import { GROUNDING_FAILURE_TYPES, GROUNDING_VERIFIER_SYSTEM_PROMPT } from "./verifier.prompt.js";
 
 const cfg = {} as OpenClawConfig;
 
@@ -40,7 +41,7 @@ describe("verifyGrounding", () => {
     expect(verdict).toEqual({ status: "grounded" });
   });
 
-  it("returns ungrounded with the unsupported claims and a reason", async () => {
+  it("returns ungrounded with the unsupported claims, failure types, and a reason", async () => {
     const verdict = await verifyGrounding({
       cfg,
       source: "Paris is the capital of France.",
@@ -48,14 +49,17 @@ describe("verifyGrounding", () => {
       deps: deps(
         JSON.stringify({
           grounded: false,
-          unsupportedClaims: ["Paris has 9 million residents.", "   "],
+          unsupportedClaims: [
+            { claim: "Paris has 9 million residents.", failureType: "fabrication" },
+            { claim: "   ", failureType: "fabrication" },
+          ],
           reason: "population not in source",
         }),
       ),
     });
     expect(verdict).toEqual({
       status: "ungrounded",
-      unsupported: ["Paris has 9 million residents."],
+      unsupported: [{ claim: "Paris has 9 million residents.", failureType: "fabrication" }],
       reason: "population not in source",
     });
   });
@@ -137,7 +141,11 @@ describe("parseGroundingResponse", () => {
     );
     expect(verdict).toEqual({
       status: "ungrounded",
-      unsupported: ["a", "b"],
+      // legacy bare-string claims normalize to failureType "unclassified"
+      unsupported: [
+        { claim: "a", failureType: "unclassified" },
+        { claim: "b", failureType: "unclassified" },
+      ],
       reason: "response contains 2 claim(s) not supported by the source",
     });
   });
@@ -158,7 +166,7 @@ describe("parseGroundingResponse", () => {
     const verdict = parseGroundingResponse(
       JSON.stringify({
         grounded: false,
-        unsupportedClaims: ["x"],
+        unsupportedClaims: [{ claim: "x", failureType: "external-knowledge" }],
         reason: "r",
         preConfidence: 0.7,
         postConfidence: 0.4,
@@ -166,7 +174,7 @@ describe("parseGroundingResponse", () => {
     );
     expect(verdict).toMatchObject({
       status: "ungrounded",
-      unsupported: ["x"],
+      unsupported: [{ claim: "x", failureType: "external-knowledge" }],
       preConfidence: 0.7,
       postConfidence: 0.4,
     });
@@ -186,5 +194,34 @@ describe("parseGroundingResponse", () => {
       status: "skipped",
       why: "judge-error",
     });
+  });
+
+  // QW-3 (2026-12-27): failure-type taxonomy on unsupported claims — the
+  // judge tags each claim; the metrics store stratifies detections by type.
+  it("normalizes an off-taxonomy failureType to unclassified, never failing the verdict", () => {
+    const verdict = parseGroundingResponse(
+      JSON.stringify({
+        grounded: false,
+        unsupportedClaims: [
+          { claim: "a made-up stat", failureType: "made-up-type" },
+          { claim: "another made-up stat" },
+        ],
+        reason: "r",
+      }),
+    );
+    expect(verdict).toMatchObject({
+      status: "ungrounded",
+      unsupported: [
+        { claim: "a made-up stat", failureType: "unclassified" },
+        { claim: "another made-up stat", failureType: "unclassified" },
+      ],
+    });
+  });
+
+  it("judge system prompt demands the failure-type taxonomy tag", () => {
+    for (const t of GROUNDING_FAILURE_TYPES) {
+      expect(GROUNDING_VERIFIER_SYSTEM_PROMPT).toContain(`"${t}"`);
+    }
+    expect(GROUNDING_VERIFIER_SYSTEM_PROMPT).toContain("failureType");
   });
 });

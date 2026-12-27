@@ -23,7 +23,11 @@ import {
   prepareSimpleCompletionModelForAgent,
 } from "../simple-completion-runtime.js";
 import { coerceToolModelConfig } from "../tools/model-config.helpers.js";
-import { GROUNDING_VERIFIER_SYSTEM_PROMPT } from "./verifier.prompt.js";
+import {
+  GROUNDING_FAILURE_TYPES,
+  GROUNDING_VERIFIER_SYSTEM_PROMPT,
+  type GroundingFailureType,
+} from "./verifier.prompt.js";
 
 const DEFAULT_GROUNDING_TIMEOUT_MS = 30_000;
 const GROUNDING_MAX_TOKENS = 512;
@@ -31,6 +35,14 @@ const GROUNDING_VERIFIER_TIMEOUT = Symbol("grounding-verifier-timeout");
 
 /** Reason a verification produced no usable verdict; all map to fail-open. */
 export type GroundingSkipReason = "disabled" | "no-source" | "judge-error";
+
+/** One unsupported claim with its failure-type tag (QW-3, 2026-12-27 —
+ * Audit Starvation stratification: the tag feeds the per-type violation
+ * counters in the metrics store so type-level judge blindness is visible). */
+export type UnsupportedClaim = {
+  claim: string;
+  failureType: GroundingFailureType;
+};
 
 /**
  * Closed result shape so callers cannot read `unsupported` on a grounded or
@@ -40,7 +52,7 @@ export type GroundingVerdict =
   | { status: "grounded"; preConfidence?: number; postConfidence?: number }
   | {
       status: "ungrounded";
-      unsupported: string[];
+      unsupported: UnsupportedClaim[];
       reason: string;
       preConfidence?: number;
       postConfidence?: number;
@@ -54,7 +66,16 @@ export type GroundingVerdict =
 
 const groundingResponseSchema = z.object({
   grounded: z.boolean(),
-  unsupportedClaims: z.array(z.string()).default([]),
+  unsupportedClaims: z
+    .array(
+      z.union([
+        // QW-3 (2026-12-27): the judge now emits {claim, failureType} objects;
+        // bare strings stay tolerated so a legacy-format verdict still parses.
+        z.string(),
+        z.object({ claim: z.string(), failureType: z.string().optional() }),
+      ]),
+    )
+    .default([]),
   reason: z.string().optional(),
   preConfidence: z.number().min(0).max(1).optional(),
   postConfidence: z.number().min(0).max(1).optional(),
@@ -140,6 +161,30 @@ function hasCompletionError(
   return "stopReason" in result && result.stopReason === "error";
 }
 
+/** Normalize one judge-side unsupported-claims entry (object or legacy bare
+ * string) into an UnsupportedClaim. Unknown/missing failureType maps to
+ * "unclassified" so a judge that mislabels never breaks parsing; empty claim
+ * texts are dropped. Exported for unit tests. */
+export function normalizeUnsupportedClaim(entry: unknown): UnsupportedClaim | null {
+  if (typeof entry === "string") {
+    return entry.trim().length > 0 ? { claim: entry, failureType: "unclassified" } : null;
+  }
+  if (entry && typeof entry === "object") {
+    const claim = (entry as { claim?: unknown }).claim;
+    const failureType = (entry as { failureType?: unknown }).failureType;
+    if (typeof claim !== "string" || claim.trim().length === 0) {
+      return null;
+    }
+    const typed =
+      typeof failureType === "string" &&
+      (GROUNDING_FAILURE_TYPES as readonly string[]).includes(failureType)
+        ? (failureType as GroundingFailureType)
+        : "unclassified";
+    return { claim, failureType: typed };
+  }
+  return null;
+}
+
 /** Parse judge JSON into a verdict; any parse/shape failure fails open. */
 export function parseGroundingResponse(text: string): GroundingVerdict {
   const objectText = extractJsonObject(text);
@@ -170,7 +215,9 @@ export function parseGroundingResponse(text: string): GroundingVerdict {
       (verdict as Record<string, unknown>).postConfidence = postConfidence;
     return verdict;
   }
-  const unsupported = response.data.unsupportedClaims.filter((claim) => claim.trim().length > 0);
+  const unsupported = response.data.unsupportedClaims
+    .map(normalizeUnsupportedClaim)
+    .filter((c): c is UnsupportedClaim => c !== null);
   const reason =
     normalizeOptionalString(response.data.reason) ??
     (unsupported.length > 0

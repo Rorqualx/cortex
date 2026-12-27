@@ -27,6 +27,17 @@ export type GroundingMetricsSummary = {
   avgPreConfidence?: number;
   /** Average post-confidence across all checks (0–1), undefined when no confidence data. */
   avgPostConfidence?: number;
+  /** Per-failure-type stratification (QW-3, 2026-12-27 — Audit Starvation,
+   * arXiv:2612.41276): ungrounded checks that flagged each violation type.
+   * `shareOfUngrounded` is the fraction of ungrounded checks carrying the
+   * type. True per-type RECALL needs labeled ground truth (which the live
+   * gate lacks); this is the observable detection stratification that makes
+   * type-level starvation visible instead. */
+  byViolationType: Array<{
+    violationType: string;
+    ungrounded: number;
+    shareOfUngrounded: number;
+  }>;
   byAgent: Array<{
     agentId: string;
     checked: number;
@@ -49,6 +60,13 @@ CREATE TABLE IF NOT EXISTS grounding_daily (
   pre_confidence REAL,
   post_confidence REAL,
   PRIMARY KEY (day, agent_id)
+);
+CREATE TABLE IF NOT EXISTS grounding_violation_daily (
+  day TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  violation_type TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, agent_id, violation_type)
 );
 CREATE TABLE IF NOT EXISTS reacquisition_daily (
   day TEXT NOT NULL,
@@ -106,6 +124,10 @@ export function recordGroundingCheck(params: {
   preConfidence?: number;
   /** Optional post-reasoning confidence (0–1). */
   postConfidence?: number;
+  /** Failure-type tags from the verdict's unsupported claims (QW-3, 2026-12-27).
+   * Counted once per check per type (deduplicated) in the violation-type
+   * side table; callers pass them only for `ungrounded` outcomes. */
+  violationTypes?: string[];
   now?: number;
   dir?: string;
 }): void {
@@ -145,6 +167,20 @@ export function recordGroundingCheck(params: {
     revised,
     skipped,
   );
+  if (params.violationTypes && params.violationTypes.length > 0) {
+    const violationStmt = db.prepare(
+      `INSERT INTO grounding_violation_daily (day, agent_id, violation_type, count)
+       VALUES (?, ?, ?, 1)
+       ON CONFLICT(day, agent_id, violation_type) DO UPDATE SET count = count + 1`,
+    );
+    // Deduplicate per check: one check flags a type at most once (multiple
+    // same-type claims in a single answer are one stratified detection).
+    for (const violationType of new Set(params.violationTypes)) {
+      if (typeof violationType === "string" && violationType.length > 0) {
+        violationStmt.run(day, params.agentId, violationType);
+      }
+    }
+  }
 }
 
 type SummaryRow = {
@@ -189,6 +225,7 @@ export function summarizeGroundingMetrics(params: {
     ungrounded: 0,
     revised: 0,
     skipped: 0,
+    byViolationType: [],
     byAgent: [],
   };
   let preConfidenceSum = 0;
@@ -211,6 +248,25 @@ export function summarizeGroundingMetrics(params: {
   if (summary.checked > 0) {
     summary.avgPreConfidence = preConfidenceSum / summary.checked;
     summary.avgPostConfidence = postConfidenceSum / summary.checked;
+  }
+  // QW-3 (2026-12-27): per-failure-type stratification from the violation
+  // side table — the type-level slice the aggregate counters hide. Sorted by
+  // detection count desc so starved types (bottom of the table / absent)
+  // stand out.
+  const violationRows = db
+    .prepare(
+      `SELECT violation_type, SUM(count) AS total
+       FROM grounding_violation_daily WHERE day >= ? GROUP BY violation_type
+       ORDER BY total DESC, violation_type`,
+    )
+    .all(params.fromDay) as Array<{ violation_type: string; total: number | bigint }>;
+  for (const row of violationRows) {
+    const ungroundedOfType = toNumber(row.total);
+    summary.byViolationType.push({
+      violationType: row.violation_type,
+      ungrounded: ungroundedOfType,
+      shareOfUngrounded: summary.ungrounded > 0 ? ungroundedOfType / summary.ungrounded : 0,
+    });
   }
   return summary;
 }

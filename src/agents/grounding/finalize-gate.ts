@@ -86,7 +86,7 @@ export function renderMessagesAsGroundingSource(messages: readonly unknown[]): s
 function buildGroundingRevisionReason(
   verdict: Extract<GroundingVerdict, { status: "ungrounded" }>,
 ): string {
-  const claims = verdict.unsupported.slice(0, MAX_REVISION_CLAIMS);
+  const claims = verdict.unsupported.slice(0, MAX_REVISION_CLAIMS).map((c) => c.claim);
   const list = claims.length > 0 ? claims.map((c) => `- ${c}`).join("\n") : `- ${verdict.reason}`;
   return [
     "A grounding check found claims in your previous answer that are not supported",
@@ -155,6 +155,10 @@ function recordCheck(
       revised,
       preConfidence: verdict.preConfidence,
       postConfidence: verdict.postConfidence,
+      // QW-3 (2026-12-27): per-type stratification — failure-type tags ride
+      // along on ungrounded verdicts so the side table can count them.
+      violationTypes:
+        verdict.status === "ungrounded" ? verdict.unsupported.map((c) => c.failureType) : undefined,
     });
   } catch (err) {
     logDebug(`grounding: metrics record failed: ${String(err)}`);
