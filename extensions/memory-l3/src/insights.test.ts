@@ -151,6 +151,7 @@ describe("collectMemoryInsights", () => {
             eventTime: NOW - 2 * DAY_MS,
             participants: ["user", "assistant"],
             mentionTime: NOW - DAY_MS,
+            userEndorsed: true,
           }),
         ],
       },
@@ -161,6 +162,9 @@ describe("collectMemoryInsights", () => {
     expect(insights.window.typedSlotsChanged).toHaveLength(1);
     expect(insights.window.typedSlotsChanged[0]?.conflictWith).toBe("ltt-prior");
     expect(insights.window.typedSlotsChanged[0]?.mergedWith).toEqual(["tf-merge-a", "tf-merge-b"]);
+    // QW-1 (§7): the user endorsement bit is surfaced — the seed of a
+    // user-directed review surface.
+    expect(insights.window.typedSlotsChanged[0]?.userEndorsed).toBe(true);
     // Verification sliver (2026-10-08): episodic attribution is surfaced for
     // speaker/date-aware memory inspection.
     expect(insights.window.typedSlotsChanged[0]?.eventTime).toBe(NOW - 2 * DAY_MS);

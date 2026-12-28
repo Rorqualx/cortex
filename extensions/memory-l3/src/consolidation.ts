@@ -134,6 +134,15 @@ export type ConsolidationCandidate = {
    * Optional so hand-built candidates may omit it; mergeFact always sets it.
    */
   modality?: FactModality;
+  /**
+   * QW-1 (2026-12-28, §7 user-endorsed facts): true when any occurrence
+   * rested on an explicit user remember-directive (USER_ENDORSE rule,
+   * PROMPT_VERSION=22) — strongest-across-occurrences, same pattern as
+   * certainty. Optional so hand-built candidates and pre-v22 extractions
+   * behave exactly as before. Endorsement counts as an extra backing
+   * episode in passesPromotionThresholds.
+   */
+  userEndorsed?: boolean;
 };
 
 /**
@@ -173,6 +182,9 @@ function mergeFact(
       sourceChunkIds: [chunkId],
       certainty: fact.certainty ?? "confirmed",
       modality: fact.modality ?? "fact",
+      // QW-1 (§7): endorsement is strongest-across-occurrences (any endorsed
+      // sighting endorses the candidate), mirroring the certainty pattern.
+      userEndorsed: fact.userEndorsed === true ? true : undefined,
     });
     return;
   }
@@ -202,6 +214,11 @@ function mergeFact(
   if (MODALITY_RANK[factModality] > MODALITY_RANK[existing.modality]) {
     existing.modality = factModality;
   }
+  // QW-1 (§7): one endorsed occurrence endorses the whole candidate — sticky,
+  // never un-endorsed by later un-tagged sightings.
+  if (fact.userEndorsed === true) {
+    existing.userEndorsed = true;
+  }
 }
 
 /**
@@ -227,24 +244,36 @@ export function isPreferenceLikeFact(text: string): boolean {
 /**
  * Predicate: should this candidate promote into the long-term tier? Returns
  * true when the candidate either (a) meets the high-importance shortcut or
- * (b) clears the recall + dayspan + importance bar.
+ * (b) clears the recall + dayspan + importance bar. A user endorsement
+ * (QW-1, §7) credits one extra backing episode toward (b) and halves the
+ * dayspan bar, but never bypasses importance or tentative verification.
  */
 export function passesPromotionThresholds(
   candidate: ConsolidationCandidate,
   config: ConsolidationConfig = DEFAULT_CONSOLIDATION_CONFIG,
 ): boolean {
   const tentative = candidate.certainty === "tentative";
+  // QW-1 (2026-12-28, §7 user-endorsed facts): an explicit user
+  // remember-directive ("remember this") counts as an extra backing episode
+  // — direct user intent is independent evidence by construction, the same
+  // reasoning that exempts corrections below. It buys +1 on the recall bar,
+  // +1 on the preference evidence floor, and a halved dayspan bar (the user
+  // asked to remember, so the fact needn't prove days of ambient recurrence
+  // first). It is NOT a passthrough: importance and tentative verification
+  // bars still apply.
+  const endorsed = candidate.userEndorsed === true;
   // QW-B (2026-11-07): evidence floor for preference-type facts — a single
   // distinct source chunk is not independent-enough evidence to harden a
   // preference into a durable user trait, no matter how the extractor rated
   // its importance or how often it repeated within one episode. Checked
   // BEFORE the high-importance shortcut on purpose. Corrections are exempt
-  // (user-directed supersession is strong evidence by construction).
+  // (user-directed supersession is strong evidence by construction); an
+  // explicit user endorsement adds one backing episode to the count.
   const preferenceFloor = config.preferenceEvidenceFloor ?? 2;
   if (
     preferenceFloor > 0 &&
     candidate.modality !== "correction" &&
-    candidate.sourceChunkIds.length < preferenceFloor &&
+    candidate.sourceChunkIds.length + (endorsed ? 1 : 0) < preferenceFloor &&
     isPreferenceLikeFact(candidate.text)
   ) {
     return false;
@@ -257,10 +286,16 @@ export function passesPromotionThresholds(
   // Behavioral-use credit: recorded prompt injections can substitute for at
   // most one distinct-chunk recall (see RETRIEVAL_USE_RECALL_CREDIT_CAP).
   const useCredit = Math.min(candidate.retrievalUseCount ?? 0, RETRIEVAL_USE_RECALL_CREDIT_CAP);
-  if (candidate.recallCount + useCredit < minRecallCount) {
+  // QW-1 (§7): endorsement adds one backing episode of recall credit,
+  // capped alongside behavioral-use credit by the same one-episode logic.
+  if (candidate.recallCount + useCredit + (endorsed ? 1 : 0) < minRecallCount) {
     return false;
   }
-  if (candidate.lastConfirmedAt - candidate.firstSeenAt < minDayspanMs) {
+  // QW-1 (§7): endorsed facts earn the relaxed dayspan bar — half the
+  // applicable bar (confirmed or tentative). The directive itself is the
+  // survival evidence the dayspan check was proxying for.
+  const effectiveMinDayspanMs = endorsed ? minDayspanMs / 2 : minDayspanMs;
+  if (candidate.lastConfirmedAt - candidate.firstSeenAt < effectiveMinDayspanMs) {
     return false;
   }
   if (candidate.importance < config.minImportance) {

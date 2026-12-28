@@ -50,6 +50,9 @@ export function liftToL2Fact(
     dedupKey: fact.dedupKey,
     reasoning: fact.reasoning,
     significant,
+    // QW-1 (§7 user-endorsed facts): thread the strict-true endorsement bit
+    // through the L2 lift; absent = not endorsed.
+    userEndorsed: fact.userEndorsed === true ? true : undefined,
     certainty: fact.certainty,
     semanticEntropy: fact.semanticEntropy,
     modality: fact.modality,

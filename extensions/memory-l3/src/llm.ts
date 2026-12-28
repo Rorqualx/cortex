@@ -229,6 +229,12 @@ export function createAnthropicCaller(config: AnthropicCallerConfig): LlmCaller 
   };
 }
 
+// PROMPT_VERSION = 22 — adds USER_ENDORSE rule (§7 user-endorsed facts,
+// 2026-12-28): facts resting on an explicit user remember-directive
+// ("remember this", "keep that in mind") emit "user_endorsed": true — the
+// directive must appear verbatim in the source; never inferred. Endorsement
+// acts as an extra backing episode at promotion and is surfaced in
+// memory_insights.
 // PROMPT_VERSION = 21 — adds LOSS-TAXONOMY rule (Sleeping-Agent loss
 // taxonomy, arXiv:2608.11775): entity–attribute bindings, quantities/units,
 // and negations are the three detail classes most frequently lost under
@@ -292,7 +298,7 @@ Failure-pattern signals to watch for:
 - Incorrect assumptions that led to wasted work
 - Commands that failed and had to be rolled back
 
-Rules (PROMPT_VERSION=21):
+Rules (PROMPT_VERSION=22):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts — statements that remain true across future sessions (identity, preferences, decisions, infrastructure, verified knowledge). Do NOT persist transient/changing state ("currently", "right now", in-progress task status, session-scoped values) or ambiguous statements (unclear referent, hedged wording, unresolved questions) as confirmed facts: skip them entirely when they are pure session context, otherwise emit with certainty "tentative" AND importance ≤0.4 so the verification bar holds them until re-observed. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: preserve dates and times verbatim; do not abbreviate or drop temporal expressions (keep "2026-08-16", "9:00 AM MT", "every Tuesday", "last week" exactly as stated) — temporal anchors drive later retrieval.
@@ -307,8 +313,10 @@ Rules (PROMPT_VERSION=21):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- USER_ENDORSE: emit "user_endorsed": true only when the user gave an explicit remember-directive ("remember this", "note that down", "keep this in mind") whose wording appears verbatim in the sourceSpan — never infer endorsement from importance, certainty, or phrasing. Applies to prose and typed facts. Endorsed facts earn promotion credit downstream. Absent = false.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
+- SOURCE_SPAN: sourceSpan must quote the conversation's verbatim wording around the value — the exact source phrasing, dates, times, and hedged expressions included. The span is the evidence record of what was actually said; never paraphrase, normalize, or reformat inside it.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
 - DECISIONS: emit when a clear decision, conclusion, or agreement was reached (including implicit ones like "let's go with X"). Each must have:
   - text: what was decided.
@@ -329,10 +337,10 @@ Emit strict JSON only, with no surrounding prose.
 Schema:
 {
   "facts": [
-    { "text": "string", "importance": 0.0..1.0, "dedupKey": "kebab:case", "reasoning": "optional string", "significant": false, "certainty": "tentative|confirmed|instructional", "semantic_entropy": 1.0 }
+    { "text": "string", "importance": 0.0..1.0, "dedupKey": "kebab:case", "reasoning": "optional string", "significant": false, "user_endorsed": false, "certainty": "tentative|confirmed|instructional", "semantic_entropy": 1.0 }
   ],
   "typedFacts": [
-    { "slot": "kebab:case", "value": "verbatim", "sourceSpan": "context with value inside", "unit": null, "confidence": 0.9 }
+    { "slot": "kebab:case", "value": "verbatim", "sourceSpan": "context with value inside", "unit": null, "confidence": 0.9, "user_endorsed": false }
   ],
   "decisions": [
     { "text": "what was decided", "maker": "user|agent|both", "confidence": 0.9, "sourceSpan": "verbatim context" }
@@ -357,7 +365,7 @@ const EXTRACT_SYSTEM_PROMPT_NATIVE = `You are a memory extraction assistant. Rea
 
 Failure-pattern signals: repeated tool errors (doom loop), irrelevant search results followed by re-query (dead-end), approaches tried then abandoned, incorrect assumptions causing wasted work, commands that failed and were rolled back.
 
-Rules (PROMPT_VERSION=21-NATIVE):
+Rules (PROMPT_VERSION=22-NATIVE):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts (true across future sessions: identity, preferences, decisions, infrastructure, verified knowledge). Transient/changing state ("currently", in-progress status, session-scoped values) and ambiguous statements (unclear referent, hedged wording, unresolved questions) must NOT be persisted as confirmed — skip when pure session context, else certainty "tentative" + importance ≤0.4 for the verification bar. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: dates and times must stay verbatim even under compression — never abbreviate or drop temporal expressions ("2026-08-16", "9:00 AM MT", "every Tuesday", "last week"); temporal anchors drive later retrieval.
@@ -372,8 +380,10 @@ Rules (PROMPT_VERSION=21-NATIVE):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional compressed sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- USER_ENDORSE: "user_endorsed": true only on an explicit user remember-directive ("remember this", "keep that in mind") quoted verbatim in the sourceSpan — never inferred; absent = false.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
+- SOURCE_SPAN: sourceSpan quotes the verbatim source wording around the value — dates/times/hedges exact. The span is the evidence record; never paraphrase or normalize inside it.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
 - DECISIONS: emit when a clear decision, conclusion, or agreement was reached. Each must have:
   - text: compressed description of what was decided.
@@ -394,10 +404,10 @@ Emit strict JSON only, with no surrounding prose.
 Schema:
 {
   "facts": [
-    { "text": "string", "importance": 0.0..1.0, "dedupKey": "kebab:case", "reasoning": "optional string", "significant": false, "certainty": "tentative|confirmed|instructional", "semantic_entropy": 1.0 }
+    { "text": "string", "importance": 0.0..1.0, "dedupKey": "kebab:case", "reasoning": "optional string", "significant": false, "user_endorsed": false, "certainty": "tentative|confirmed|instructional", "semantic_entropy": 1.0 }
   ],
   "typedFacts": [
-    { "slot": "kebab:case", "value": "verbatim", "sourceSpan": "context with value inside", "unit": null, "confidence": 0.9 }
+    { "slot": "kebab:case", "value": "verbatim", "sourceSpan": "context with value inside", "unit": null, "confidence": 0.9, "user_endorsed": false }
   ],
   "decisions": [
     { "text": "what was decided", "maker": "user|agent|both", "confidence": 0.9, "sourceSpan": "verbatim context" }
@@ -420,6 +430,10 @@ export type ExtractedFact = {
   reasoning?: string;
   /** When true, user expressed intent to remember or the fact is safety-critical. */
   significant?: boolean;
+  /** QW-1 (§7 user-endorsed facts): true only on an explicit user
+   * remember-directive quoted verbatim in the source (USER_ENDORSE rule,
+   * PROMPT_VERSION=22). Parsed strictly — only `true` counts. */
+  userEndorsed?: boolean;
   /** Grounding strength; absent when the model omits it (treated as confirmed downstream). */
   certainty?: FactCertainty;
   /** Semantic-entropy confidence score (0–1). Higher = more confident / lower entropy. */
@@ -444,6 +458,10 @@ export type ExtractedTypedFact = {
   /** Structured verb-aspect class (TEMPORAL_ASPECT rule, PROMPT_VERSION=20);
    * absent = unclassified (non-verbal value or pre-v20 extraction). */
   temporalAspect?: TemporalAspect;
+  /** QW-1 (§7 user-endorsed facts): true only on an explicit user
+   * remember-directive quoted verbatim in the source (USER_ENDORSE rule,
+   * PROMPT_VERSION=22). Parsed strictly — only `true` counts. */
+  userEndorsed?: boolean;
 };
 
 export type ExtractResult = {
@@ -671,6 +689,9 @@ function normalizeFacts(facts: ReadonlyArray<unknown>): ExtractedFact[] {
           ? o.reasoning.trim()
           : undefined,
       significant: o.significant === true ? true : undefined,
+      // QW-1 (§7): strict-true parse — absent or non-boolean leaves the fact
+      // unendorsed; no truthy coercion.
+      userEndorsed: o.user_endorsed === true || o.userEndorsed === true ? true : undefined,
       certainty: normalizeCertainty(o.certainty),
       semanticEntropy: normalizeSemanticEntropy(o.semantic_entropy ?? o.semanticEntropy),
       modality: normalizeModality(o.modality),
@@ -731,6 +752,8 @@ function normalizeTypedFacts(facts: ReadonlyArray<unknown>): ExtractedTypedFact[
     const temporalAspect = normalizeTemporalAspect(
       o.temporal_aspect ?? o.temporalAspect ?? o.aspect,
     );
+    // QW-1 (§7): strict-true parse — same no-inference rule as the prompt.
+    const userEndorsed = o.user_endorsed === true || o.userEndorsed === true;
     out.push({
       slot,
       value: valueRaw,
@@ -740,6 +763,7 @@ function normalizeTypedFacts(facts: ReadonlyArray<unknown>): ExtractedTypedFact[
       ...(validity ? { validity } : {}),
       ...(applicability ? { applicability } : {}),
       ...(temporalAspect ? { temporalAspect } : {}),
+      ...(userEndorsed ? { userEndorsed: true } : {}),
     });
   }
   return out;

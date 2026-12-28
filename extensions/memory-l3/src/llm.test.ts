@@ -247,6 +247,61 @@ describe("parseExtractResponse", () => {
     ]);
   });
 
+  it("parses user_endorsed strictly on typed facts (QW-1, §7)", () => {
+    const raw = JSON.stringify({
+      typedFacts: [
+        {
+          slot: "user:phone",
+          value: "555-1234",
+          sourceSpan: "remember this: my number is 555-1234",
+          unit: null,
+          confidence: 0.9,
+          user_endorsed: true,
+        },
+        {
+          slot: "infra:port",
+          value: "18789",
+          sourceSpan: "listening on 18789",
+          unit: null,
+          confidence: 0.7,
+          user_endorsed: false,
+        },
+        {
+          slot: "infra:host",
+          value: "huey",
+          sourceSpan: "huey is the nas",
+          unit: null,
+          confidence: 0.8,
+          userEndorsed: true,
+        },
+      ],
+    });
+    const result = parseExtractResponse(raw);
+    expect(result.typedFacts.map((t) => t.userEndorsed)).toEqual([true, undefined, true]);
+  });
+
+  it("parses user_endorsed strictly on prose facts (QW-1, §7)", () => {
+    const raw = JSON.stringify({
+      facts: [
+        {
+          text: "remember this: the vpn key rotates monthly",
+          importance: 0.8,
+          dedupKey: "k:vpn",
+          user_endorsed: true,
+        },
+        {
+          text: "huey hosts the backups",
+          importance: 0.7,
+          dedupKey: "k:backups",
+          user_endorsed: "yes",
+        },
+        { text: "unrelated", importance: 0.5, dedupKey: "k:plain" },
+      ],
+    });
+    const result = parseExtractResponse(raw);
+    expect(result.facts.map((f) => f.userEndorsed)).toEqual([true, undefined, undefined]);
+  });
+
   it("clamps confidence into [0,1] and treats empty-string unit as null", () => {
     const raw = JSON.stringify({
       typedFacts: [
@@ -366,7 +421,7 @@ describe("extractFacts", () => {
     expect(result.typedFacts[0]!.slot).toBe("user:phone");
     expect(caller).toHaveBeenCalledOnce();
     const call = caller.mock.calls[0]![0];
-    expect(call.systemPrompt).toContain("PROMPT_VERSION=21");
+    expect(call.systemPrompt).toContain("PROMPT_VERSION=22");
     // QW1 (2026-08-16): extraction prompts must demand verbatim temporal expressions.
     expect(call.systemPrompt).toContain("TEMPORAL");
     // QW3 (2026-11-22): loss-taxonomy classes must survive extraction.

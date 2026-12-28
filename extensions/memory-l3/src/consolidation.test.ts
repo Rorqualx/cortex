@@ -323,6 +323,14 @@ describe("passesPromotionThresholds", () => {
       ).toBe(true);
     });
 
+    it("credits an explicit user endorsement as a backing episode (QW-1, §7)", () => {
+      // One chunk + an explicit "remember this" directive = the directive
+      // itself is the second backing episode the floor was proxying for.
+      expect(
+        passesPromotionThresholds({ ...preferenceCandidate, userEndorsed: true }, baseCfg),
+      ).toBe(true);
+    });
+
     it("does not floor-block high-stakes user traits (allergy promotes on one shot)", () => {
       expect(
         passesPromotionThresholds(
@@ -358,6 +366,68 @@ describe("passesPromotionThresholds", () => {
     expect(passesPromotionThresholds(candidate, baseCfg)).toBe(false);
     // Two recorded prompt injections substitute for one distinct-chunk recall.
     expect(passesPromotionThresholds({ ...candidate, retrievalUseCount: 2 }, baseCfg)).toBe(true);
+  });
+
+  it("credits an explicit user endorsement as one recall (QW-1, §7)", () => {
+    // Single-chunk, sub-passthrough importance: without the directive the
+    // recall bar (minRecallCount 2) blocks it — recall 1 alone fails.
+    const candidate = {
+      dedupKey: "k:endorsed",
+      text: "explicitly remembered infrastructure note",
+      importance: 0.7,
+      recallCount: 1,
+      firstSeenAt: NOW - 4 * MS_PER_DAY,
+      lastConfirmedAt: NOW,
+      sourceChunkIds: ["chunk-1"],
+      certainty: "confirmed" as const,
+    };
+    expect(passesPromotionThresholds(candidate, baseCfg)).toBe(false);
+    // The endorsement supplies the second backing episode.
+    expect(passesPromotionThresholds({ ...candidate, userEndorsed: true }, baseCfg)).toBe(true);
+  });
+
+  it("relaxes the dayspan bar to half for endorsed facts, not zero (QW-1, §7)", () => {
+    const candidate = {
+      dedupKey: "k:endorsed-dayspan",
+      text: "explicitly remembered infrastructure note",
+      importance: 0.7,
+      recallCount: 2,
+      firstSeenAt: NOW - 2 * MS_PER_DAY,
+      lastConfirmedAt: NOW,
+      sourceChunkIds: ["chunk-a", "chunk-b"],
+      certainty: "confirmed" as const,
+    };
+    // 2 days < minDayspanMs (3 days): unendorsed fails the dayspan bar.
+    expect(passesPromotionThresholds(candidate, baseCfg)).toBe(false);
+    // 2 days >= 1.5 days (half bar): the endorsement relaxes the bar.
+    expect(passesPromotionThresholds({ ...candidate, userEndorsed: true }, baseCfg)).toBe(true);
+    // 1 day < 1.5 days: the relaxed bar still blocks — endorsement is
+    // credit, not a passthrough.
+    expect(
+      passesPromotionThresholds(
+        { ...candidate, firstSeenAt: NOW - 1 * MS_PER_DAY, userEndorsed: true },
+        baseCfg,
+      ),
+    ).toBe(false);
+  });
+
+  it("endorsement credit applies to the tentative bars too (QW-1, §7)", () => {
+    const candidate = {
+      dedupKey: "k:endorsed-tentative",
+      text: "explicitly remembered speculation",
+      importance: 0.7,
+      recallCount: 2,
+      firstSeenAt: NOW - 4 * MS_PER_DAY,
+      lastConfirmedAt: NOW,
+      sourceChunkIds: ["chunk-a", "chunk-b"],
+      certainty: "tentative" as const,
+    };
+    // Tentative bars: recall 3, dayspan 5d. Unendorsed recall 2 < 3 fails.
+    expect(passesPromotionThresholds(candidate, baseCfg)).toBe(false);
+    // Endorsement credits +1 recall (2+1=3 clears) and halves the dayspan
+    // bar (4d ≥ 2.5d) — tentative verification still applies (no
+    // passthrough), but the backing-episode credit holds on both bars.
+    expect(passesPromotionThresholds({ ...candidate, userEndorsed: true }, baseCfg)).toBe(true);
   });
 
   it("caps retrieval-use credit at one recall so uses cannot replace evidence", () => {

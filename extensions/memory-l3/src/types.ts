@@ -95,6 +95,13 @@ export type L2Fact = {
    * Significant facts get a 2.7× slower FSRS decay rate. Absent on facts
    * extracted before PROMPT_VERSION=6. */
   significant?: boolean;
+  /** QW-1 (2026-12-28, §7 user-endorsed facts): true when this fact rests
+   * on an explicit user remember-directive ("remember this", "keep that in
+   * mind") present verbatim in the source — emitted per the USER_ENDORSE
+   * rule (PROMPT_VERSION=22). Distinct from 'significant' (which also
+   * covers corrections and safety-critical flags). Absent = not endorsed.
+   * Endorsement counts as an extra backing episode at promotion. */
+  userEndorsed?: boolean;
   /** Grounding strength used by consolidation thresholds. Absent on facts
    * extracted before PROMPT_VERSION=8; readers treat absent as "confirmed". */
   certainty?: FactCertainty;
@@ -218,6 +225,11 @@ export type TypedFact = {
    * with no verbal value); readers treat absent as unclassified.
    */
   temporalAspect?: TemporalAspect;
+  /** QW-1 (2026-12-28, §7 user-endorsed facts): true when this emission rests
+   * on an explicit user remember-directive present verbatim in the source
+   * (USER_ENDORSE rule, PROMPT_VERSION=22); absent = not endorsed. Threaded
+   * into 'LongTermTypedFact.userEndorsed' at consolidation. */
+  userEndorsed?: boolean;
 };
 
 /**
@@ -587,6 +599,19 @@ export type LongTermTypedFact = {
    * ignored at retrieval until relation-aware retrieval (LB2) lands.
    */
   mergedWith?: string[];
+
+  /**
+   * QW-1 (2026-12-28, §7 user-endorsed facts): true when the winning
+   * emission rested on an explicit user remember-directive present verbatim
+   * in the source (USER_ENDORSE rule, PROMPT_VERSION=22). An endorsement
+   * acts as an extra backing episode: promotion counts it like an additional
+   * distinct-chunk recall, and it is sticky — a reaffirm without an
+   * endorsement marker keeps the prior bit (conservative, same threading as
+   * validity/applicability/temporalAspect). Absent on facts promoted before
+   * this feature; readers treat absent as not endorsed. Surfaced in
+   * memory_insights as the seed of a user-directed review surface.
+   */
+  userEndorsed?: boolean;
 };
 
 /**

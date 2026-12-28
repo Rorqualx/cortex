@@ -659,6 +659,8 @@ function promote(c: TypedCandidate, sessionId?: string, modelId?: string): LongT
     applicability: c.latest.applicability,
     // QW-A (LAPSE Finding 2 delta): winning emission's aspect class wins.
     temporalAspect: c.latest.temporalAspect,
+    // QW-1 (§7 user-endorsed facts): winning emission's endorsement wins.
+    userEndorsed: c.latest.userEndorsed,
     lastAccessedAt: c.latest.createdAt,
     volatilityClass: deriveVolatilityClass(c.slot, c.latest.value),
     sourceSessionId: sessionId,
@@ -719,6 +721,10 @@ function reaffirm(
     // QW-A (LAPSE Finding 2 delta): same conservative threading — a reaffirm
     // without an aspect class keeps the prior one (absent stays absent).
     temporalAspect: c.latest.temporalAspect ?? prior.temporalAspect,
+    // QW-1 (§7): sticky endorsement — a reaffirm without an endorsement
+    // marker keeps the prior bit (explicit directives don't lapse just
+    // because the user restated the fact casually later).
+    userEndorsed: c.latest.userEndorsed ?? prior.userEndorsed,
     recallCount: merged.length,
     sourceChunkIds: merged,
     validFrom: prior.validFrom,
@@ -777,6 +783,9 @@ function supersede(
     // one — the old scope died with the old value.
     applicability: c.latest.applicability,
     temporalAspect: c.latest.temporalAspect,
+    // QW-1 (§7): the superseding value's endorsement wins (direct, same as
+    // temporalAspect — the old value's directive died with the old value).
+    userEndorsed: c.latest.userEndorsed,
     recallCount: merged.length,
     sourceChunkIds: merged,
     history: [...prior.history, { value: prior.value, supersededAt: now }],
@@ -864,8 +873,11 @@ export function formatBody(facts: ReadonlyArray<LongTermTypedFact>): string {
       // QW-A: surface the structured aspect class so progressive/habitual
       // facts read as such in the regenerated Markdown export.
       const aspect = f.temporalAspect ? ` _(${f.temporalAspect})_` : "";
+      // QW-1 (§7): surface the user endorsement so explicitly remembered
+      // facts are visible as such in the human-readable export.
+      const endorsed = f.userEndorsed ? " _(user-endorsed)_" : "";
       lines.push(
-        `- \`${f.slot}\` = \`${f.value}\`${unit} (recall ${f.recallCount}, conf ${f.confidence.toFixed(2)})${hist}${scope}${aspect}`,
+        `- \`${f.slot}\` = \`${f.value}\`${unit} (recall ${f.recallCount}, conf ${f.confidence.toFixed(2)})${hist}${scope}${aspect}${endorsed}`,
       );
     }
   }

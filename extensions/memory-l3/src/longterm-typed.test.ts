@@ -351,6 +351,70 @@ describe("consolidateLongTermTyped", () => {
     expect(ltt.facts[0]!.applicability).toEqual(["duckie", "vlan-iot"]);
   });
 
+  it("threads userEndorsed through promotion, reaffirmation, and supersession (QW-1, §7)", async () => {
+    // Endorsed emission → promoted with the endorsement bit intact.
+    await writeChunkWithTyped(
+      "chunk-endorse-a",
+      [
+        {
+          id: "tf-endorse-1",
+          slot: "user:work_phone",
+          value: "(303) 317-7443",
+          sourceSpan: "remember this: my work phone is (303) 317-7443",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW - 5 * DAY,
+          userEndorsed: true,
+        },
+      ],
+      NOW - 5 * DAY,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 5 * DAY });
+    let ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.userEndorsed).toBe(true);
+
+    // Reaffirm WITHOUT an endorsement marker → keeps the prior bit (sticky).
+    await writeChunkWithTyped(
+      "chunk-endorse-b",
+      [
+        {
+          id: "tf-endorse-2",
+          slot: "user:work_phone",
+          value: "(303) 317-7443",
+          sourceSpan: "still (303) 317-7443",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW - 2 * DAY,
+        },
+      ],
+      NOW - 2 * DAY,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 2 * DAY });
+    ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.userEndorsed).toBe(true);
+
+    // Supersession without endorsement → the new value's (absent) bit wins.
+    await writeChunkWithTyped(
+      "chunk-endorse-c",
+      [
+        {
+          id: "tf-endorse-3",
+          slot: "user:work_phone",
+          value: "(303) 000-0000",
+          sourceSpan: "new number is (303) 000-0000",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+    ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.value).toBe("(303) 000-0000");
+    expect(ltt.facts[0]!.userEndorsed).toBeUndefined();
+  });
+
   it("threads episodic attribution (eventTime/participants/mentionTime) through promotion, reaffirmation, and supersession", async () => {
     // First emission with full attribution → promoted with attribution intact.
     await writeChunkWithTyped(

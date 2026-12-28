@@ -59,6 +59,10 @@ export type MemoryInsights = {
       eventTime?: number;
       participants?: string[];
       mentionTime?: number;
+      /** QW-1 (2026-12-28, §7): true when the winning emission rested on an
+       * explicit user remember-directive — the seed of a user-directed
+       * review surface ("what did I ask you to remember?"). */
+      userEndorsed?: boolean;
     }>;
     epochsCreated: Array<{ id: string; createdAt: number; representativeFactCount: number }>;
     l2Chunks: number;
@@ -130,6 +134,7 @@ export async function collectMemoryInsights(params: {
       eventTime: fact.eventTime,
       participants: fact.participants,
       mentionTime: fact.mentionTime,
+      userEndorsed: fact.userEndorsed,
     }));
 
   const topRecalled = activeFacts

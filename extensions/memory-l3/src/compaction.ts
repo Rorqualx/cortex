@@ -1145,6 +1145,9 @@ function liftToTypedFact(
     validity: extracted.validity,
     applicability: extracted.applicability,
     temporalAspect: extracted.temporalAspect,
+    // QW-1 (§7 user-endorsed facts): thread the endorsement bit from the
+    // extraction into the L2 typed emission.
+    userEndorsed: extracted.userEndorsed,
     sessionId: episodic?.sessionId,
     participants: episodic?.participants,
     mentionTime: episodic?.mentionTime,
