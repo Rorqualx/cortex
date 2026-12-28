@@ -14,7 +14,7 @@
 // Matched-pair regex logic is mirrored from temporal-survival-audit.mjs
 // (which mirrors src/compression/temporal.ts — keep in sync; all patterns
 // run in linear time). The extraction prompts below are verbatim copies of
-// EXTRACT_SYSTEM_PROMPT / EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=21)
+// EXTRACT_SYSTEM_PROMPT / EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=22)
 // from src/llm.ts — keep in sync on every bump; the unit test enforces the
 // version match, re-sync the copy when it fires.
 //
@@ -292,11 +292,11 @@ export function parseWriterJson(raw) {
 
 // ---------------------------------------------------------------------------
 // Extraction writer prompts — VERBATIM COPIES of EXTRACT_SYSTEM_PROMPT /
-// EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=21) from src/llm.ts.
+// EXTRACT_SYSTEM_PROMPT_NATIVE (PROMPT_VERSION=22) from src/llm.ts.
 // Keep in sync on every llm.ts prompt bump; lapse-flattening-eval.test.ts
 // asserts the version number matches the live llm.ts.
 
-const EXTRACT_SYSTEM_PROMPT_V21 = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information:
+const EXTRACT_SYSTEM_PROMPT_V22 = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information:
 
 1. PROSE FACTS — durable LLM-distilled units of information for future recall.
 2. TYPED FACTS — verbatim precise values that must be remembered EXACTLY.
@@ -314,7 +314,7 @@ Failure-pattern signals to watch for:
 - Incorrect assumptions that led to wasted work
 - Commands that failed and had to be rolled back
 
-Rules (PROMPT_VERSION=21):
+Rules (PROMPT_VERSION=22):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts — statements that remain true across future sessions (identity, preferences, decisions, infrastructure, verified knowledge). Do NOT persist transient/changing state ("currently", "right now", in-progress task status, session-scoped values) or ambiguous statements (unclear referent, hedged wording, unresolved questions) as confirmed facts: skip them entirely when they are pure session context, otherwise emit with certainty "tentative" AND importance ≤0.4 so the verification bar holds them until re-observed. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: preserve dates and times verbatim; do not abbreviate or drop temporal expressions (keep "2026-08-16", "9:00 AM MT", "every Tuesday", "last week" exactly as stated) — temporal anchors drive later retrieval.
@@ -328,6 +328,7 @@ Rules (PROMPT_VERSION=21):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- ENDORSEMENT: set "endorsed": true only when the source contains an explicit user directive to remember — wording like "remember this", "don't forget", "keep in mind", "make a note of this" — and that directive wording appears in or immediately around the sourceSpan. Never infer endorsement from importance, repetition, or emphasis; no directive, no endorsement. Applies to prose facts and typed facts alike; default absent.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
@@ -369,7 +370,7 @@ Schema:
 
 If nothing to emit, output: { "facts": [], "typedFacts": [], "decisions": [], "actions": [], "activeConstraints": [] }`;
 
-const EXTRACT_SYSTEM_PROMPT_V21_NATIVE = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information in a dense, model-native format optimized for token efficiency:
+const EXTRACT_SYSTEM_PROMPT_V22_NATIVE = `You are a memory extraction assistant. Read the conversation chunk and extract three complementary kinds of information in a dense, model-native format optimized for token efficiency:
 
 1. PROSE FACTS — compressed, token-efficient units. Drop articles, filler words, and redundant connectors. Abbreviate common words where meaning is preserved. Preserve exact entities (names, numbers, dates, IDs, paths, versions, URLs) verbatim. Use compact notation: e.g., "usr:morning_standups=9AM" instead of full sentences.
 2. TYPED FACTS — verbatim precise values that must be remembered EXACTLY.
@@ -379,7 +380,7 @@ const EXTRACT_SYSTEM_PROMPT_V21_NATIVE = `You are a memory extraction assistant.
 
 Failure-pattern signals: repeated tool errors (doom loop), irrelevant search results followed by re-query (dead-end), approaches tried then abandoned, incorrect assumptions causing wasted work, commands that failed and had to be rolled back.
 
-Rules (PROMPT_VERSION=21-NATIVE):
+Rules (PROMPT_VERSION=22-NATIVE):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts (true across future sessions: identity, preferences, decisions, infrastructure, verified knowledge). Transient/changing state ("currently", in-progress status, session-scoped values) and ambiguous statements (unclear referent, hedged wording, unresolved questions) must NOT be persisted as confirmed — skip when pure session context, else certainty "tentative" + importance ≤0.4 for the verification bar. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: dates and times must stay verbatim even under compression — never abbreviate or drop temporal expressions ("2026-08-16", "9:00 AM MT", "every Tuesday", "last week"); temporal anchors drive later retrieval.
@@ -393,6 +394,7 @@ Rules (PROMPT_VERSION=21-NATIVE):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional compressed sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- ENDORSEMENT: set "endorsed": true only when the source contains an explicit user directive to remember — wording like "remember this", "don't forget", "keep in mind", "make a note of this" — and that directive wording appears in or immediately around the sourceSpan. Never infer endorsement from importance, repetition, or emphasis; no directive, no endorsement. Applies to prose facts and typed facts alike; default absent.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
@@ -547,7 +549,7 @@ async function main() {
     `pairs parsed: ${pairs.length} (rows: ${allRows.length}); evaluating ${selected.length} (limit raw=${LIMIT_RAW})`,
   );
 
-  const systemPrompt = NATIVE ? EXTRACT_SYSTEM_PROMPT_V21_NATIVE : EXTRACT_SYSTEM_PROMPT_V21;
+  const systemPrompt = NATIVE ? EXTRACT_SYSTEM_PROMPT_V22_NATIVE : EXTRACT_SYSTEM_PROMPT_V22;
   const promptVersion = NATIVE ? "21-NATIVE" : "21";
   let errors = 0;
   let unparseable = 0;

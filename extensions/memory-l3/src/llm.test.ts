@@ -96,6 +96,45 @@ describe("parseExtractResponse", () => {
     ]);
   });
 
+  it("keeps endorsed: true on prose facts and drops non-boolean values (ENDORSEMENT, v22)", () => {
+    const raw = JSON.stringify({
+      facts: [
+        { text: "a", importance: 0.7, dedupKey: "k:1", endorsed: true },
+        { text: "b", importance: 0.7, dedupKey: "k:2", endorsed: "yes" },
+        { text: "c", importance: 0.7, dedupKey: "k:3", endorsed: false },
+        { text: "d", importance: 0.7, dedupKey: "k:4" },
+      ],
+    });
+    const result = parseExtractResponse(raw);
+    expect(result.facts.map((f) => f.endorsed)).toEqual([true, undefined, undefined, undefined]);
+  });
+
+  it("keeps endorsed: true on typed facts and drops non-boolean values (ENDORSEMENT, v22)", () => {
+    const raw = JSON.stringify({
+      typedFacts: [
+        {
+          slot: "s:1",
+          value: "v1",
+          sourceSpan: "v1 here",
+          unit: null,
+          confidence: 0.9,
+          endorsed: true,
+        },
+        {
+          slot: "s:2",
+          value: "v2",
+          sourceSpan: "v2 here",
+          unit: null,
+          confidence: 0.9,
+          endorsed: 1,
+        },
+        { slot: "s:3", value: "v3", sourceSpan: "v3 here", unit: null, confidence: 0.9 },
+      ],
+    });
+    const result = parseExtractResponse(raw);
+    expect(result.typedFacts.map((t) => t.endorsed)).toEqual([true, undefined, undefined]);
+  });
+
   it("preserves reasoning field when present", () => {
     const raw = JSON.stringify({
       facts: [
@@ -366,7 +405,7 @@ describe("extractFacts", () => {
     expect(result.typedFacts[0]!.slot).toBe("user:phone");
     expect(caller).toHaveBeenCalledOnce();
     const call = caller.mock.calls[0]![0];
-    expect(call.systemPrompt).toContain("PROMPT_VERSION=21");
+    expect(call.systemPrompt).toContain("PROMPT_VERSION=22");
     // QW1 (2026-08-16): extraction prompts must demand verbatim temporal expressions.
     expect(call.systemPrompt).toContain("TEMPORAL");
     // QW3 (2026-11-22): loss-taxonomy classes must survive extraction.

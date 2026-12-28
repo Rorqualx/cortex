@@ -134,6 +134,15 @@ export type ConsolidationCandidate = {
    * Optional so hand-built candidates may omit it; mergeFact always sets it.
    */
   modality?: FactModality;
+  /**
+   * ENDORSEMENT (PROMPT_VERSION=22): true when any occurrence of this
+   * dedupKey rested on an explicit user remember-this directive. The
+   * directive acts as one extra backing episode in promotion scoring
+   * (+1 recall credit, halved dayspan bar) — a user-committed fact needs
+   * less corroboration from repetition and time spread. Absent = not
+   * endorsed; never set false (absent-means-false).
+   */
+  endorsed?: boolean;
 };
 
 /**
@@ -173,6 +182,7 @@ function mergeFact(
       sourceChunkIds: [chunkId],
       certainty: fact.certainty ?? "confirmed",
       modality: fact.modality ?? "fact",
+      endorsed: fact.endorsed === true ? true : undefined,
     });
     return;
   }
@@ -201,6 +211,11 @@ function mergeFact(
   const factModality = fact.modality ?? "fact";
   if (MODALITY_RANK[factModality] > MODALITY_RANK[existing.modality]) {
     existing.modality = factModality;
+  }
+  // ENDORSEMENT (PROMPT_VERSION=22): sticky across occurrences — any
+  // endorsed sighting makes the candidate endorsed.
+  if (fact.endorsed === true) {
+    existing.endorsed = true;
   }
 }
 
@@ -257,10 +272,18 @@ export function passesPromotionThresholds(
   // Behavioral-use credit: recorded prompt injections can substitute for at
   // most one distinct-chunk recall (see RETRIEVAL_USE_RECALL_CREDIT_CAP).
   const useCredit = Math.min(candidate.retrievalUseCount ?? 0, RETRIEVAL_USE_RECALL_CREDIT_CAP);
-  if (candidate.recallCount + useCredit < minRecallCount) {
+  // ENDORSEMENT (PROMPT_VERSION=22): an explicit user remember-this
+  // directive counts as one extra backing episode — the user committed to
+  // the fact, which is independent evidence of durability. Boolean, so it
+  // can never stack like retrieval-use counts.
+  const endorsed = candidate.endorsed === true;
+  if (candidate.recallCount + useCredit + (endorsed ? 1 : 0) < minRecallCount) {
     return false;
   }
-  if (candidate.lastConfirmedAt - candidate.firstSeenAt < minDayspanMs) {
+  // Endorsed facts earn a halved dayspan bar — a directive substitutes for
+  // part of the time-spread proof the dayspan bar exists to provide.
+  const effectiveMinDayspanMs = endorsed ? minDayspanMs / 2 : minDayspanMs;
+  if (candidate.lastConfirmedAt - candidate.firstSeenAt < effectiveMinDayspanMs) {
     return false;
   }
   if (candidate.importance < config.minImportance) {

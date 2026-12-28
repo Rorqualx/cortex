@@ -229,6 +229,14 @@ export function createAnthropicCaller(config: AnthropicCallerConfig): LlmCaller 
   };
 }
 
+// PROMPT_VERSION = 22 — adds ENDORSEMENT rule (2026-12-28 QW-1, user
+// endorsement bit): facts resting on an explicit user "remember this"
+// directive emit "endorsed": true. The directive itself is independent
+// evidence of durability, so consolidation treats endorsement as an extra
+// backing episode (+1 recall credit, halved dayspan bar) and promotion
+// persists it on LongTermTypedFact as userEndorsed — the seed of a
+// Memento-style review surface. Tagging requires the directive wording to
+// appear in/near the sourceSpan; no inferred endorsement.
 // PROMPT_VERSION = 21 — adds LOSS-TAXONOMY rule (Sleeping-Agent loss
 // taxonomy, arXiv:2608.11775): entity–attribute bindings, quantities/units,
 // and negations are the three detail classes most frequently lost under
@@ -292,7 +300,7 @@ Failure-pattern signals to watch for:
 - Incorrect assumptions that led to wasted work
 - Commands that failed and had to be rolled back
 
-Rules (PROMPT_VERSION=21):
+Rules (PROMPT_VERSION=22):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts — statements that remain true across future sessions (identity, preferences, decisions, infrastructure, verified knowledge). Do NOT persist transient/changing state ("currently", "right now", in-progress task status, session-scoped values) or ambiguous statements (unclear referent, hedged wording, unresolved questions) as confirmed facts: skip them entirely when they are pure session context, otherwise emit with certainty "tentative" AND importance ≤0.4 so the verification bar holds them until re-observed. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: preserve dates and times verbatim; do not abbreviate or drop temporal expressions (keep "2026-08-16", "9:00 AM MT", "every Tuesday", "last week" exactly as stated) — temporal anchors drive later retrieval.
@@ -307,6 +315,7 @@ Rules (PROMPT_VERSION=21):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- ENDORSEMENT: set "endorsed": true only when the source contains an explicit user directive to remember — wording like "remember this", "don't forget", "keep in mind", "make a note of this" — and that directive wording appears in or immediately around the sourceSpan. Never infer endorsement from importance, repetition, or emphasis; no directive, no endorsement. Applies to prose facts and typed facts alike; default absent.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
@@ -357,7 +366,7 @@ const EXTRACT_SYSTEM_PROMPT_NATIVE = `You are a memory extraction assistant. Rea
 
 Failure-pattern signals: repeated tool errors (doom loop), irrelevant search results followed by re-query (dead-end), approaches tried then abandoned, incorrect assumptions causing wasted work, commands that failed and were rolled back.
 
-Rules (PROMPT_VERSION=21-NATIVE):
+Rules (PROMPT_VERSION=22-NATIVE):
 - IMPORTANCE: 0.0-1.0 score for retrieval ranking. User preferences/decisions/identity facts get 0.7+; one-off context 0.3-0.5; trivia 0.1-0.3.
 - PERSIST: persist only unambiguous, durable facts (true across future sessions: identity, preferences, decisions, infrastructure, verified knowledge). Transient/changing state ("currently", in-progress status, session-scoped values) and ambiguous statements (unclear referent, hedged wording, unresolved questions) must NOT be persisted as confirmed — skip when pure session context, else certainty "tentative" + importance ≤0.4 for the verification bar. Erroneous persistence is worse than delayed persistence.
 - TEMPORAL: dates and times must stay verbatim even under compression — never abbreviate or drop temporal expressions ("2026-08-16", "9:00 AM MT", "every Tuesday", "last week"); temporal anchors drive later retrieval.
@@ -372,6 +381,7 @@ Rules (PROMPT_VERSION=21-NATIVE):
 - DEDUPKEY: stable kebab-case key like "user_preference:morning_standups".
 - REASONING: one optional compressed sentence explaining WHY this fact is worth remembering across sessions.
 - SIGNIFICANT: set to true when the user explicitly expresses intent to remember. Also true for safety-critical information or repeated facts. Default false.
+- ENDORSEMENT: set "endorsed": true only when the source contains an explicit user directive to remember — wording like "remember this", "don't forget", "keep in mind", "make a note of this" — and that directive wording appears in or immediately around the sourceSpan. Never infer endorsement from importance, repetition, or emphasis; no directive, no endorsement. Applies to prose facts and typed facts alike; default absent.
 - CERTAINTY: "confirmed" when the user directly stated or verified the fact; "tentative" for inferences, speculation, or single unverified observations; "instructional" for explicit directives about future behavior ("always X", "never Y"). Default "confirmed".
 - SEMANTIC_ENTROPY: optional float 0.0–1.0 measuring the extractor's confidence that this fact is semantically coherent and well-supported by the source text. Higher = more confident (lower entropy). Default 1.0 when omitted.
 - TYPED FACTS: emit only when a precise verbatim value appears. Each typed fact must include slot, value, sourceSpan, unit (or null), confidence. Skip when no verbatim values.
@@ -426,6 +436,13 @@ export type ExtractedFact = {
   semanticEntropy?: number;
   /** Epistemic modality (MODALITY rule, PROMPT_VERSION=18); absent = "fact". */
   modality?: FactModality;
+  /**
+   * User endorsement (ENDORSEMENT rule, PROMPT_VERSION=22): true only when
+   * the fact rests on an explicit user remember-this directive visible in
+   * the source. Threads into L2Fact.endorsed and the promotion-scoring
+   * credit; absent = not endorsed.
+   */
+  endorsed?: boolean;
 };
 
 export type ExtractedTypedFact = {
@@ -444,6 +461,13 @@ export type ExtractedTypedFact = {
   /** Structured verb-aspect class (TEMPORAL_ASPECT rule, PROMPT_VERSION=20);
    * absent = unclassified (non-verbal value or pre-v20 extraction). */
   temporalAspect?: TemporalAspect;
+  /**
+   * User endorsement (ENDORSEMENT rule, PROMPT_VERSION=22): true only when
+   * the value rests on an explicit user remember-this directive visible in
+   * the source. Threads into LongTermTypedFact.userEndorsed at promotion;
+   * absent = not endorsed.
+   */
+  endorsed?: boolean;
 };
 
 export type ExtractResult = {
@@ -674,6 +698,9 @@ function normalizeFacts(facts: ReadonlyArray<unknown>): ExtractedFact[] {
       certainty: normalizeCertainty(o.certainty),
       semanticEntropy: normalizeSemanticEntropy(o.semantic_entropy ?? o.semanticEntropy),
       modality: normalizeModality(o.modality),
+      // ENDORSEMENT (PROMPT_VERSION=22): strict boolean — no inferred
+      // endorsement from other fields; absent when the model omits it.
+      endorsed: o.endorsed === true ? true : undefined,
     });
   }
   return out;
@@ -740,6 +767,8 @@ function normalizeTypedFacts(facts: ReadonlyArray<unknown>): ExtractedTypedFact[
       ...(validity ? { validity } : {}),
       ...(applicability ? { applicability } : {}),
       ...(temporalAspect ? { temporalAspect } : {}),
+      // ENDORSEMENT (PROMPT_VERSION=22): strict boolean, same pattern.
+      ...(o.endorsed === true ? { endorsed: true } : {}),
     });
   }
   return out;

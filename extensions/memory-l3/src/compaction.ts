@@ -1145,6 +1145,8 @@ function liftToTypedFact(
     validity: extracted.validity,
     applicability: extracted.applicability,
     temporalAspect: extracted.temporalAspect,
+    // ENDORSEMENT (PROMPT_VERSION=22): user remember-this directive bit.
+    endorsed: extracted.endorsed,
     sessionId: episodic?.sessionId,
     participants: episodic?.participants,
     mentionTime: episodic?.mentionTime,

@@ -426,6 +426,93 @@ describe("consolidateLongTermTyped", () => {
     expect(ltt.facts[0]!.mentionTime).toBe(NOW);
   });
 
+  it("threads userEndorsed through promotion and keeps it sticky on reaffirmation and supersession", async () => {
+    // Promote a directive-backed value.
+    await writeChunkWithTyped(
+      "chunk-000000-endorse",
+      [
+        {
+          id: "tf-anniv-1",
+          slot: "user:anniversary",
+          value: "2026-06-15",
+          sourceSpan: "remember this: our anniversary is 2026-06-15",
+          unit: null,
+          confidence: 0.95,
+          createdAt: NOW - 5 * DAY,
+          endorsed: true,
+        },
+      ],
+      NOW - 5 * DAY,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 5 * DAY });
+    let ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.userEndorsed).toBe(true);
+
+    // Reaffirm the same value WITHOUT a directive — the endorsement stays.
+    await writeChunkWithTyped(
+      "chunk-000001-reaffirm",
+      [
+        {
+          id: "tf-anniv-2",
+          slot: "user:anniversary",
+          value: "2026-06-15",
+          sourceSpan: "anniversary is 2026-06-15",
+          unit: null,
+          confidence: 0.95,
+          createdAt: NOW - 2 * DAY,
+        },
+      ],
+      NOW - 2 * DAY,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 2 * DAY });
+    ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.userEndorsed).toBe(true);
+
+    // Supersede with an unendorsed value — the directive backed the slot,
+    // so the endorsement survives the value change (and stays idempotent
+    // across passes).
+    await writeChunkWithTyped(
+      "chunk-000002-newval",
+      [
+        {
+          id: "tf-anniv-3",
+          slot: "user:anniversary",
+          value: "2026-07-20",
+          sourceSpan: "corrected: anniversary is 2026-07-20",
+          unit: null,
+          confidence: 0.95,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+    ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.value).toBe("2026-07-20");
+    expect(ltt.facts[0]!.userEndorsed).toBe(true);
+  });
+
+  it("never sets userEndorsed when no emission carried a directive", async () => {
+    await writeChunkWithTyped(
+      "chunk-000000-plain",
+      [
+        {
+          id: "tf-plain-1",
+          slot: "infra:pi_hole_ip",
+          value: "192.168.50.128",
+          sourceSpan: "pi-hole lives at 192.168.50.128",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.userEndorsed).toBeUndefined();
+  });
+
   it("supersedes existing canonical entry on a second pass", async () => {
     await writeChunkWithTyped(
       "chunk-old",

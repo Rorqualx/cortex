@@ -419,6 +419,12 @@ type TypedCandidate = {
    * Used for retrieval-signal lookup during J-space capacity scoring.
    */
   factIds: string[];
+  /**
+   * ENDORSEMENT (PROMPT_VERSION=22): any emission for this slot rested on
+   * an explicit user remember-this directive. Threads into
+   * LongTermTypedFact.userEndorsed at promotion.
+   */
+  endorsed: boolean;
 };
 
 /**
@@ -607,6 +613,7 @@ async function aggregateTypedCandidates(storage: Storage): Promise<Map<string, T
           sourceChunkIds: [chunkId],
           prior: [],
           factIds: [t.id],
+          endorsed: t.endorsed === true,
         });
         continue;
       }
@@ -618,6 +625,11 @@ async function aggregateTypedCandidates(storage: Storage): Promise<Map<string, T
         cur.sourceChunkIds.push(chunkId);
       }
       cur.firstSeenAt = Math.min(cur.firstSeenAt, t.createdAt);
+      // ENDORSEMENT: sticky across emissions — any directive-backed
+      // emission endorses the slot.
+      if (t.endorsed === true) {
+        cur.endorsed = true;
+      }
       if (t.createdAt > cur.latest.createdAt) {
         if (t.value !== cur.latest.value) {
           cur.prior.push({ value: cur.latest.value, createdAt: cur.latest.createdAt });
@@ -661,6 +673,9 @@ function promote(c: TypedCandidate, sessionId?: string, modelId?: string): LongT
     temporalAspect: c.latest.temporalAspect,
     lastAccessedAt: c.latest.createdAt,
     volatilityClass: deriveVolatilityClass(c.slot, c.latest.value),
+    // ENDORSEMENT (PROMPT_VERSION=22): user remember-this directive bit —
+    // any endorsed emission for this slot promotes it as userEndorsed.
+    userEndorsed: c.endorsed ? true : undefined,
     sourceSessionId: sessionId,
     sourceModel: modelId ?? null,
     sourceTrust: inferSourceTrust(c.latest),
@@ -719,6 +734,9 @@ function reaffirm(
     // QW-A (LAPSE Finding 2 delta): same conservative threading — a reaffirm
     // without an aspect class keeps the prior one (absent stays absent).
     temporalAspect: c.latest.temporalAspect ?? prior.temporalAspect,
+    // ENDORSEMENT (PROMPT_VERSION=22): sticky — once the user endorsed the
+    // slot, a later unendorsed reaffirm does not withdraw the directive.
+    userEndorsed: c.endorsed ? true : prior.userEndorsed,
     recallCount: merged.length,
     sourceChunkIds: merged,
     validFrom: prior.validFrom,
@@ -777,6 +795,11 @@ function supersede(
     // one — the old scope died with the old value.
     applicability: c.latest.applicability,
     temporalAspect: c.latest.temporalAspect,
+    // ENDORSEMENT (PROMPT_VERSION=22): sticky through supersession, same as
+    // reaffirmation — the directive backed the SLOT, and candidate
+    // aggregation re-sees every historical emission each pass, so a
+    // value-scoped bit would oscillate between passes (non-idempotent).
+    userEndorsed: c.endorsed ? true : prior.userEndorsed,
     recallCount: merged.length,
     sourceChunkIds: merged,
     history: [...prior.history, { value: prior.value, supersededAt: now }],

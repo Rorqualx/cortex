@@ -21,6 +21,13 @@ export type ForgettingCandidate = {
   recallCount: number;
   lastConfirmedAt: number;
   ageDays: number;
+  /**
+   * QW-1 (2026-12-28): present (true) only when the fact carries an
+   * explicit user remember-this directive (LongTermTypedFact.userEndorsed).
+   * Seed of the Memento-style review surface — endorsed facts flagged for
+   * review rank differently from silently-forgotten ones.
+   */
+  userEndorsed?: boolean;
 };
 
 export type ForgettingCandidates = {
@@ -251,6 +258,7 @@ export async function collectForgettingCandidates(params: {
         recallCount: fact.recallCount,
         lastConfirmedAt: fact.lastConfirmedAt,
         ageDays: Math.round((ageMs / DAY_MS) * 10) / 10,
+        userEndorsed: fact.userEndorsed === true ? true : undefined,
       });
     }
   }

@@ -137,6 +137,14 @@ export type L2Fact = {
    */
   modality?: FactModality;
   /**
+   * User endorsement (ENDORSEMENT rule, PROMPT_VERSION=22): true when the
+   * fact rests on an explicit user remember-this directive in the source.
+   * Consolidation treats it as an extra backing episode (+1 recall credit,
+   * halved dayspan bar). Absent = not endorsed; facts extracted before
+   * v22 never carry it.
+   */
+  endorsed?: boolean;
+  /**
    * QW-2 (LAPSE): whether this fact is time-bounded ("subscribed until
    * 2026-06") or standing. Absent = standing (same pattern as
    * `lastVerifiedAt`). Populated from typed facts at retrieval so the
@@ -218,6 +226,13 @@ export type TypedFact = {
    * with no verbal value); readers treat absent as unclassified.
    */
   temporalAspect?: TemporalAspect;
+  /**
+   * User endorsement (ENDORSEMENT rule, PROMPT_VERSION=22): true when the
+   * value rests on an explicit user remember-this directive in the source.
+   * Threads into LongTermTypedFact.userEndorsed at promotion. Absent =
+   * not endorsed.
+   */
+  endorsed?: boolean;
 };
 
 /**
@@ -496,6 +511,16 @@ export type LongTermTypedFact = {
    * Absent on facts created before this feature; readers treat absent as semi-volatile.
    */
   volatilityClass?: VolatilityClass;
+  /**
+   * QW-1 (2026-12-28, ENDORSEMENT rule PROMPT_VERSION=22): true when any
+   * L2 emission for this slot rested on an explicit user remember-this
+   * directive. The directive is independent evidence of durability — the
+   * user committed to the fact — so it survives reaffirmation (sticky)
+   * and a superseding value inherits only its own emissions' status.
+   * Absent = not endorsed; readers treat absent as false. Seed of the
+   * Memento-style review surface (surfaced in memory_insights).
+   */
+  userEndorsed?: boolean;
   /**
    * The session ID that contributed the most recent evidence for this fact.
    * Enables traceability: which conversation produced this fact?

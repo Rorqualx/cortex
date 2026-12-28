@@ -172,6 +172,40 @@ describe("aggregateCandidates", () => {
     // A correction outranks a plain fact.
     expect(byKey.get("infra:ip_correction")!.modality).toBe("correction");
   });
+
+  it("threads endorsed: any endorsed occurrence makes the candidate endorsed (sticky merge)", async () => {
+    await writeChunk(
+      "chunk-endorse-a",
+      [
+        {
+          ...fact(
+            "f-endorse-1",
+            "anniversary is 2026-06-15",
+            0.8,
+            NOW - 5 * MS_PER_DAY,
+            "user:anniversary",
+          ),
+          endorsed: true,
+        },
+      ],
+      NOW - 5 * MS_PER_DAY,
+    );
+    await writeChunk(
+      "chunk-endorse-b",
+      [fact("f-endorse-2", "anniversary is 2026-06-15", 0.8, NOW, "user:anniversary")],
+      NOW,
+    );
+    await writeChunk(
+      "chunk-plain",
+      [fact("f-plain-1", "huey is a synology nas", 0.8, NOW, "infra:huey")],
+      NOW,
+    );
+    const byKey = new Map((await aggregateCandidates(storage)).map((c) => [c.dedupKey, c]));
+    // The later unendorsed occurrence does not withdraw the directive.
+    expect(byKey.get("user:anniversary")!.endorsed).toBe(true);
+    // A never-endorsed key stays absent.
+    expect(byKey.get("infra:huey")!.endorsed).toBeUndefined();
+  });
 });
 
 describe("joinRetrievalUseCounts", () => {
@@ -466,6 +500,43 @@ describe("passesPromotionThresholds", () => {
           lastConfirmedAt: NOW,
           sourceChunkIds: ["a", "b", "c", "d", "e"],
           certainty: "confirmed",
+        },
+        baseCfg,
+      ),
+    ).toBe(false);
+  });
+
+  it("counts a user endorsement as one extra backing episode (+1 recall, halved dayspan)", () => {
+    const base = {
+      dedupKey: "k:1",
+      text: "remembered anniversary",
+      importance: 0.7,
+      recallCount: 1,
+      // 1.9 days: below the 3-day bar, above the endorsed halved 1.5-day bar.
+      firstSeenAt: NOW - 1.9 * MS_PER_DAY,
+      lastConfirmedAt: NOW,
+      sourceChunkIds: ["chunk-1"],
+      certainty: "confirmed" as const,
+    };
+    // Unendorsed: recall 1 < 2 and dayspan 1.9d < 3d — barred.
+    expect(passesPromotionThresholds(base, baseCfg)).toBe(false);
+    // Endorsed: +1 recall credit (2 >= 2) and halved dayspan bar (1.9d >= 1.5d).
+    expect(passesPromotionThresholds({ ...base, endorsed: true }, baseCfg)).toBe(true);
+  });
+
+  it("does not let endorsement collapse the dayspan bar to zero", () => {
+    expect(
+      passesPromotionThresholds(
+        {
+          dedupKey: "k:1",
+          text: "endorsed but same-day",
+          importance: 0.7,
+          recallCount: 1,
+          firstSeenAt: NOW, // zero dayspan
+          lastConfirmedAt: NOW,
+          sourceChunkIds: ["chunk-1"],
+          certainty: "confirmed",
+          endorsed: true,
         },
         baseCfg,
       ),

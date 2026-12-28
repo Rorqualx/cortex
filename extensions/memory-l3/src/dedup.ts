@@ -53,5 +53,7 @@ export function liftToL2Fact(
     certainty: fact.certainty,
     semanticEntropy: fact.semanticEntropy,
     modality: fact.modality,
+    // ENDORSEMENT (PROMPT_VERSION=22): user remember-this directive bit.
+    endorsed: fact.endorsed,
   };
 }
