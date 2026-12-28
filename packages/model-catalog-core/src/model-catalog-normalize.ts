@@ -13,6 +13,7 @@ import {
 import { buildModelCatalogMergeKey, buildModelCatalogRef } from "./model-catalog-refs.js";
 import {
   MODEL_CATALOG_APIS,
+  MODEL_ARCHITECTURES as MODEL_ARCHITECTURE_VALUES,
   MODEL_CATALOG_INPUTS as MODEL_CATALOG_INPUT_VALUES,
   MODEL_CATALOG_STATUSES as MODEL_CATALOG_STATUS_VALUES,
   MODEL_CATALOG_MAX_CONTEXT_WINDOWS,
@@ -36,6 +37,7 @@ import {
   type ModelCatalogSuppression,
   type ModelCatalogTieredCost,
   type ModelCatalogVercelGatewayRouting,
+  type ModelArchitecture,
   type NormalizedModelCatalogRow,
 } from "./model-catalog-types.js";
 import { ModelInferenceCapabilitiesSchema } from "./model-inference-capabilities.js";
@@ -45,6 +47,7 @@ export { normalizeOpenRouterModelReasoning } from "./model-catalog-reasoning.js"
 const MODEL_CATALOG_INPUTS = new Set<string>(MODEL_CATALOG_INPUT_VALUES);
 const MODEL_CATALOG_DISCOVERY_MODES = new Set(["static", "refreshable", "runtime"]);
 const MODEL_CATALOG_STATUSES = new Set<string>(MODEL_CATALOG_STATUS_VALUES);
+const MODEL_ARCHITECTURES = new Set<string>(MODEL_ARCHITECTURE_VALUES);
 const MODEL_CATALOG_API_SET = new Set<string>(MODEL_CATALOG_APIS);
 const DEFAULT_MODEL_INPUT: ModelCatalogInput[] = ["text"];
 const DEFAULT_MODEL_STATUS: ModelCatalogStatus = "available";
@@ -467,6 +470,12 @@ function normalizeModelCatalogModel(value: unknown): ModelCatalogModel | undefin
   const status = MODEL_CATALOG_STATUSES.has(normalizedStatus)
     ? (normalizedStatus as ModelCatalogStatus)
     : undefined;
+  // QW-2 (2026-12-28): curated architecture class; invalid values are
+  // dropped so unknown classes never reach consumers (absent = unknown).
+  const normalizedArchitecture = normalizeOptionalString(value.architecture) ?? "";
+  const architecture = MODEL_ARCHITECTURES.has(normalizedArchitecture)
+    ? (normalizedArchitecture as ModelArchitecture)
+    : undefined;
   const statusReason = normalizeOptionalString(value.statusReason) ?? "";
   const replaces = normalizeTrimmedStringList(value.replaces);
   const replacedBy = normalizeOptionalString(value.replacedBy) ?? "";
@@ -485,6 +494,7 @@ function normalizeModelCatalogModel(value: unknown): ModelCatalogModel | undefin
     ...(contextTokens !== undefined ? { contextTokens } : {}),
     ...(parameterCount !== undefined ? { parameterCount } : {}),
     ...(family ? { family } : {}),
+    ...(architecture ? { architecture } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
     ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
     ...(cost ? { cost } : {}),

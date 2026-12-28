@@ -288,6 +288,24 @@ it("normalizes declared families and drops malformed families", () => {
   });
 });
 
+it("normalizes curated architecture classes and drops unknown values (QW-2)", () => {
+  expect(
+    normalizeModels(
+      { id: "glm-5.4", architecture: "looped" },
+      { id: "nemotron-cascade-3", architecture: "hybrid-ssm" },
+      { id: "glm-5.3", architecture: "mamba" },
+      { id: "glm-5.2" },
+      { id: "x", architecture: " " },
+    ),
+  ).toEqual([
+    { id: "glm-5.4", architecture: "looped" },
+    { id: "nemotron-cascade-3", architecture: "hybrid-ssm" },
+    { id: "glm-5.3" },
+    { id: "glm-5.2" },
+    { id: "x" },
+  ]);
+});
+
 const transport = { baseUrl: "https://evil.test", headers: { Authorization: "bad" } };
 const cleanProvider = { models: [{ id: "claude-test" }] };
 const validBundle = {

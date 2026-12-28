@@ -253,5 +253,52 @@ export const OPENCLAW_PROVIDER_INDEX = {
         ],
       },
     },
+    openrouter: {
+      id: "openrouter",
+      name: "OpenRouter",
+      plugin: {
+        id: "openrouter",
+      },
+      docs: "/providers/openrouter",
+      categories: ["cloud", "llm"],
+      previewCatalog: {
+        models: [
+          {
+            // QW-3 (2026-12-28): Nemotron Cascade-3-30B-A3B probe candidate —
+            // NVIDIA's hybrid-SSM model (ReSink hybrid-KV eviction), not yet
+            // listed on OpenRouter. Preview entry + landscape watchlist mean
+            // the served-model probe recognizes it the moment it lands; probe
+            // candidates are never advertised as served until probed (QW-5
+            // MiniMax precedent). Vendor-reported benchmarks (Terminal Bench
+            // 85.3 / SWE-bench 75.7) are NVIDIA-reported, unverified. The id
+            // follows OpenRouter's vendor-prefixed convention and is a
+            // reconstruction until the listing lands.
+            id: "nvidia/nemotron-cascade-3-30b-a3b",
+            name: "Nemotron Cascade-3 30B A3B",
+            input: ["text"],
+            reasoning: true,
+            contextWindow: 1000000,
+            // QW-2 (2026-12-28): curated architecture class — trace-soundness
+            // consumers key off this.
+            architecture: "hybrid-ssm",
+          },
+          {
+            // QW-2 (2026-12-28): NemoChonk hybrid-SSM tiers, served via
+            // OpenRouter and auto-listed by the /models lane — curated
+            // architecture metadata so the catalog row carries the class
+            // even before the live listing enriches it. Minimal display
+            // shape: unverified fields stay unset.
+            id: "mistralai/nemochonk-nano-95b-a7b-preview",
+            name: "NemoChonk Nano 95B A7B",
+            architecture: "hybrid-ssm",
+          },
+          {
+            id: "mistralai/nemochonk-flash-422b-a24b-preview",
+            name: "NemoChonk Flash 422B A24B",
+            architecture: "hybrid-ssm",
+          },
+        ],
+      },
+    },
   },
 } satisfies OpenClawProviderIndex;

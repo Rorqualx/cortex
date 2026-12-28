@@ -230,6 +230,8 @@ export function listMappedModelThinkingLevels(model: {
 export type ModelCatalogDiscovery = "static" | "refreshable" | "runtime";
 export const MODEL_CATALOG_STATUSES = ["available", "preview", "deprecated", "disabled"] as const;
 export type ModelCatalogStatus = (typeof MODEL_CATALOG_STATUSES)[number];
+export const MODEL_ARCHITECTURES = ["dense", "looped", "hybrid-ssm", "subquadratic"] as const;
+export type ModelArchitecture = (typeof MODEL_ARCHITECTURES)[number];
 export type ModelCatalogSource =
   | "manifest"
   | "provider-index"
@@ -299,6 +301,17 @@ export type ModelCatalogModel = {
   contextTokens?: number;
   parameterCount?: number;
   family?: string;
+  /**
+   * Architecture class (2026-12-28 QW-2) — curated, never auto-detected.
+   * "looped": recurrence-style architecture whose emitted CoT trace does not
+   * carry the computation (GLM-5.4 per the looped-architecture paper) —
+   * trace-based verification is unsound; consumers must require
+   * outcome-based verification. "hybrid-ssm": SSM/attention hybrids
+   * (Nemotron Cascade-3, NemoChonk). "subquadratic": subquadratic-attention
+   * long-context tiers (Savant). Absent = unknown — consumers must default
+   * to current (trace-sound) behavior.
+   */
+  architecture?: ModelArchitecture;
   maxTokens?: number;
   thinkingLevelMap?: ModelCatalogThinkingLevelMap;
   cost?: ModelCatalogCost;

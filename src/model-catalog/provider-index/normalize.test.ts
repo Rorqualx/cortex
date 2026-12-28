@@ -104,6 +104,30 @@ describe("OpenClaw provider index", () => {
     });
   });
 
+  it("normalizes curated architecture classes and drops unknown values (QW-2)", () => {
+    const index = normalizeOpenClawProviderIndex({
+      version: 1,
+      providers: {
+        zai: {
+          id: "zai",
+          name: "Z.AI",
+          plugin: { id: "zai" },
+          previewCatalog: {
+            models: [
+              { id: "glm-5.4", architecture: "looped" },
+              { id: "glm-5.3", architecture: "mamba" },
+              { id: "glm-5.2" },
+            ],
+          },
+        },
+      },
+    });
+    const models = index?.providers.zai?.previewCatalog?.models ?? [];
+    expect(models.find((m) => m.id === "glm-5.4")?.architecture).toBe("looped");
+    expect(models.find((m) => m.id === "glm-5.3")?.architecture).toBeUndefined();
+    expect(models.find((m) => m.id === "glm-5.2")?.architecture).toBeUndefined();
+  });
+
   it("drops unsafe providers and malformed preview catalog rows", () => {
     const index = normalizeOpenClawProviderIndex({
       version: 1,
@@ -261,6 +285,33 @@ describe("OpenClaw provider index", () => {
       (model) => model.id === "glm-5.3-flash",
     );
     expect(glm53Flash?.input).toEqual(["text", "image"]);
+    // QW-2/QW-3 (2026-12-28): openrouter preview catalog — Nemotron
+    // Cascade-3 probe candidate (hybrid-ssm) plus curated NemoChonk
+    // architecture rows; the normalizer stamps preview status so probe
+    // candidates are never advertised as served until the probe sees them.
+    expect(index.providers.openrouter?.plugin.id).toBe("openrouter");
+    const cascade = index.providers.openrouter?.previewCatalog?.models.find(
+      (model) => model.id === "nvidia/nemotron-cascade-3-30b-a3b",
+    );
+    expect(cascade).toMatchObject({
+      name: "Nemotron Cascade-3 30B A3B",
+      input: ["text"],
+      reasoning: true,
+      contextWindow: 1000000,
+      architecture: "hybrid-ssm",
+      status: "preview",
+    });
+    const nemochonkNano = index.providers.openrouter?.previewCatalog?.models.find(
+      (model) => model.id === "mistralai/nemochonk-nano-95b-a7b-preview",
+    );
+    expect(nemochonkNano).toMatchObject({
+      architecture: "hybrid-ssm",
+      status: "preview",
+    });
+    const nemochonkFlash = index.providers.openrouter?.previewCatalog?.models.find(
+      (model) => model.id === "mistralai/nemochonk-flash-422b-a24b-preview",
+    );
+    expect(nemochonkFlash?.architecture).toBe("hybrid-ssm");
     // Older deprecations forward-map straight to the consolidation survivor,
     // never onto another deprecated model.
     const chat = index.providers.deepseek?.previewCatalog?.models.find(
