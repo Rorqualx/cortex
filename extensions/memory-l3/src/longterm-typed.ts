@@ -348,6 +348,18 @@ export type LongTermTypedConfig = {
    * Inspired by UniMem's recurrence-frequency principle (arXiv:2607.03190).
    */
   retrievalHitBoost?: number;
+  /**
+   * QW-1 (§2 support-asymmetry guard, 2026-12-29): ratio at which a
+   * superseding value's own distinct-episode backing counts as materially
+   * weaker than the incumbent's accumulated provenance — the supersession
+   * still fires (latest-wins is the standing semantic) but the fact is
+   * stamped needsReview:true (advisory; surfaced in memory_insights next
+   * to conflictWith). User-stated supersessions are exempt — user-directed
+   * replacement is strong evidence by construction (TypedFact carries no
+   * modality, so the exemption reads the origin signal). Set 0 to disable.
+   * Default 2.
+   */
+  supportAsymmetryGuard?: number;
 };
 
 export const DEFAULT_LONG_TERM_TYPED_CONFIG: LongTermTypedConfig = {
@@ -355,6 +367,7 @@ export const DEFAULT_LONG_TERM_TYPED_CONFIG: LongTermTypedConfig = {
   minRecallCount: 1,
   maxPromotePerEpoch: 30,
   retrievalHitBoost: 0.1,
+  supportAsymmetryGuard: 2,
 };
 
 /**
@@ -419,6 +432,14 @@ type TypedCandidate = {
    * Used for retrieval-signal lookup during J-space capacity scoring.
    */
   factIds: string[];
+  /**
+   * QW-1 (§2 support-asymmetry guard, 2026-12-29): per-verbatim-value
+   * distinct-chunk census — which chunks vouch for which value. The
+   * candidate-level sourceChunkIds union mixes old- and new-value chunks,
+   * so the guard reads the incoming value's own backing from here.
+   * Internal to the fold; not serialized.
+   */
+  valueChunkIds: Map<string, Set<string>>;
 };
 
 /**
@@ -462,6 +483,11 @@ export async function consolidateLongTermTyped(params: {
   /** Newly promoted facts by slot — payload survives only if the J-space cap keeps them. */
   const newlyPromoted = new Map<string, LongTermTypedFact>();
 
+  // QW-1 (§2): resolve the support-asymmetry guard ratio once — hand-built
+  // configs that predate the field fall back to the default (on).
+  const supportAsymmetryGuard =
+    config.supportAsymmetryGuard ?? DEFAULT_LONG_TERM_TYPED_CONFIG.supportAsymmetryGuard ?? 2;
+
   for (const candidate of candidates.values()) {
     if (candidate.recallCount < config.minRecallCount) {
       continue;
@@ -499,7 +525,14 @@ export async function consolidateLongTermTyped(params: {
     } else {
       merged.set(
         candidate.slot,
-        supersede(prior, candidate, params.now, params.sessionId, params.modelId),
+        supersede(
+          prior,
+          candidate,
+          params.now,
+          params.sessionId,
+          params.modelId,
+          supportAsymmetryGuard,
+        ),
       );
       supersededCount += 1;
     }
@@ -607,10 +640,16 @@ async function aggregateTypedCandidates(storage: Storage): Promise<Map<string, T
           sourceChunkIds: [chunkId],
           prior: [],
           factIds: [t.id],
+          // QW-1 (§2): per-value census seeded from the first emission.
+          valueChunkIds: new Map([[t.value, new Set([chunkId])]]),
         });
         continue;
       }
       cur.recallCount += 1;
+      // QW-1 (§2): per-value distinct-chunk census for the asymmetry guard.
+      const valueChunks = cur.valueChunkIds.get(t.value) ?? new Set<string>();
+      valueChunks.add(chunkId);
+      cur.valueChunkIds.set(t.value, valueChunks);
       if (!cur.factIds.includes(t.id)) {
         cur.factIds.push(t.id);
       }
@@ -760,6 +799,7 @@ function supersede(
   now: number,
   sessionId?: string,
   modelId?: string,
+  supportAsymmetryGuard: number = DEFAULT_LONG_TERM_TYPED_CONFIG.supportAsymmetryGuard ?? 2,
 ): LongTermTypedFact {
   const merged = mergeChunkIds(prior.sourceChunkIds, c.sourceChunkIds);
   const effectiveSession = sessionId ?? prior.sourceSessionId;
@@ -814,6 +854,23 @@ function supersede(
   // QW-3: Flag conflict — the new value contradicts the prior active value.
   // This is surfaced in memory_insights so cross-agent conflicts are visible.
   result.conflictWith = prior.id;
+  // QW-1 (§2 support-asymmetry guard, 2026-12-29): the superseding value's
+  // own distinct-episode backing is materially weaker than the incumbent's
+  // accumulated provenance — record the supersession (latest-wins is the
+  // standing semantic) but flag it for review instead of letting the thin
+  // provenance silently launder through. Blunts the timing-attack move of
+  // swapping a well-backed value with a single-sighting one. User-stated
+  // supersessions are exempt (same intent as the preferenceEvidenceFloor
+  // correction exemption; TypedFact has no modality field).
+  if (supportAsymmetryGuard > 0) {
+    const incomingBacking = c.valueChunkIds.get(c.latest.value)?.size ?? c.sourceChunkIds.length;
+    if (
+      inferOrigin(c.latest) !== "user" &&
+      prior.sourceChunkIds.length >= supportAsymmetryGuard * Math.max(1, incomingBacking)
+    ) {
+      result.needsReview = true;
+    }
+  }
   return result;
 }
 

@@ -84,6 +84,28 @@ describe("consolidateLongTerm", () => {
     expect(promoted.id).toMatch(/^lt-/);
   });
 
+  it("threads the support-asymmetry needsReview flag into promoted facts (QW-1, 2026-12-29)", async () => {
+    // Incumbent text: three chunks of backing at importance 0.85.
+    for (let i = 0; i < 3; i++) {
+      await writeChunk(
+        `chunk-nr-old-${i}`,
+        [fact(`f-nr-old-${i}`, "old phrasing", 0.85, NOW - 3 * MS_PER_DAY + i, "k:nr")],
+        NOW - 3 * MS_PER_DAY + i,
+      );
+    }
+    // Thin swap: a single higher-importance chunk takes over the canonical
+    // text and promotes via the passthrough shortcut.
+    await writeChunk("chunk-nr-new", [fact("f-nr-new", "new phrasing", 0.9, NOW, "k:nr")], NOW);
+
+    const result = await consolidateLongTerm({ storage, agentId: "j-rorqual", now: NOW });
+    expect(result.promotedCount).toBe(1);
+
+    const lt = await storage.readLongTerm();
+    const flagged = lt.facts.find((f) => f.dedupKey === "k:nr");
+    expect(flagged?.text).toBe("new phrasing");
+    expect(flagged?.needsReview).toBe(true);
+  });
+
   it("does not promote sub-threshold facts", async () => {
     await writeChunk("chunk-x", [fact("f1", "trivia", 0.4, NOW, "trivia:1")], NOW);
     const result = await consolidateLongTerm({ storage, agentId: "j-rorqual", now: NOW });

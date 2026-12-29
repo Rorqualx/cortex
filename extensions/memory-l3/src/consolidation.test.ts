@@ -125,6 +125,81 @@ describe("aggregateCandidates", () => {
     expect(c.sourceChunkIds).toEqual(["chunk-x"]);
   });
 
+  describe("support-asymmetry guard (QW-1, 2026-12-29)", () => {
+    it("flags needsReview when a thin-backed higher-importance text swaps in", async () => {
+      // Incumbent text: three chunks of backing.
+      for (let i = 0; i < 3; i++) {
+        await writeChunk(
+          `chunk-00000${i}-a`,
+          [fact(`f-old-${i}`, "old text", 0.5, NOW - (3 - i) * MS_PER_DAY, "k:1")],
+          NOW - (3 - i) * MS_PER_DAY,
+        );
+      }
+      // Thin swap: one chunk, higher importance.
+      await writeChunk("chunk-000003-d", [fact("f-new", "new text", 0.9, NOW, "k:1")], NOW);
+
+      const c = (await aggregateCandidates(storage))[0]!;
+      expect(c.text).toBe("new text");
+      expect(c.needsReview).toBe(true);
+    });
+
+    it("does not flag when the swapped-in text accumulates comparable backing (post-fold evaluation)", async () => {
+      await writeChunk(
+        "chunk-000000-a",
+        [fact("f1", "old text", 0.5, NOW - 2 * MS_PER_DAY, "k:2")],
+        NOW - 2 * MS_PER_DAY,
+      );
+      await writeChunk(
+        "chunk-000001-b",
+        [fact("f2", "old text", 0.5, NOW - 1 * MS_PER_DAY, "k:2")],
+        NOW - 1 * MS_PER_DAY,
+      );
+      // Swap fires at the first new-text sighting (swap-time census is 1);
+      // the second chunk grows its backing to 2 — the guard must compare
+      // FINAL counts, not swap-time snapshots.
+      await writeChunk("chunk-000002-c", [fact("f3", "new text", 0.9, NOW - 1, "k:2")], NOW);
+      await writeChunk("chunk-000003-d", [fact("f4", "new text", 0.5, NOW, "k:2")], NOW);
+
+      const c = (await aggregateCandidates(storage))[0]!;
+      expect(c.text).toBe("new text");
+      expect(c.needsReview).toBeUndefined();
+    });
+
+    it("exempts corrections — a user-directed supersession is strong evidence", async () => {
+      for (let i = 0; i < 3; i++) {
+        await writeChunk(
+          `chunk-00000${i}-a`,
+          [fact(`f-cor-old-${i}`, "old text", 0.5, NOW - (3 - i) * MS_PER_DAY, "k:3")],
+          NOW - (3 - i) * MS_PER_DAY,
+        );
+      }
+      await writeChunk(
+        "chunk-000003-d",
+        [{ ...fact("f-cor-new", "new text", 0.9, NOW, "k:3"), modality: "correction" }],
+        NOW,
+      );
+
+      const c = (await aggregateCandidates(storage))[0]!;
+      expect(c.text).toBe("new text");
+      expect(c.needsReview).toBeUndefined();
+    });
+
+    it("does not flag when the guard is disabled (supportAsymmetryGuard: 0)", async () => {
+      for (let i = 0; i < 3; i++) {
+        await writeChunk(
+          `chunk-00000${i}-a`,
+          [fact(`f-dis-old-${i}`, "old text", 0.5, NOW - (3 - i) * MS_PER_DAY, "k:4")],
+          NOW - (3 - i) * MS_PER_DAY,
+        );
+      }
+      await writeChunk("chunk-000003-d", [fact("f-dis-new", "new text", 0.9, NOW, "k:4")], NOW);
+
+      const c = (await aggregateCandidates(storage, 0))[0]!;
+      expect(c.text).toBe("new text");
+      expect(c.needsReview).toBeUndefined();
+    });
+  });
+
   it("aggregates modality: a settled sighting upgrades a plan; plan-only stays plan (speculation gate)", async () => {
     await writeChunk(
       "chunk-000000-a",

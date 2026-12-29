@@ -220,6 +220,127 @@ describe("consolidateLongTermTyped", () => {
     expect(ltt.facts[0]!.conflictWith).toBe(ltt.facts[0]!.id);
   });
 
+  describe("support-asymmetry guard (QW-1, 2026-12-29)", () => {
+    const oldFact = (id: string, at: number): TypedFact => ({
+      id,
+      slot: "user:phone",
+      value: "555-1234",
+      sourceSpan: "my number is 555-1234",
+      unit: null,
+      confidence: 0.95,
+      createdAt: at,
+    });
+    const newFact = (id: string, at: number, extra?: Partial<TypedFact>): TypedFact => ({
+      id,
+      slot: "user:phone",
+      value: "555-9999",
+      sourceSpan: "changed to 555-9999",
+      unit: null,
+      confidence: 0.95,
+      createdAt: at,
+      ...extra,
+    });
+
+    it("flags needsReview when a thin-backed value supersedes a well-backed incumbent", async () => {
+      for (let i = 0; i < 3; i++) {
+        await writeChunkWithTyped(
+          `chunk-asym-old-${i}`,
+          [oldFact(`tf-asym-old-${i}`, NOW - (5 - i) * DAY)],
+          NOW - (5 - i) * DAY,
+        );
+      }
+      // First pass: the old value is promoted with 3-chunk backing.
+      await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 2 * DAY });
+      // A single un-attributed chunk supersedes it.
+      await writeChunkWithTyped("chunk-asym-new", [newFact("tf-asym-new", NOW)], NOW);
+
+      const out = await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+      expect(out.supersededCount).toBe(1);
+
+      const ltt = await storage.readLongTermTyped();
+      expect(ltt.facts[0]!.value).toBe("555-9999");
+      expect(ltt.facts[0]!.needsReview).toBe(true);
+    });
+
+    it("does not flag when the superseding value carries comparable backing", async () => {
+      for (let i = 0; i < 2; i++) {
+        await writeChunkWithTyped(
+          `chunk-even-old-${i}`,
+          [oldFact(`tf-even-old-${i}`, NOW - (4 - i) * DAY)],
+          NOW - (4 - i) * DAY,
+        );
+      }
+      await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 2 * DAY });
+      for (let i = 0; i < 2; i++) {
+        await writeChunkWithTyped(
+          `chunk-even-new-${i}`,
+          [newFact(`tf-even-new-${i}`, NOW - (1 - i) * DAY)],
+          NOW - (1 - i) * DAY,
+        );
+      }
+
+      const out = await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+      expect(out.supersededCount).toBe(1);
+
+      const ltt = await storage.readLongTermTyped();
+      expect(ltt.facts[0]!.value).toBe("555-9999");
+      expect(ltt.facts[0]!.needsReview).toBeUndefined();
+    });
+
+    it("exempts user-stated supersessions — user-directed replacement is strong evidence", async () => {
+      for (let i = 0; i < 3; i++) {
+        await writeChunkWithTyped(
+          `chunk-user-old-${i}`,
+          [oldFact(`tf-user-old-${i}`, NOW - (5 - i) * DAY)],
+          NOW - (5 - i) * DAY,
+        );
+      }
+      await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 2 * DAY });
+      await writeChunkWithTyped(
+        "chunk-user-new",
+        [newFact("tf-user-new", NOW, { statedBy: "user" })],
+        NOW,
+      );
+
+      const out = await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+      expect(out.supersededCount).toBe(1);
+
+      const ltt = await storage.readLongTermTyped();
+      expect(ltt.facts[0]!.value).toBe("555-9999");
+      expect(ltt.facts[0]!.conflictWith).toBeDefined();
+      expect(ltt.facts[0]!.needsReview).toBeUndefined();
+    });
+
+    it("does not flag when the guard is disabled (supportAsymmetryGuard: 0)", async () => {
+      for (let i = 0; i < 3; i++) {
+        await writeChunkWithTyped(
+          `chunk-off-old-${i}`,
+          [oldFact(`tf-off-old-${i}`, NOW - (5 - i) * DAY)],
+          NOW - (5 - i) * DAY,
+        );
+      }
+      await consolidateLongTermTyped({
+        storage,
+        agentId: "j-rorqual",
+        now: NOW - 2 * DAY,
+        config: { ...DEFAULT_LONG_TERM_TYPED_CONFIG, supportAsymmetryGuard: 0 },
+      });
+      await writeChunkWithTyped("chunk-off-new", [newFact("tf-off-new", NOW)], NOW);
+
+      const out = await consolidateLongTermTyped({
+        storage,
+        agentId: "j-rorqual",
+        now: NOW,
+        config: { ...DEFAULT_LONG_TERM_TYPED_CONFIG, supportAsymmetryGuard: 0 },
+      });
+      expect(out.supersededCount).toBe(1);
+
+      const ltt = await storage.readLongTermTyped();
+      expect(ltt.facts[0]!.value).toBe("555-9999");
+      expect(ltt.facts[0]!.needsReview).toBeUndefined();
+    });
+  });
+
   it("re-affirms when value is identical across chunks (no history entry)", async () => {
     await writeChunkWithTyped(
       "chunk-1",

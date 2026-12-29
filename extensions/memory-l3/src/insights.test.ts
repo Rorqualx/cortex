@@ -134,6 +134,58 @@ describe("collectMemoryInsights", () => {
     ]);
   });
 
+  it("surfaces needsReview advisory flags (QW-1 support-asymmetry guard, 2026-12-29)", async () => {
+    await storage.writeLongTerm(
+      {
+        version: 1,
+        agentId: null,
+        lastConsolidatedAt: NOW,
+        facts: [
+          fact({ id: "flagged", firstSeenAt: NOW - 2 * DAY_MS, needsReview: true }),
+          fact({ id: "plain", firstSeenAt: NOW - 2 * DAY_MS }),
+        ],
+      },
+      "body",
+    );
+    await storage.writeLongTermTyped(
+      {
+        version: 1,
+        agentId: null,
+        lastConsolidatedAt: NOW,
+        facts: [
+          typedFact({
+            id: "review",
+            slot: "user:phone",
+            value: "555-9999",
+            lastConfirmedAt: NOW - DAY_MS,
+            needsReview: true,
+          }),
+          typedFact({
+            id: "clean",
+            slot: "user:zip",
+            value: "80202",
+            lastConfirmedAt: NOW - DAY_MS,
+          }),
+        ],
+      },
+      "body",
+    );
+
+    const insights = await collectMemoryInsights({ storage, days: 7, now: NOW });
+    expect(insights.window.factsPromoted.find((e) => e.text === "fact flagged")?.needsReview).toBe(
+      true,
+    );
+    expect(
+      insights.window.factsPromoted.find((e) => e.text === "fact plain")?.needsReview,
+    ).toBeUndefined();
+    expect(
+      insights.window.typedSlotsChanged.find((e) => e.slot === "user:phone")?.needsReview,
+    ).toBe(true);
+    expect(
+      insights.window.typedSlotsChanged.find((e) => e.slot === "user:zip")?.needsReview,
+    ).toBeUndefined();
+  });
+
   it("surfaces conflictWith and mergedWith provenance on typed slot changes", async () => {
     await storage.writeLongTermTyped(
       {

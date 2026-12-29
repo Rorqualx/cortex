@@ -52,6 +52,15 @@ export type ConsolidationConfig = {
    */
   preferenceEvidenceFloor?: number;
   /**
+   * QW-1 (§2 support-asymmetry guard, 2026-12-29): ratio at which a swapped-
+   * in prose text's distinct-chunk backing counts as materially weaker than
+   * the text it replaces — mergeFact then stamps the candidate needsReview
+   * (advisory; threaded into the promoted fact and surfaced via
+   * memory_insights). Corrections are exempt — user-directed supersession is
+   * strong evidence by construction. Set 0 to disable. Default 2.
+   */
+  supportAsymmetryGuard?: number;
+  /**
    * Optional TRUSTMEM 3-axis verification gate. When enabled, each candidate
    * that passes promotion thresholds is additionally verified by an LLM for
    * coverage, preservation, and faithfulness before L3 write.
@@ -67,6 +76,7 @@ export const DEFAULT_CONSOLIDATION_CONFIG: ConsolidationConfig = {
   tentativeMinRecallCount: 3,
   tentativeMinDayspanMs: 5 * MS_PER_DAY,
   preferenceEvidenceFloor: 2,
+  supportAsymmetryGuard: 2,
 };
 
 /**
@@ -77,6 +87,14 @@ export const DEFAULT_CONSOLIDATION_CONFIG: ConsolidationConfig = {
  * independent chunks, so the credit is capped.
  */
 const RETRIEVAL_USE_RECALL_CREDIT_CAP = 1;
+
+/**
+ * QW-1 (§2 support-asymmetry guard): default backing ratio at which a
+ * superseding/swapped-in value counts as materially weaker than the
+ * incumbent it replaces. 2 = the incumbent needs twice the superseder's
+ * distinct-episode backing before the review flag fires. 0 disables.
+ */
+export const DEFAULT_SUPPORT_ASYMMETRY_GUARD = 2;
 
 /** Rank for upgrading candidate certainty: any stronger occurrence wins. */
 const CERTAINTY_RANK: Record<FactCertainty, number> = {
@@ -134,13 +152,42 @@ export type ConsolidationCandidate = {
    * Optional so hand-built candidates may omit it; mergeFact always sets it.
    */
   modality?: FactModality;
+  /**
+   * QW-1 (§2 support-asymmetry guard, 2026-12-29): set post-fold by
+   * aggregateCandidates when the last canonical-text swap left the
+   * swapped-in text's distinct-chunk backing materially weaker than the
+   * swapped-out text's (ratio `supportAsymmetryGuard`, default 2). The swap
+   * itself still fires — highest-importance-wins is the standing semantic —
+   * this flag is advisory and threads into the promoted fact. Corrections
+   * are exempt. Absent = no thin swap observed during the fold.
+   */
+  needsReview?: boolean;
+  /**
+   * Per-verbatim-text distinct-chunk census maintained by mergeFact for the
+   * support-asymmetry guard (QW-1). Internal to the L2 fold; never
+   * serialized. Absent on hand-built candidates — the guard then treats both
+   * texts as single-chunk-backed (conservative: no flag).
+   */
+  textChunkSets?: Map<string, Set<string>>;
+  /**
+   * QW-1 (§2 support-asymmetry guard): last canonical-text swap observed
+   * during the fold (swapped-out text, swapped-in text, and whether the
+   * swapping occurrence was a correction). Internal to the L2 fold; the
+   * guard evaluates it post-fold in aggregateCandidates so both texts'
+   * FINAL distinct-chunk backing is compared, not swap-time snapshots.
+   * Never serialized.
+   */
+  textSwap?: { fromText: string; toText: string; exempt: boolean };
 };
 
 /**
  * Walk every L2 chunk, group facts by dedupKey, and produce one candidate per
  * distinct key with cumulative signals. Pure function; no thresholding.
  */
-export async function aggregateCandidates(storage: Storage): Promise<ConsolidationCandidate[]> {
+export async function aggregateCandidates(
+  storage: Storage,
+  supportAsymmetryGuard: number = DEFAULT_SUPPORT_ASYMMETRY_GUARD,
+): Promise<ConsolidationCandidate[]> {
   const candidates = new Map<string, ConsolidationCandidate>();
   const paths = await storage.listL2ChunkPaths();
   for (const filePath of paths) {
@@ -150,7 +197,25 @@ export async function aggregateCandidates(storage: Storage): Promise<Consolidati
     }
     const chunkId = doc.frontmatter.id;
     for (const fact of doc.frontmatter.facts) {
-      mergeFact(candidates, fact, chunkId);
+      mergeFact(candidates, fact, chunkId, supportAsymmetryGuard);
+    }
+  }
+  // QW-1 (§2 support-asymmetry guard, 2026-12-29): evaluate thin swaps
+  // post-fold, when both texts' distinct-chunk backing is final. The swap
+  // already fired during the fold (highest-importance-wins is the standing
+  // semantic); this flag is advisory, threads into the promoted fact, and
+  // is surfaced via memory_insights. Corrections are exempt — user-directed
+  // supersession is strong evidence by construction (same exemption family
+  // as preferenceEvidenceFloor).
+  for (const candidate of candidates.values()) {
+    const swap = candidate.textSwap;
+    if (!swap || swap.exempt || supportAsymmetryGuard <= 0) {
+      continue;
+    }
+    const incumbentBacking = candidate.textChunkSets?.get(swap.fromText)?.size ?? 1;
+    const incomingBacking = candidate.textChunkSets?.get(swap.toText)?.size ?? 1;
+    if (incumbentBacking >= supportAsymmetryGuard * Math.max(1, incomingBacking)) {
+      candidate.needsReview = true;
     }
   }
   return [...candidates.values()];
@@ -160,6 +225,7 @@ function mergeFact(
   candidates: Map<string, ConsolidationCandidate>,
   fact: L2Fact,
   chunkId: string,
+  supportAsymmetryGuard: number,
 ): void {
   const existing = candidates.get(fact.dedupKey);
   if (!existing) {
@@ -173,6 +239,9 @@ function mergeFact(
       sourceChunkIds: [chunkId],
       certainty: fact.certainty ?? "confirmed",
       modality: fact.modality ?? "fact",
+      // QW-1 (§2): seed the per-text census so the incumbent text's own
+      // backing is counted from its first emission onward.
+      textChunkSets: new Map([[fact.text, new Set([chunkId])]]),
     });
     return;
   }
@@ -182,10 +251,28 @@ function mergeFact(
   existing.recallCount += 1;
   existing.firstSeenAt = Math.min(existing.firstSeenAt, fact.createdAt);
   existing.lastConfirmedAt = Math.max(existing.lastConfirmedAt, fact.createdAt);
+  // QW-1 (§2 support-asymmetry guard, 2026-12-29): per-verbatim-text
+  // distinct-chunk census — maintained before the swap branch below reads it.
+  const textChunkSets = existing.textChunkSets ?? new Map<string, Set<string>>();
+  existing.textChunkSets = textChunkSets;
+  const factTextChunks = textChunkSets.get(fact.text) ?? new Set<string>();
+  factTextChunks.add(chunkId);
+  textChunkSets.set(fact.text, factTextChunks);
+
   if (
     fact.importance > existing.importance ||
     (fact.importance === existing.importance && fact.createdAt > prevLastConfirmedAt)
   ) {
+    // QW-1 (§2): record the swap for post-fold asymmetry evaluation — the
+    // census is still growing, so the guard compares final backing counts
+    // in aggregateCandidates rather than swap-time snapshots.
+    if (fact.text !== existing.text) {
+      existing.textSwap = {
+        fromText: existing.text,
+        toText: fact.text,
+        exempt: fact.modality === "correction",
+      };
+    }
     existing.text = fact.text;
     existing.importance = fact.importance;
   }
@@ -480,7 +567,10 @@ export async function selectPromotable(
   storage: Storage,
   config: ConsolidationConfig = DEFAULT_CONSOLIDATION_CONFIG,
 ): Promise<ConsolidationCandidate[]> {
-  const candidates = await aggregateCandidates(storage);
+  const candidates = await aggregateCandidates(
+    storage,
+    config.supportAsymmetryGuard ?? DEFAULT_SUPPORT_ASYMMETRY_GUARD,
+  );
   return joinRetrievalUseCounts(candidates, storage.root).filter((c) =>
     passesPromotionThresholds(c, config),
   );

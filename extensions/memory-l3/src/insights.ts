@@ -45,6 +45,9 @@ export type MemoryInsights = {
       recallCount: number;
       firstSeenAt: number;
       sourceChunkIds: string[];
+      /** QW-1 (§2 support-asymmetry guard, 2026-12-29): thin-swap advisory
+       * review flag from the L2 fold. Absent = no asymmetry. */
+      needsReview?: boolean;
     }>;
     typedSlotsChanged: Array<{
       slot: string;
@@ -54,6 +57,9 @@ export type MemoryInsights = {
       provenance?: { quote: string; chunkId: string; sessionId: string };
       conflictWith?: string;
       mergedWith?: string[];
+      /** QW-1 (§2 support-asymmetry guard, 2026-12-29): superseded a
+       * materially-better-backed incumbent — advisory review flag. */
+      needsReview?: boolean;
       /** Episodic attribution threaded from the winning L2 emission
        * (verification sliver, 2026-10-08). */
       eventTime?: number;
@@ -113,6 +119,7 @@ export async function collectMemoryInsights(params: {
       recallCount: fact.recallCount,
       firstSeenAt: fact.firstSeenAt,
       sourceChunkIds: fact.sourceChunkIds,
+      needsReview: fact.needsReview,
     }));
 
   const typedSlotsChanged = activeTyped
@@ -127,6 +134,7 @@ export async function collectMemoryInsights(params: {
       provenance: fact.provenance,
       conflictWith: fact.conflictWith,
       mergedWith: fact.mergedWith,
+      needsReview: fact.needsReview,
       eventTime: fact.eventTime,
       participants: fact.participants,
       mentionTime: fact.mentionTime,

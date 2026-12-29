@@ -540,6 +540,9 @@ function promote(candidate: ConsolidationCandidate, gate: boolean): LongTermFact
     // Speculation gate: plans land pending — an intention is not yet memory.
     // With factualPendingGate, single-source facts land pending too.
     status: gateStatus(candidate.modality, candidate.sourceChunkIds.length, gate),
+    // QW-1 (§2 support-asymmetry guard): advisory review flag from the L2
+    // fold's thin-swap guard.
+    ...(candidate.needsReview ? { needsReview: true } : {}),
   };
 }
 
@@ -578,6 +581,10 @@ function reaffirm(
     // run again with current data to decide.
     supersededBy: prior.supersededBy ?? null,
     ...(history.length > 0 ? { history } : {}),
+    // QW-1 (§2 support-asymmetry guard): sticky — a later same-key merge
+    // does not clear the flag; only review (or supersession at the typed
+    // level) resolves it.
+    ...(prior.needsReview || candidate.needsReview ? { needsReview: true } : {}),
     // Speculation gate: a confirming (non-plan) occurrence flips a pending
     // plan to confirmed; a still-plan occurrence keeps it pending (and can
     // re-pend a fact whose latest evidence regressed to plan-only).

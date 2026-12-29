@@ -402,6 +402,16 @@ export type LongTermFact = {
    * See {@link FactPolarity}.
    */
   polarity?: FactPolarity;
+
+  /**
+   * QW-1 (§2 support-asymmetry guard, 2026-12-29, prose twin): true when
+   * the canonical text was carried by an occurrence whose distinct-episode
+   * backing was materially weaker than the text it replaced (stamped at L2
+   * merge time on the candidate, threaded through promote/reaffirm).
+   * Advisory only; surfaced in memory_insights. Corrections are exempt.
+   * Absent = no thin swap observed.
+   */
+  needsReview?: boolean;
 };
 
 /**
@@ -587,6 +597,20 @@ export type LongTermTypedFact = {
    * ignored at retrieval until relation-aware retrieval (LB2) lands.
    */
   mergedWith?: string[];
+
+  /**
+   * QW-1 (§2 support-asymmetry guard, 2026-12-29): true when this fact
+   * superseded an incumbent whose distinct-episode backing was materially
+   * stronger than the superseding value's own (ratio `supportAsymmetryGuard`,
+   * default 2). The supersession still fires — latest-wins is the standing
+   * semantic — but the fact is flagged for review. Advisory only, no
+   * retrieval change; surfaced in memory_insights next to `conflictWith`.
+   * User-stated supersessions are exempt (user-directed replacement is
+   * strong evidence by construction; TypedFact carries no modality, so the
+   * exemption reads the origin signal instead). Absent = no asymmetry
+   * detected at supersession time.
+   */
+  needsReview?: boolean;
 };
 
 /**
