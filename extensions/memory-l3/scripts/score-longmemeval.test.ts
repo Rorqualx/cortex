@@ -10,6 +10,7 @@ import {
   parseAttribution,
   parseSupersession,
   pickStabilitySample,
+  summarizeProvAudit,
   summarizeSlateCompleteness,
   summarizeStabilityRuns,
   summarizeSupersession,
@@ -113,6 +114,51 @@ describe("summarizeSlateCompleteness", () => {
 // Temporal-expression preservation metric (QW2, 2026-08-25): deterministic
 // anchor extraction + survival counting. Guards the TEMPORAL prompt rule's
 // downstream effect without an extra judge call.
+
+// Prov audit (QW-2a, 2026-12-29): headline split by the engine's deterministic
+// answer_in_context flag — requires-retrieval vs answerable-without-retrieval,
+// with an unknown bucket for answers without a packet flag.
+
+describe("summarizeProvAudit", () => {
+  const packets = new Map<string, { answer_in_context?: boolean }>([
+    ["q-aic-true-1", { answer_in_context: true }],
+    ["q-aic-true-2", { answer_in_context: true }],
+    ["q-aic-false-1", { answer_in_context: false }],
+    ["q-aic-false-2", { answer_in_context: false }],
+    ["q-aic-false-3", { answer_in_context: false }],
+  ]);
+  const verdicts = [
+    { question_id: "q-aic-true-1", verdict: true },
+    { question_id: "q-aic-true-2", verdict: true },
+    { question_id: "q-aic-false-1", verdict: true },
+    { question_id: "q-aic-false-2", verdict: false },
+    { question_id: "q-aic-false-3", verdict: null },
+    { question_id: "q-no-flag", verdict: true },
+  ];
+
+  it("splits headline hits with and without the answerable-without-retrieval subset", () => {
+    const s = summarizeProvAudit(verdicts, packets);
+    expect(s.probed).toBe(6);
+    expect(s.answerableWithout).toEqual({ total: 2, hits: 2 });
+    expect(s.needsRetrieval).toEqual({ total: 3, hits: 1 });
+    expect(s.unknownFlag).toEqual({ total: 1, hits: 1 });
+  });
+
+  it("degrades every answer to the unknown bucket when no packet map is provided", () => {
+    const s = summarizeProvAudit(verdicts, null);
+    expect(s.unknownFlag).toEqual({ total: 6, hits: 4 });
+    expect(s.needsRetrieval.total).toBe(0);
+    expect(s.answerableWithout.total).toBe(0);
+  });
+
+  it("handles empty inputs", () => {
+    const s = summarizeProvAudit([], new Map());
+    expect(s.probed).toBe(0);
+    expect(s.needsRetrieval).toEqual({ total: 0, hits: 0 });
+    expect(s.answerableWithout).toEqual({ total: 0, hits: 0 });
+    expect(s.unknownFlag).toEqual({ total: 0, hits: 0 });
+  });
+});
 
 describe("extractTemporalExpressions", () => {
   it("extracts every guarded anchor category", () => {
@@ -410,7 +456,7 @@ describe("buildJudgeSpec (H1)", () => {
     expect(spec.surface).toBe("longmemeval-scorer");
     expect(spec.estimand).toBe("manifestation");
     expect(spec.resolution).toBe("verdict");
-    expect(spec.evaluator.promptRevision).toBe("v1");
+    expect(spec.evaluator.promptRevision).toBe("v2");
     expect(spec.evaluator.model).toBe(process.env.JUDGE_MODEL ?? "glm-5.2");
   });
 

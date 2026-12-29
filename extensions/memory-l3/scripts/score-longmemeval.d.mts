@@ -61,3 +61,14 @@ export declare function summarizeSlateCompleteness(
     } | null;
   }>,
 ): { probed: number; exact: number; approximate: number; counts: Record<string, number> };
+// QW-2a (2026-12-29): prov audit split of the headline score by the engine
+// runner's deterministic answer_in_context flag.
+export declare function summarizeProvAudit(
+  verdicts: ReadonlyArray<{ question_id: string; verdict: boolean | null }>,
+  packetsById: ReadonlyMap<string, { answer_in_context?: boolean }> | null,
+): {
+  probed: number;
+  needsRetrieval: { total: number; hits: number };
+  answerableWithout: { total: number; hits: number };
+  unknownFlag: { total: number; hits: number };
+};

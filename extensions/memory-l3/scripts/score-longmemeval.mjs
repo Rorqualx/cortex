@@ -59,6 +59,13 @@ const ROBUSTNESS_SAMPLE_N = robArg
 // Fixed seed (same algorithm as STABILITY_SEED) so robustness samples stay
 // comparable across invocations.
 const ROBUSTNESS_SEED = 20261008;
+// Prov audit (QW-2a, 2026-12-29, ProvGauge §3): split the headline score by
+// the engine runner's deterministic answer_in_context flag — the score with
+// and without the answerable-without-retrieval subset (questions whose gold
+// answer appears verbatim in the packed retrieval context the answerer saw,
+// so no memory retrieval was needed to answer). Zero new inference: joins
+// judge verdicts with packet-engine-*.jsonl rows. Enable with --prov-audit.
+const PROV_AUDIT = args.includes("--prov-audit");
 
 // Dimension weights for composite scoring (from PubHealthBench hybrid-retrieval
 // study: judge-human agreement is strongest for faithfulness and completeness).
@@ -233,6 +240,37 @@ export function classifySlateCompleteness({
     verdict = inStoreGold > 0 ? "window-overflow" : "retrieval-miss";
   }
   return { verdict, exact: true, goldSessions: gold, admittedGold, inStoreGold };
+}
+
+// ── Prov audit (QW-2a, 2026-12-29) ──────────────────────────────────────────
+// ProvGauge-style honesty split of the headline number. answer_in_context is
+// computed deterministically by run-longmemeval-engine.ts (checkAnswerInContext
+// — substring match of the gold answer in the packed context), so splitting by
+// it adds zero inference. Questions with answer_in_context=true are answerable
+// by copying from the packet without any memory-retrieval work; the headline
+// mixes them in, so the requires-retrieval subset is the honest retrieval
+// score. Questions without a packet row (or without the flag) are counted in
+// unknownFlag so the split never silently drops answers.
+
+export function summarizeProvAudit(verdicts, packetsById) {
+  const needsRetrieval = { total: 0, hits: 0 };
+  const answerableWithout = { total: 0, hits: 0 };
+  const unknownFlag = { total: 0, hits: 0 };
+  for (const v of verdicts ?? []) {
+    const prow = packetsById?.get?.(v.question_id);
+    const aic = prow?.answer_in_context;
+    const bucket = aic === true ? answerableWithout : aic === false ? needsRetrieval : unknownFlag;
+    bucket.total += 1;
+    if (v.verdict === true) {
+      bucket.hits += 1;
+    }
+  }
+  return {
+    probed: (verdicts ?? []).length,
+    needsRetrieval,
+    answerableWithout,
+    unknownFlag,
+  };
 }
 
 export function summarizeSlateCompleteness(rows) {
@@ -606,6 +644,9 @@ async function main() {
   if (!SUPERSESSION_SPLIT) {
     console.log(`Supersession split: disabled (--no-supersession)`);
   }
+  if (PROV_AUDIT) {
+    console.log(`Prov audit: enabled — headline split by answer_in_context (needs packet file)`);
+  }
   // H3: render the judge spec beside the results so every number this run
   // prints is attributable to an estimator + evaluator pair.
   const judgeSpec = buildJudgeSpec();
@@ -727,6 +768,14 @@ async function main() {
       result.temporal_total = temporal.total;
       result.temporal_preserved = temporal.preserved;
     }
+    // QW-2a: thread the engine's deterministic answer_in_context flag onto
+    // the verdict row so the eval output carries the prov-audit join key.
+    if (packetsById) {
+      const prow = packetsById.get(t.hyp.question_id);
+      if (prow && typeof prow.answer_in_context === "boolean") {
+        result.answer_in_context = prow.answer_in_context;
+      }
+    }
     if (doDimensionScoring) {
       const dimScores = parseDimensionScores(raw);
       if (dimScores) {
@@ -811,6 +860,39 @@ async function main() {
   console.log(`  ${"OVERALL".padEnd(28)} ${totalHits}/${verdicts.length} (${overallPct}%)`);
   if (unparseable > 0) {
     console.log(`  unparseable verdicts: ${unparseable}`);
+  }
+  // Prov audit (QW-2a, 2026-12-29): the headline split by the engine's
+  // deterministic answer_in_context flag — the score with and without the
+  // answerable-without-retrieval subset. Deliberately "X of N" wording;
+  // must not match the `type hits/total (pct%)` lines optimize-weights.ts
+  // parses.
+  if (PROV_AUDIT) {
+    if (packetsById) {
+      const pa = summarizeProvAudit(verdicts, packetsById);
+      const nrPct =
+        pa.needsRetrieval.total > 0
+          ? Math.round((pa.needsRetrieval.hits / pa.needsRetrieval.total) * 100)
+          : 0;
+      const awPct =
+        pa.answerableWithout.total > 0
+          ? Math.round((pa.answerableWithout.hits / pa.answerableWithout.total) * 100)
+          : 0;
+      console.log(
+        `  prov audit: ${pa.needsRetrieval.hits} of ${pa.needsRetrieval.total} requires-retrieval answers judged correct (${nrPct}%) — headline without the answerable-without-retrieval subset`,
+      );
+      console.log(
+        `  prov audit: ${pa.answerableWithout.hits} of ${pa.answerableWithout.total} answerable-without-retrieval answers judged correct (${awPct}%) — the headline's inflation source`,
+      );
+      if (pa.unknownFlag.total > 0) {
+        console.log(
+          `  prov audit: ${pa.unknownFlag.total} of ${pa.probed} answers lack an answer_in_context flag and are not split`,
+        );
+      }
+    } else {
+      console.log(
+        `  prov audit: SKIPPED — no packet file loaded (answer_in_context flags come from packet-engine-*.jsonl, written by the real-engine runner)`,
+      );
+    }
   }
   const temporalVerdicts = verdicts.filter((v) => typeof v.temporal_total === "number");
   if (temporalVerdicts.length > 0) {
