@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import * as path from "node:path";
 /**
  * Read-only trend aggregation over the L3 store: what was promoted, what
  * changed, and what keeps recurring. No LLM calls, no writes — safe to expose
@@ -6,6 +8,7 @@
 import { jsonResult } from "openclaw/plugin-sdk/memory-core-host-runtime-core";
 import type { OpenClawPluginToolContext } from "openclaw/plugin-sdk/plugin-entry";
 import { Type } from "typebox";
+import { readSharedFacts, resolveSharedMemoryDir, SHARED_STORE_DB_FILE } from "./cross-context.js";
 import { fsrsRetrievability, DEFAULT_FSRS_PARAMS, DEFAULT_SCORING_CONFIG } from "./scoring.js";
 import { Storage } from "./storage.js";
 
@@ -75,6 +78,16 @@ export type MemoryInsights = {
     lastConfirmedAt: number;
     sourceChunkIds: string[];
   }>;
+  /** QW-3 (§1 Engram third verdict, 2026-12-29): shared-store facts
+   * carrying the cross-agent needsReview flag — ambiguous-collision
+   * survivors (active) and their archived losers. Present only when a
+   * shared store exists and holds flagged facts. */
+  sharedNeedsReview?: Array<{
+    text: string;
+    dedupKey: string;
+    sourceAgentId: string;
+    archived: boolean;
+  }>;
 };
 
 function clipFactText(text: string): string {
@@ -91,6 +104,11 @@ export async function collectMemoryInsights(params: {
   days?: number;
   limit?: number;
   now?: number;
+  /** QW-3 (§1): when set, surface shared-store needsReview facts from
+   * this shared-memory dir. Callers should only pass it when the
+   * shared DB exists (see createMemoryInsightsTool) so this read-only
+   * view never creates a store as a side effect. */
+  sharedDir?: string;
 }): Promise<MemoryInsights> {
   const now = params.now ?? Date.now();
   const windowDays = params.days ?? 7;
@@ -150,6 +168,31 @@ export async function collectMemoryInsights(params: {
       sourceChunkIds: fact.sourceChunkIds,
     }));
 
+  // QW-3 (§1 Engram third verdict, 2026-12-29): shared-store needs-
+  // review section — ambiguous cross-agent collision facts. Read is
+  // best-effort: a missing/unreadable shared store degrades to no
+  // section, never an error.
+  let sharedNeedsReview: MemoryInsights["sharedNeedsReview"] = undefined;
+  if (params.sharedDir) {
+    try {
+      const shared = await readSharedFacts(params.sharedDir);
+      const flagged = shared
+        .filter((f) => f.needsReview === true)
+        .slice(0, limit)
+        .map((f) => ({
+          text: clipFactText(f.text),
+          dedupKey: f.dedupKey,
+          sourceAgentId: f.sourceAgentId,
+          archived: f.archived,
+        }));
+      if (flagged.length > 0) {
+        sharedNeedsReview = flagged;
+      }
+    } catch {
+      // Shared store unavailable — section stays absent.
+    }
+  }
+
   const epochsCreated: MemoryInsights["window"]["epochsCreated"] = [];
   for (const epochPath of epochPaths) {
     const doc = await params.storage.readL3EpochAtPath(epochPath);
@@ -187,6 +230,7 @@ export async function collectMemoryInsights(params: {
       l2Chunks: l2ChunksInWindow,
     },
     topRecalled,
+    ...(sharedNeedsReview ? { sharedNeedsReview } : {}),
   };
 }
 
@@ -307,7 +351,16 @@ export function createMemoryInsightsTool(ctx: OpenClawPluginToolContext) {
       try {
         const days = typeof rawParams.days === "number" ? rawParams.days : undefined;
         const limit = typeof rawParams.limit === "number" ? rawParams.limit : undefined;
-        return jsonResult(await collectMemoryInsights({ storage, days, limit }));
+        // QW-3 (§1): surface shared-store needs-review facts only when a
+        // shared DB already exists — a read-only tool must not create
+        // the shared store as a side effect.
+        const sharedDir = resolveSharedMemoryDir();
+        const sharedDirArg = existsSync(path.join(sharedDir, SHARED_STORE_DB_FILE))
+          ? sharedDir
+          : undefined;
+        return jsonResult(
+          await collectMemoryInsights({ storage, days, limit, sharedDir: sharedDirArg }),
+        );
       } finally {
         storage.close();
       }

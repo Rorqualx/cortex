@@ -4,6 +4,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writeSharedFacts } from "./cross-context.js";
 import { collectMemoryInsights } from "./insights.js";
 import { Storage } from "./storage.js";
 import type { LongTermFact, LongTermTypedFact } from "./types.js";
@@ -132,6 +133,45 @@ describe("collectMemoryInsights", () => {
         changes: 1,
       },
     ]);
+  });
+
+  it("surfaces shared-store needs-review facts when sharedDir is provided (QW-3, 2026-12-29)", async () => {
+    const sharedDir = await fsp.mkdtemp(path.join(os.tmpdir(), "memory-l3-insights-shared-"));
+    await writeSharedFacts(
+      [
+        { ...fact({ id: "flagged-shared", needsReview: true }), sourceAgentId: "agent-a" },
+        {
+          ...fact({ id: "archived-shared", needsReview: true, archived: true, archivedAt: NOW }),
+          sourceAgentId: "agent-b",
+        },
+        { ...fact({ id: "clean-shared" }), sourceAgentId: "agent-c" },
+      ],
+      sharedDir,
+    );
+    try {
+      const insights = await collectMemoryInsights({ storage, now: NOW, sharedDir });
+      expect(insights.sharedNeedsReview).toEqual([
+        {
+          text: "fact flagged-shared",
+          dedupKey: "dedup-flagged-shared",
+          sourceAgentId: "agent-a",
+          archived: false,
+        },
+        {
+          text: "fact archived-shared",
+          dedupKey: "dedup-archived-shared",
+          sourceAgentId: "agent-b",
+          archived: true,
+        },
+      ]);
+    } finally {
+      await fsp.rm(sharedDir, { recursive: true, force: true });
+    }
+  });
+
+  it("omits the shared needs-review section when no sharedDir is given", async () => {
+    const insights = await collectMemoryInsights({ storage, now: NOW });
+    expect(insights.sharedNeedsReview).toBeUndefined();
   });
 
   it("surfaces needsReview advisory flags (QW-1 support-asymmetry guard, 2026-12-29)", async () => {

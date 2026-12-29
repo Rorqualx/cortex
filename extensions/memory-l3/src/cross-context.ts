@@ -301,6 +301,13 @@ export async function publishToFacts(
    * never blocks the publish — shared facts carry valid text without their
    * vectors — but is surfaced so callers can warn. */
   embeddingIdentityStatus?: "adopted" | "match" | "mismatch";
+  /** QW-3 (§1 Engram third verdict, 2026-12-29): per-collision verdicts
+   * for cross-agent dedupKey collisions resolved by this publish —
+   * "existing" (a previously-shared fact survived), "new" (a freshly
+   * published fact took over), "needs-review" (ambiguous collision;
+   * the surviving fact carries the advisory needsReview flag). Present
+   * only when collisions occurred. */
+  collisionVerdicts?: Array<{ dedupKey: string; verdict: CollisionVerdict }>;
 }> {
   // Stamp agent ID on new facts (independent of the transaction).
   const newShared: SharedLongTermFact[] = [];
@@ -351,6 +358,33 @@ export async function publishToFacts(
       const allActive = Array.from(merged.values());
       const resolved = resolveConflicts(allActive);
 
+      // QW-3 (§1 Engram third verdict, 2026-12-29): classify each
+      // collision for the publish result. "needs-review" reads the
+      // survivor's flag (sticky across publishes); otherwise the
+      // verdict says which side won — a fact from THIS publish ("new")
+      // or a previously-shared fact ("existing").
+      const newKeys = new Set(newShared.map(mergeKey));
+      const activePerDedupKey = new Map<string, number>();
+      for (const fact of allActive) {
+        activePerDedupKey.set(fact.dedupKey, (activePerDedupKey.get(fact.dedupKey) ?? 0) + 1);
+      }
+      const collisionVerdicts: Array<{ dedupKey: string; verdict: CollisionVerdict }> = [];
+      for (const [dedupKey, count] of activePerDedupKey) {
+        if (count <= 1) {
+          continue;
+        }
+        const survivor = resolved.find((f) => !f.archived && f.dedupKey === dedupKey);
+        if (!survivor) {
+          continue;
+        }
+        const verdict: CollisionVerdict = survivor.needsReview
+          ? "needs-review"
+          : newKeys.has(mergeKey(survivor))
+            ? "new"
+            : "existing";
+        collisionVerdicts.push({ dedupKey, verdict });
+      }
+
       replaceAllSync(db, [...resolved, ...archived]);
 
       const conflicts = allActive.length - resolved.filter((f) => !f.archived).length;
@@ -358,6 +392,7 @@ export async function publishToFacts(
         published: newShared.length,
         conflicts: Math.max(0, -conflicts),
         ...(embeddingIdentityStatus ? { embeddingIdentityStatus } : {}),
+        ...(collisionVerdicts.length > 0 ? { collisionVerdicts } : {}),
       };
     });
   } finally {
@@ -366,9 +401,34 @@ export async function publishToFacts(
 }
 
 /**
+ * QW-3 (§1 Engram third verdict, 2026-12-29): classification of a
+ * cross-agent dedupKey collision, returned per collision in the
+ * publishToFacts result — "existing" (a previously-shared fact
+ * survived), "new" (a freshly published fact took over), or
+ * "needs-review" (the collision was ambiguous; both sides carry the
+ * advisory needsReview flag).
+ */
+export type CollisionVerdict = "existing" | "new" | "needs-review";
+
+/**
+ * QW-3 (§1): importance gap below which a collision win counts as thin
+ * (near-tie decided by recency rather than a clear importance margin).
+ * The resolver's own sort treats <=0.001 as an exact tie; 0.05 widens
+ * that to "materially ambiguous" for the advisory flag.
+ */
+const COLLISION_THIN_IMPORTANCE_MARGIN = 0.05;
+
+/**
  * Resolve cross-agent conflicts: when the same dedupKey appears from
  * multiple agents, keep the fact with the highest importance and archive
  * the rest. Facts already archived are left alone.
+ *
+ * QW-3 (§1 Engram third verdict, 2026-12-29): when a collision is
+ * ambiguous — decided by a thin importance margin, or a loser carrying
+ * at least the winner's distinct-episode backing — the survivor AND the
+ * archived losers are stamped needsReview instead of the loser being
+ * plain-archived. Advisory only: resolution semantics are unchanged;
+ * the flag is what memory_insights and the publish result surface.
  */
 export function resolveConflicts(facts: ReadonlyArray<SharedLongTermFact>): SharedLongTermFact[] {
   const byDedupKey = new Map<string, SharedLongTermFact[]>();
@@ -400,7 +460,18 @@ export function resolveConflicts(facts: ReadonlyArray<SharedLongTermFact>): Shar
     if (!winner) {
       continue;
     }
-    result.push(winner);
+    // QW-3 (§1): ambiguity check — a thin margin or an at-least-as-well-
+    // backed loser means importance-wins cannot confidently decide the
+    // collision, so both sides keep the review flag (Engram's
+    // needs-review verdict).
+    const ambiguous = candidates
+      .slice(1)
+      .some(
+        (loser) =>
+          winner.importance - loser.importance <= COLLISION_THIN_IMPORTANCE_MARGIN ||
+          (loser.sourceChunkIds?.length ?? 0) >= (winner.sourceChunkIds?.length ?? 0),
+      );
+    result.push(ambiguous ? { ...winner, needsReview: true } : winner);
     for (let i = 1; i < candidates.length; i++) {
       const c = candidates[i];
       if (!c) {
@@ -410,6 +481,7 @@ export function resolveConflicts(facts: ReadonlyArray<SharedLongTermFact>): Shar
         ...c,
         archived: true,
         archivedAt: c.archivedAt ?? Date.now(),
+        ...(ambiguous ? { needsReview: true } : {}),
       });
     }
   }

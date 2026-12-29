@@ -197,6 +197,60 @@ describe("cross-context", () => {
       const active = resolved.find((f) => !f.archived);
       assert.strictEqual(active!.sourceAgentId, "agent-b");
     });
+
+    // QW-3 (§1 Engram third verdict, 2026-12-29): ambiguous collisions
+    // stamp needsReview on the survivor AND the archived loser instead
+    // of plain-archiving; resolution semantics are unchanged.
+    it("flags thin-margin collisions: survivor and archived loser both carry needsReview", () => {
+      const facts = [
+        makeSharedFact("key:thin", "agent-a", { importance: 0.8, lastConfirmedAt: 2000 }),
+        makeSharedFact("key:thin", "agent-b", { importance: 0.78, lastConfirmedAt: 1000 }),
+      ];
+      const resolved = resolveConflicts(facts);
+      const active = resolved.find((f) => !f.archived);
+      const archived = resolved.filter((f) => f.archived);
+      assert.strictEqual(active!.sourceAgentId, "agent-a");
+      assert.strictEqual(active!.needsReview, true);
+      assert.strictEqual(archived[0]!.needsReview, true);
+    });
+
+    it("flags when the loser is at least as well backed as the winner", () => {
+      const facts = [
+        makeSharedFact("key:backed", "agent-a", {
+          importance: 0.9,
+          sourceChunkIds: ["c1"],
+        }),
+        makeSharedFact("key:backed", "agent-b", {
+          importance: 0.5,
+          sourceChunkIds: ["c1", "c2", "c3"],
+        }),
+      ];
+      const resolved = resolveConflicts(facts);
+      const active = resolved.find((f) => !f.archived);
+      const archived = resolved.filter((f) => f.archived);
+      assert.strictEqual(active!.sourceAgentId, "agent-a");
+      assert.strictEqual(active!.needsReview, true);
+      assert.strictEqual(archived[0]!.needsReview, true);
+    });
+
+    it("does not flag clear collisions (wide margin, less-backed loser)", () => {
+      const facts = [
+        makeSharedFact("key:clear", "agent-a", {
+          importance: 0.9,
+          sourceChunkIds: ["c1", "c2", "c3"],
+        }),
+        makeSharedFact("key:clear", "agent-b", {
+          importance: 0.3,
+          sourceChunkIds: ["c1"],
+        }),
+      ];
+      const resolved = resolveConflicts(facts);
+      const active = resolved.find((f) => !f.archived);
+      const archived = resolved.filter((f) => f.archived);
+      assert.strictEqual(active!.sourceAgentId, "agent-a");
+      assert.strictEqual(active!.needsReview, undefined);
+      assert.strictEqual(archived[0]!.needsReview, undefined);
+    });
   });
 
   describe("publishToFacts", () => {
@@ -237,6 +291,72 @@ describe("cross-context", () => {
       const active = stored.filter((f) => !f.archived);
       assert.strictEqual(active.length, 1);
       assert.strictEqual(active[0]!.dedupKey, "key:active");
+      await cleanup();
+    });
+
+    // QW-3 (§1 Engram third verdict, 2026-12-29): per-collision verdicts
+    // in the publish result — existing | new | needs-review.
+    it("reports existing / new / needs-review collision verdicts", async () => {
+      const dir = path.join(tmpBase, "publish-verdicts");
+      // Clear collision: stored agent-1 fact survives a weaker,
+      // less-backed agent-2 publish → "existing".
+      await writeSharedFacts(
+        [
+          makeSharedFact("key:v-exist", "agent-1", {
+            importance: 0.9,
+            sourceChunkIds: ["c1", "c2"],
+          }),
+        ],
+        dir,
+      );
+      const clear = await publishToFacts(
+        "agent-2",
+        [makeLongTermFact("key:v-exist", { importance: 0.4, sourceChunkIds: ["c1"] })],
+        dir,
+      );
+      assert.strictEqual(
+        clear.collisionVerdicts?.find((v) => v.dedupKey === "key:v-exist")?.verdict,
+        "existing",
+      );
+
+      // Thin-margin collision: agent-4 wins by 0.01 importance → the
+      // survivor is flagged → "needs-review".
+      await publishToFacts("agent-3", [makeLongTermFact("key:v-thin")], dir);
+      const thin = await publishToFacts(
+        "agent-4",
+        [makeLongTermFact("key:v-thin", { importance: 0.71 })],
+        dir,
+      );
+      assert.strictEqual(
+        thin.collisionVerdicts?.find((v) => v.dedupKey === "key:v-thin")?.verdict,
+        "needs-review",
+      );
+
+      // Clear new win: freshly published fact takes over → "new".
+      const dir2 = path.join(tmpBase, "publish-verdict-new");
+      await writeSharedFacts(
+        [
+          makeSharedFact("key:v-new", "agent-1", {
+            importance: 0.5,
+            sourceChunkIds: ["c1"],
+          }),
+        ],
+        dir2,
+      );
+      const newWin = await publishToFacts(
+        "agent-2",
+        [
+          makeLongTermFact("key:v-new", {
+            importance: 0.9,
+            sourceChunkIds: ["c1", "c2", "c3"],
+          }),
+        ],
+        dir2,
+      );
+      assert.strictEqual(
+        newWin.collisionVerdicts?.find((v) => v.dedupKey === "key:v-new")?.verdict,
+        "new",
+      );
       await cleanup();
     });
 
