@@ -179,26 +179,39 @@ function mergeFact(
   // Capture before mutating lastConfirmedAt so the tie-break compares the
   // fact against the *previous* most-recent confirmation, not against itself.
   const prevLastConfirmedAt = existing.lastConfirmedAt;
+  const factCertainty = fact.certainty ?? "confirmed";
+  const factModality = fact.modality ?? "fact";
   existing.recallCount += 1;
   existing.firstSeenAt = Math.min(existing.firstSeenAt, fact.createdAt);
   existing.lastConfirmedAt = Math.max(existing.lastConfirmedAt, fact.createdAt);
+  // QW-1 (Vayl, arXiv:2612.46553, 2026-12-30): "newer plain statement
+  // wins" fallback for undeclared (non-list) facts. When two occurrences of
+  // the same dedupKey disagree on text, extractor importance is a noisy
+  // currency signal — the paper's fallback (take the newer PLAIN statement:
+  // settled, non-tentative, non-plan) drops missed current values 47%→3%.
+  // Tentative or plan-form occurrences still need importance (or a tie) to
+  // displace older text. Importance keeps the max across occurrences so a
+  // weaker newer phrasing cannot pull a promotable candidate under the bar.
+  const newerPlainWins =
+    fact.createdAt > prevLastConfirmedAt &&
+    factCertainty !== "tentative" &&
+    factModality !== "plan";
   if (
+    newerPlainWins ||
     fact.importance > existing.importance ||
     (fact.importance === existing.importance && fact.createdAt > prevLastConfirmedAt)
   ) {
     existing.text = fact.text;
-    existing.importance = fact.importance;
+    existing.importance = Math.max(existing.importance, fact.importance);
   }
   if (!existing.sourceChunkIds.includes(chunkId)) {
     existing.sourceChunkIds.push(chunkId);
   }
-  const factCertainty = fact.certainty ?? "confirmed";
   if (CERTAINTY_RANK[factCertainty] > CERTAINTY_RANK[existing.certainty]) {
     existing.certainty = factCertainty;
   }
   // Speculation gate: a settled (fact/correction) occurrence upgrades a
   // plan-modality candidate; correction outranks plain fact. Never demotes.
-  const factModality = fact.modality ?? "fact";
   if (MODALITY_RANK[factModality] > MODALITY_RANK[existing.modality]) {
     existing.modality = factModality;
   }

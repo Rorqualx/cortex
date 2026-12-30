@@ -432,6 +432,15 @@ export const INITIAL_LONG_TERM_FRONTMATTER: LongTermFrontmatter = {
 export type VolatilityClass = "stable" | "semi-volatile" | "volatile";
 
 /**
+ * Per-slot value multiplicity (Vayl, arXiv:2612.46553, QW-1 2026-12-30):
+ * "singleton" slots hold exactly one current value — a newer conflicting
+ * value supersedes the old one (the supersession chain). "list" slots hold
+ * a set of members that merge additively — a new statement adds members and
+ * can never silently destroy existing ones.
+ */
+export type SlotMultiplicity = "singleton" | "list";
+
+/**
  * The typed-fact analogue of `LongTermFact`: a slot's *canonical* current
  * value, plus a history of superseded values. Where prose long-term facts
  * accumulate evidence (recallCount = how often the same idea recurs), typed
@@ -496,6 +505,22 @@ export type LongTermTypedFact = {
    * Absent on facts created before this feature; readers treat absent as semi-volatile.
    */
   volatilityClass?: VolatilityClass;
+  /**
+   * Slot multiplicity (Vayl, arXiv:2612.46553, QW-1 2026-12-30): "list"
+   * slots accumulate distinct member values instead of superseding — the
+   * consolidation merge unions members so a fresh statement cannot destroy
+   * valid ones. Absent on facts consolidated before this feature; readers
+   * treat absent as "singleton".
+   */
+  slotMultiplicity?: SlotMultiplicity;
+  /**
+   * Distinct raw slot names that were folded into this canonical slot by
+   * the slot registry's alias resolution (e.g. "user:favourites" →
+   * "user:favorites"). Absent when every emission already used the
+   * canonical name — adoption drift (the paper's 82% loss mode) is what
+   * this field makes visible.
+   */
+  slotAliases?: string[];
   /**
    * The session ID that contributed the most recent evidence for this fact.
    * Enables traceability: which conversation produced this fact?

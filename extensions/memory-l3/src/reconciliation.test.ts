@@ -166,6 +166,37 @@ describe("detectSupersededValueStaleness — deterministic typed-supersession gr
     );
     expect(stale.size).toBe(0);
   });
+
+  it("skips list-multiplicity slots: every member stays current (Vayl QW-1)", () => {
+    // Without the list skip this WOULD mark stale: prose contains the old
+    // value verbatim and not the current one.
+    const stale = detectSupersededValueStaleness(
+      [proseFact({ id: "lt-fav", text: "favorite foods are sushi, ramen" })],
+      [
+        typedFact({
+          slot: "user:favorites",
+          value: "pizza",
+          slotMultiplicity: "list",
+          history: [{ value: "sushi, ramen", supersededAt: NOW }],
+        }),
+      ],
+    );
+    expect(stale.size).toBe(0);
+  });
+
+  it("skips slots that resolve to list through the default registry (Vayl QW-1)", () => {
+    const stale = detectSupersededValueStaleness(
+      [proseFact({ id: "lt-hob", text: "user enjoys rock climbing as a hobby" })],
+      [
+        typedFact({
+          slot: "user:hobbies",
+          value: "bouldering, trail running",
+          history: [{ value: "rock climbing", supersededAt: NOW }],
+        }),
+      ],
+    );
+    expect(stale.size).toBe(0);
+  });
 });
 
 describe("reconcileCrossBrain", () => {

@@ -12,6 +12,7 @@
 // promotion thresholds keep the working set tight).
 
 import { parseJsonResponse, type LlmCaller } from "./llm.js";
+import { DEFAULT_SLOT_REGISTRY, resolveSlotMultiplicity } from "./longterm-typed.js";
 import { formatLongTermBody } from "./longterm.js";
 import { jaccard, nearDuplicateSimilarity, tokenize } from "./scoring.js";
 import type { Storage } from "./storage.js";
@@ -37,6 +38,8 @@ Reconcile each prose fact independently:
 - "agreed" — consistent with all relevant typed facts, OR unrelated to any typed fact.
 
 Be conservative: only mark "stale" when there is a clear factual contradiction. Vague paraphrases that don't disagree on facts are "agreed".
+
+LIST SLOTS: some typed facts hold a SET of members (e.g. favorites = "sushi, ramen"). Every member is current — a prose fact mentioning any member (even just one) is "agreed", not stale.
 
 Output strict JSON only, no surrounding prose. Schema:
 {
@@ -81,6 +84,15 @@ export function detectSupersededValueStaleness(
   const out = new Map<string, string>();
   for (const typed of typedFacts) {
     if (typed.archived || typed.history.length === 0) {
+      continue;
+    }
+    // QW-1 (Vayl, arXiv:2612.46553): list-multiplicity slots keep every
+    // member current — a prose fact naming an "old" value is referencing a
+    // still-valid member, not asserting a stale one. Skip them entirely.
+    if (
+      typed.slotMultiplicity === "list" ||
+      resolveSlotMultiplicity(typed.slot, DEFAULT_SLOT_REGISTRY) === "list"
+    ) {
       continue;
     }
     for (const h of typed.history) {

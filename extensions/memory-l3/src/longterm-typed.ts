@@ -16,6 +16,7 @@ import type {
   FactOrigin,
   LongTermTypedFact,
   LongTermTypedFrontmatter,
+  SlotMultiplicity,
   SourceTrust,
   TypedFact,
   VolatilityClass,
@@ -106,6 +107,113 @@ export function deriveVolatilityClass(slot: string, _value: string): VolatilityC
   }
 
   return "semi-volatile";
+}
+
+// ---------------------------------------------------------------------------
+// QW-1 (Vayl, arXiv:2612.46553, 2026-12-30): slot registry — multiplicity +
+// aliases for the typed-fact write path
+// ---------------------------------------------------------------------------
+
+/** Registry entry: how a canonical slot's values reconcile, plus aliases. */
+export type SlotRegistryEntry = {
+  /**
+   * "list" slots accumulate distinct member values — a new statement merges
+   * members instead of superseding. "singleton" is the implicit default for
+   * every undeclared slot (one current value, supersession chain).
+   */
+  multiplicity: SlotMultiplicity;
+  /**
+   * Alternate slot names that fold into this canonical slot during
+   * aggregation (spelling variants and renames, e.g. "favourites" →
+   * "favorites"). Name-only keys without aliases are the paper's worst
+   * loss mode (up to 82.2% of valid list items lost across real extractors).
+   */
+  aliases: string[];
+};
+
+/** Canonical slot name → registry entry. */
+export type SlotRegistry = Record<string, SlotRegistryEntry>;
+
+/**
+ * Default slot registry: common collection-valued slots, declared as lists
+ * with their spelling variants. Scoped slots match on their leaf segment
+ * ("user:favourites" → "user:favorites"), so both bare and scoped forms
+ * resolve. Undeclared slots stay singletons — the supersession chain is
+ * untouched for them.
+ */
+export const DEFAULT_SLOT_REGISTRY: SlotRegistry = {
+  favorites: { multiplicity: "list", aliases: ["favourites"] },
+  hobbies: { multiplicity: "list", aliases: [] },
+  allergies: { multiplicity: "list", aliases: [] },
+  medications: { multiplicity: "list", aliases: [] },
+  languages: { multiplicity: "list", aliases: ["spoken_languages"] },
+  children: { multiplicity: "list", aliases: ["kids"] },
+  siblings: { multiplicity: "list", aliases: [] },
+  pets: { multiplicity: "list", aliases: [] },
+  projects: { multiplicity: "list", aliases: ["active_projects"] },
+  skills: { multiplicity: "list", aliases: [] },
+};
+
+/**
+ * Fold a raw slot name to its canonical registry name. Exact matches and
+ * full-name aliases resolve directly; scoped slots resolve on their leaf
+ * segment ("user:favourites" → "user:favorites"). Unknown slots return
+ * unchanged.
+ */
+export function canonicalizeSlot(
+  slot: string,
+  registry: SlotRegistry = DEFAULT_SLOT_REGISTRY,
+): string {
+  const trimmed = slot.trim();
+  const aliasToCanonical = new Map<string, string>();
+  for (const [canonical, entry] of Object.entries(registry)) {
+    if (!aliasToCanonical.has(canonical)) {
+      aliasToCanonical.set(canonical, canonical);
+    }
+    for (const alias of entry.aliases) {
+      if (!aliasToCanonical.has(alias)) {
+        aliasToCanonical.set(alias, canonical);
+      }
+    }
+  }
+  const whole = aliasToCanonical.get(trimmed);
+  if (whole !== undefined) {
+    return whole;
+  }
+  const colon = trimmed.lastIndexOf(":");
+  if (colon >= 0) {
+    const prefix = trimmed.slice(0, colon);
+    const leaf = aliasToCanonical.get(trimmed.slice(colon + 1));
+    if (leaf !== undefined) {
+      return `${prefix}:${leaf}`;
+    }
+  }
+  return trimmed;
+}
+
+/**
+ * Resolve a slot's multiplicity through the registry (scoped slots match on
+ * their leaf segment). Undeclared slots are singletons.
+ */
+export function resolveSlotMultiplicity(
+  slot: string,
+  registry: SlotRegistry = DEFAULT_SLOT_REGISTRY,
+): SlotMultiplicity {
+  const trimmed = slot.trim();
+  const leaf = trimmed.slice(trimmed.lastIndexOf(":") + 1);
+  return registry[trimmed]?.multiplicity ?? registry[leaf]?.multiplicity ?? "singleton";
+}
+
+/**
+ * Split a list-slot value into its members. Separators: commas and
+ * semicolons. Empty members are dropped; case is preserved (member merging
+ * dedupes case-insensitively).
+ */
+export function splitListMembers(value: string): string[] {
+  return value
+    .split(/[,;]/)
+    .map((m) => m.trim())
+    .filter((m) => m.length > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -348,6 +456,13 @@ export type LongTermTypedConfig = {
    * Inspired by UniMem's recurrence-frequency principle (arXiv:2607.03190).
    */
   retrievalHitBoost?: number;
+  /**
+   * Slot registry (Vayl, arXiv:2612.46553, QW-1): canonical list slots and
+   * alias folding. Slots that resolve to multiplicity "list" merge member
+   * values instead of superseding. Defaults to DEFAULT_SLOT_REGISTRY;
+   * pass {} to disable alias folding and list merging entirely.
+   */
+  slotRegistry?: SlotRegistry;
 };
 
 export const DEFAULT_LONG_TERM_TYPED_CONFIG: LongTermTypedConfig = {
@@ -400,6 +515,11 @@ export type ConsolidateLongTermTypedOutput = {
   archivedCount: number;
   /** Archived entries that re-appeared and were re-activated. */
   unarchivedCount: number;
+  /**
+   * List-slot member merges this pass (Vayl QW-1): the value grew by union,
+   * no member superseded. Absent when zero for log-shape stability.
+   */
+  listMergedCount?: number;
   /** Total active canonical entries after the pass (excludes archived). */
   activeCount: number;
 };
@@ -419,6 +539,12 @@ type TypedCandidate = {
    * Used for retrieval-signal lookup during J-space capacity scoring.
    */
   factIds: string[];
+  /**
+   * Distinct raw (pre-canonicalization) slot names that differed from the
+   * canonical slot — recorded so LongTermTypedFact.slotAliases can surface
+   * adoption drift.
+   */
+  rawSlots: string[];
 };
 
 /**
@@ -437,10 +563,28 @@ export async function consolidateLongTermTyped(params: {
   modelId?: string;
 }): Promise<ConsolidateLongTermTypedOutput> {
   const config = params.config ?? DEFAULT_LONG_TERM_TYPED_CONFIG;
-  const candidates = await aggregateTypedCandidates(params.storage);
+  const registry = config.slotRegistry ?? DEFAULT_SLOT_REGISTRY;
+  const candidates = await aggregateTypedCandidates(params.storage, registry);
 
   const existing = await params.storage.readLongTermTyped();
-  const merged = new Map<string, LongTermTypedFact>(existing.facts.map((f) => [f.slot, f]));
+  // QW-1 (Vayl): index existing facts under their canonical slot so alias
+  // variants written before the registry fold into one entry on the first
+  // pass after this ships (active beats archived, then freshest wins, on a
+  // rare pre-existing collision).
+  const merged = new Map<string, LongTermTypedFact>();
+  for (const f of existing.facts) {
+    const key = canonicalizeSlot(f.slot, registry);
+    const cur = merged.get(key);
+    if (!cur) {
+      merged.set(key, f);
+      continue;
+    }
+    if (cur.archived && !f.archived) {
+      merged.set(key, f);
+    } else if (cur.archived === f.archived && f.lastConfirmedAt > cur.lastConfirmedAt) {
+      merged.set(key, f);
+    }
+  }
 
   // QW-2 (UniMem recurrence-frequency): read retrieval signals so that facts
   // with demonstrated retrieval utility get a promotion-score boost in the
@@ -457,6 +601,7 @@ export async function consolidateLongTermTyped(params: {
   let supersededCount = 0;
   let reaffirmedCount = 0;
   let unarchivedCount = 0;
+  let listMergedCount = 0;
   /** Slots newly promoted this epoch, with candidate fact IDs for retrieval-signal lookup. */
   const newSlotIds: Array<{ slot: string; candidateFactIds: string[] }> = [];
   /** Newly promoted facts by slot — payload survives only if the J-space cap keeps them. */
@@ -478,7 +623,7 @@ export async function consolidateLongTermTyped(params: {
       continue;
     }
     if (!prior) {
-      const promotedFact = promote(candidate, params.sessionId, params.modelId);
+      const promotedFact = promote(candidate, registry, params.sessionId, params.modelId);
       merged.set(candidate.slot, promotedFact);
       newlyPromoted.set(candidate.slot, promotedFact);
       promotedCount += 1;
@@ -496,6 +641,17 @@ export async function consolidateLongTermTyped(params: {
         reaffirmedCount += 1;
       }
       merged.set(candidate.slot, reaffirmed);
+    } else if (isListSlot(prior, candidate.slot, registry)) {
+      // QW-1 (Vayl, arXiv:2612.46553): declared list slots merge members —
+      // a conflicting statement adds to the set instead of destroying valid
+      // members. Nothing is superseded, so no history entry is written.
+      const mergedFact = mergeListMembers(prior, candidate, params.sessionId, params.modelId);
+      if (mergedFact.value === prior.value) {
+        reaffirmedCount += 1;
+      } else {
+        listMergedCount += 1;
+      }
+      merged.set(candidate.slot, mergedFact);
     } else {
       merged.set(
         candidate.slot,
@@ -583,10 +739,14 @@ export async function consolidateLongTermTyped(params: {
     archivedCount,
     unarchivedCount,
     activeCount: ordered.filter((f) => !f.archived).length,
+    ...(listMergedCount > 0 ? { listMergedCount } : {}),
   };
 }
 
-async function aggregateTypedCandidates(storage: Storage): Promise<Map<string, TypedCandidate>> {
+async function aggregateTypedCandidates(
+  storage: Storage,
+  registry: SlotRegistry,
+): Promise<Map<string, TypedCandidate>> {
   const out = new Map<string, TypedCandidate>();
   const paths = await storage.listL2ChunkPaths();
   for (const filePath of paths) {
@@ -596,10 +756,14 @@ async function aggregateTypedCandidates(storage: Storage): Promise<Map<string, T
     }
     const chunkId = doc.frontmatter.id;
     for (const t of doc.frontmatter.typedFacts ?? []) {
-      const cur = out.get(t.slot);
+      // QW-1 (Vayl): fold alias spellings to the canonical slot so the same
+      // attribute emitted under two names aggregates into ONE candidate
+      // instead of two half-current entries.
+      const slot = canonicalizeSlot(t.slot, registry);
+      const cur = out.get(slot);
       if (!cur) {
-        out.set(t.slot, {
-          slot: t.slot,
+        out.set(slot, {
+          slot,
           latest: t,
           latestChunkId: chunkId,
           firstSeenAt: t.createdAt,
@@ -607,8 +771,12 @@ async function aggregateTypedCandidates(storage: Storage): Promise<Map<string, T
           sourceChunkIds: [chunkId],
           prior: [],
           factIds: [t.id],
+          rawSlots: t.slot === slot ? [] : [t.slot],
         });
         continue;
+      }
+      if (t.slot !== slot && !cur.rawSlots.includes(t.slot)) {
+        cur.rawSlots.push(t.slot);
       }
       cur.recallCount += 1;
       if (!cur.factIds.includes(t.id)) {
@@ -632,15 +800,46 @@ async function aggregateTypedCandidates(storage: Storage): Promise<Map<string, T
   return out;
 }
 
-function promote(c: TypedCandidate, sessionId?: string, modelId?: string): LongTermTypedFact {
-  const history = c.prior
+function promote(
+  c: TypedCandidate,
+  registry: SlotRegistry,
+  sessionId?: string,
+  modelId?: string,
+): LongTermTypedFact {
+  // QW-1 (Vayl): list slots union ALL observed member values at promotion —
+  // older emissions are additional members, not superseded values. Singleton
+  // slots keep the supersession trail.
+  const multiplicity = resolveSlotMultiplicity(c.slot, registry);
+  let history = c.prior
     .slice()
     .toSorted((a, b) => a.createdAt - b.createdAt)
     .map((p) => ({ value: p.value, supersededAt: c.latest.createdAt }));
+  let value = c.latest.value;
+  if (multiplicity === "list") {
+    // Chronological member order: prior emissions (oldest first) then the
+    // latest emission's new members.
+    const members: string[] = [];
+    const seen = new Set<string>();
+    const addMembers = (raw: string) => {
+      for (const m of splitListMembers(raw)) {
+        const key = m.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          members.push(m);
+        }
+      }
+    };
+    for (const p of c.prior) {
+      addMembers(p.value);
+    }
+    addMembers(c.latest.value);
+    value = members.join(", ");
+    history = [];
+  }
   const fact: LongTermTypedFact = {
     id: `ltt-${randomUUID().slice(0, 8)}`,
     slot: c.slot,
-    value: c.latest.value,
+    value,
     unit: c.latest.unit,
     confidence: c.latest.confidence,
     firstSeenAt: c.firstSeenAt,
@@ -661,6 +860,8 @@ function promote(c: TypedCandidate, sessionId?: string, modelId?: string): LongT
     temporalAspect: c.latest.temporalAspect,
     lastAccessedAt: c.latest.createdAt,
     volatilityClass: deriveVolatilityClass(c.slot, c.latest.value),
+    ...(multiplicity === "list" ? { slotMultiplicity: "list" as const } : {}),
+    ...(c.rawSlots.length > 0 ? { slotAliases: [...c.rawSlots] } : {}),
     sourceSessionId: sessionId,
     sourceModel: modelId ?? null,
     sourceTrust: inferSourceTrust(c.latest),
@@ -754,6 +955,48 @@ function reaffirm(
   return result;
 }
 
+/**
+ * QW-1 (Vayl): is this prior fact a declared list slot (directly stamped or
+ * resolving through the registry)?
+ */
+function isListSlot(prior: LongTermTypedFact, slot: string, registry: SlotRegistry): boolean {
+  return prior.slotMultiplicity === "list" || resolveSlotMultiplicity(slot, registry) === "list";
+}
+
+/**
+ * QW-1 (Vayl, arXiv:2612.46553): merge members of a declared list slot
+ * instead of superseding. The union keeps prior member order and appends new
+ * members — a fresh statement can no longer destroy valid members (the
+ * paper's 6.1%→82.2% list-loss mode under name-only keys). A candidate whose
+ * members are all already present degrades to a reaffirmation.
+ */
+function mergeListMembers(
+  prior: LongTermTypedFact,
+  c: TypedCandidate,
+  sessionId?: string,
+  modelId?: string,
+): LongTermTypedFact {
+  const members = splitListMembers(prior.value);
+  const seen = new Set(members.map((m) => m.toLowerCase()));
+  for (const m of splitListMembers(c.latest.value)) {
+    const key = m.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      members.push(m);
+    }
+  }
+  const value = members.join(", ");
+  const result = reaffirm(prior, c, sessionId, modelId);
+  // The unioned value replaces the single latest emission's value; nothing
+  // is superseded, so no history entry is written.
+  result.value = value;
+  result.slotMultiplicity = "list";
+  if (c.rawSlots.length > 0) {
+    result.slotAliases = [...new Set([...(prior.slotAliases ?? []), ...c.rawSlots])];
+  }
+  return result;
+}
+
 function supersede(
   prior: LongTermTypedFact,
   c: TypedCandidate,
@@ -787,6 +1030,9 @@ function supersede(
     archivedAt: null,
     lastAccessedAt: prior.lastAccessedAt,
     volatilityClass: prior.volatilityClass ?? deriveVolatilityClass(c.slot, c.latest.value),
+    // QW-1 (Vayl): slot identity survives supersession.
+    slotMultiplicity: prior.slotMultiplicity,
+    slotAliases: prior.slotAliases,
     sourceSessionId: effectiveSession,
     sourceModel: modelId !== undefined ? modelId : prior.sourceModel,
     sourceTrust: inferSourceTrust(c.latest),

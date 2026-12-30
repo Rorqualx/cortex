@@ -114,6 +114,67 @@ describe("aggregateCandidates", () => {
     expect(c.text).toBe("newer phrasing");
   });
 
+  it("Vayl fallback: a newer plain statement wins over older higher-importance text", async () => {
+    await writeChunk(
+      "chunk-000000-a",
+      [fact("f1", "old phrasing", 0.9, NOW - 5 * MS_PER_DAY, "k:1")],
+      NOW - 5 * MS_PER_DAY,
+    );
+    await writeChunk(
+      "chunk-000001-b",
+      [fact("f2", "new phrasing", 0.4, NOW - Number(MS_PER_DAY), "k:1")],
+      NOW - Number(MS_PER_DAY),
+    );
+    const c = (await aggregateCandidates(storage))[0]!;
+    // arXiv:2612.46553: when occurrences of the same key disagree, the newer
+    // PLAIN statement is the better current-value signal than extractor
+    // importance (missed current values 47%→3%).
+    expect(c.text).toBe("new phrasing");
+    // Importance keeps the max so a weaker newer phrasing cannot pull a
+    // promotable candidate under the bar.
+    expect(c.importance).toBe(0.9);
+  });
+
+  it("Vayl fallback: a tentative newer statement does not displace older text", async () => {
+    await writeChunk(
+      "chunk-000000-a",
+      [fact("f1", "old phrasing", 0.9, NOW - 5 * MS_PER_DAY, "k:1")],
+      NOW - 5 * MS_PER_DAY,
+    );
+    await writeChunk(
+      "chunk-000001-b",
+      [
+        {
+          ...fact("f2", "tentative phrasing", 0.4, NOW - Number(MS_PER_DAY), "k:1"),
+          certainty: "tentative",
+        },
+      ],
+      NOW - Number(MS_PER_DAY),
+    );
+    const c = (await aggregateCandidates(storage))[0]!;
+    expect(c.text).toBe("old phrasing");
+  });
+
+  it("Vayl fallback: a plan-modality newer statement does not displace older text", async () => {
+    await writeChunk(
+      "chunk-000000-a",
+      [fact("f1", "old phrasing", 0.9, NOW - 5 * MS_PER_DAY, "k:1")],
+      NOW - 5 * MS_PER_DAY,
+    );
+    await writeChunk(
+      "chunk-000001-b",
+      [
+        {
+          ...fact("f2", "plan phrasing", 0.4, NOW - Number(MS_PER_DAY), "k:1"),
+          modality: "plan",
+        },
+      ],
+      NOW - Number(MS_PER_DAY),
+    );
+    const c = (await aggregateCandidates(storage))[0]!;
+    expect(c.text).toBe("old phrasing");
+  });
+
   it("deduplicates sourceChunkIds when a chunk emits the same dedupKey twice", async () => {
     // Should not happen in practice (within-chunk dedup catches it) but verify
     // the aggregator is robust.

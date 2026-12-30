@@ -3,10 +3,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  canonicalizeSlot,
   consolidateLongTermTyped,
   DEFAULT_LONG_TERM_TYPED_CONFIG,
   derivePerishability,
   deriveVolatilityClass,
+  resolveSlotMultiplicity,
+  splitListMembers,
 } from "./longterm-typed.js";
 import { Storage } from "./storage.js";
 import type { TypedFact } from "./types.js";
@@ -1934,5 +1937,215 @@ describe("promotedFacts payload (ARCH-1)", () => {
     } finally {
       rmSync(tmp2, { recursive: true, force: true });
     }
+  });
+});
+
+describe("slot multiplicity + aliases (Vayl QW-1, arXiv:2612.46553)", () => {
+  it("canonicalizeSlot folds alias spellings and scoped leaves", () => {
+    expect(canonicalizeSlot("user:favourites")).toBe("user:favorites");
+    expect(canonicalizeSlot("favourites")).toBe("favorites");
+    expect(canonicalizeSlot("favorites")).toBe("favorites");
+    // Undeclared slots pass through untouched (both bare and scoped).
+    expect(canonicalizeSlot("user:favorite_food")).toBe("user:favorite_food");
+    expect(canonicalizeSlot("infra:pi_hole_ip")).toBe("infra:pi_hole_ip");
+  });
+
+  it("resolveSlotMultiplicity declares list slots by leaf, singleton otherwise", () => {
+    expect(resolveSlotMultiplicity("user:favorites")).toBe("list");
+    expect(resolveSlotMultiplicity("favorites")).toBe("list");
+    expect(resolveSlotMultiplicity("user:favorite_food")).toBe("singleton");
+    expect(resolveSlotMultiplicity("user:phone")).toBe("singleton");
+  });
+
+  it("splitListMembers splits on commas/semicolons and drops empties", () => {
+    expect(splitListMembers("sushi, ramen; pizza")).toEqual(["sushi", "ramen", "pizza"]);
+    expect(splitListMembers("  , , ")).toEqual([]);
+    expect(splitListMembers("single")).toEqual(["single"]);
+  });
+
+  it("a list-valued fact survives a conflicting singleton statement", async () => {
+    await writeChunkWithTyped(
+      "chunk-fav-old",
+      [
+        {
+          id: "tf-fav-old",
+          slot: "user:favorites",
+          value: "sushi, ramen",
+          sourceSpan: "my favorite foods are sushi, ramen",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW - 5 * DAY,
+        },
+      ],
+      NOW - 5 * DAY,
+    );
+    await writeChunkWithTyped(
+      "chunk-fav-new",
+      [
+        {
+          id: "tf-fav-new",
+          slot: "user:favorites",
+          value: "pizza",
+          sourceSpan: "and I really love pizza",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+
+    const out = await consolidateLongTermTyped({
+      storage,
+      agentId: "j-rorqual",
+      now: NOW,
+    });
+    expect(out.promotedCount).toBe(1);
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts).toHaveLength(1);
+    const fav = ltt.facts[0]!;
+    // The prior members survive the conflicting newer statement — the
+    // paper's list-loss mode (6.1%→82.2% under name-only keys) is closed.
+    expect(fav.value).toBe("sushi, ramen, pizza");
+    expect(fav.history).toEqual([]);
+    expect(fav.slotMultiplicity).toBe("list");
+    expect(fav.recallCount).toBe(2);
+  });
+
+  it("a second-pass member merge grows the list without superseding", async () => {
+    await writeChunkWithTyped(
+      "chunk-fav-1",
+      [
+        {
+          id: "tf-fav-1",
+          slot: "user:favorites",
+          value: "sushi",
+          sourceSpan: "I love sushi",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW - 5 * DAY,
+        },
+      ],
+      NOW - 5 * DAY,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 5 * DAY });
+
+    await writeChunkWithTyped(
+      "chunk-fav-2",
+      [
+        {
+          id: "tf-fav-2",
+          slot: "user:favorites",
+          value: "ramen",
+          sourceSpan: "ramen is also a favorite",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+    const out = await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+    expect(out.supersededCount).toBe(0);
+    expect(out.listMergedCount).toBe(1);
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts).toHaveLength(1);
+    expect(ltt.facts[0]!.value).toBe("sushi, ramen");
+    expect(ltt.facts[0]!.history).toEqual([]);
+  });
+
+  it("alias spellings fold into one canonical fact with slotAliases recorded", async () => {
+    await writeChunkWithTyped(
+      "chunk-alias-a",
+      [
+        {
+          id: "tf-alias-a",
+          slot: "user:favourites",
+          value: "sushi",
+          sourceSpan: "my favourite is sushi",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW - 5 * DAY,
+        },
+      ],
+      NOW - 5 * DAY,
+    );
+    await writeChunkWithTyped(
+      "chunk-alias-b",
+      [
+        {
+          id: "tf-alias-b",
+          slot: "user:favorites",
+          value: "ramen",
+          sourceSpan: "another favorite: ramen",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+
+    const out = await consolidateLongTermTyped({
+      storage,
+      agentId: "j-rorqual",
+      now: NOW,
+    });
+    expect(out.promotedCount).toBe(1);
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts).toHaveLength(1);
+    const fav = ltt.facts[0]!;
+    // Two raw spellings aggregated into ONE canonical list fact instead of
+    // two half-current entries.
+    expect(fav.slot).toBe("user:favorites");
+    expect(fav.value).toBe("sushi, ramen");
+    expect(fav.slotAliases).toEqual(["user:favourites"]);
+    expect(fav.recallCount).toBe(2);
+  });
+
+  it("undeclared slots keep the supersession chain (newer wins)", async () => {
+    await writeChunkWithTyped(
+      "chunk-plain-old",
+      [
+        {
+          id: "tf-plain-old",
+          slot: "user:phone",
+          value: "555-1234",
+          sourceSpan: "my number is 555-1234",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW - 5 * DAY,
+        },
+      ],
+      NOW - 5 * DAY,
+    );
+    await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW - 5 * DAY });
+
+    await writeChunkWithTyped(
+      "chunk-plain-new",
+      [
+        {
+          id: "tf-plain-new",
+          slot: "user:phone",
+          value: "555-9999",
+          sourceSpan: "changed to 555-9999",
+          unit: null,
+          confidence: 0.9,
+          createdAt: NOW,
+        },
+      ],
+      NOW,
+    );
+    const out = await consolidateLongTermTyped({ storage, agentId: "j-rorqual", now: NOW });
+    expect(out.supersededCount).toBe(1);
+    expect(out.listMergedCount).toBeUndefined();
+
+    const ltt = await storage.readLongTermTyped();
+    expect(ltt.facts[0]!.value).toBe("555-9999");
+    expect(ltt.facts[0]!.history).toHaveLength(1);
+    expect(ltt.facts[0]!.slotMultiplicity).toBeUndefined();
   });
 });
