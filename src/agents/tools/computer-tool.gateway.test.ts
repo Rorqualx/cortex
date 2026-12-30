@@ -172,6 +172,8 @@ describe("computer Gateway and node targets", () => {
       "node.invoke",
       "node.invoke",
       "node.invoke",
+      // settle confirming poll for the post-action screenshot (static frames)
+      "node.invoke",
     ]);
     expect(gatewayComputerStatusMock).not.toHaveBeenCalled();
   });
@@ -270,6 +272,8 @@ describe("computer Gateway and node targets", () => {
       "computer.invoke",
       "computer.invoke",
       "computer.invoke",
+      "computer.invoke",
+      // settle confirming poll for the post-action screenshot (static frames)
       "computer.invoke",
     ]);
     expect(

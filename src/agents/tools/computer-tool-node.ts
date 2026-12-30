@@ -1,6 +1,7 @@
 import { imageMimeFromFormat } from "@openclaw/media-core/mime";
 import { formatErrorMessage } from "@openclaw/normalization-core/error-coercion";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
+import { raceWithTimeout } from "@openclaw/retry";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type {
   ComputerActParams,
@@ -19,6 +20,7 @@ import {
 import { runWithSessionControllerCleanup } from "../../sessions/session-controller.cleanup-context.js";
 import { runOutsideAsyncWorkScope } from "../../shared/async-work-scope.js";
 import { settlesWithin } from "../../shared/settle-within.js";
+import { sleep } from "../../utils/sleep.js";
 import {
   NOT_COMPUTER_CAPABLE_HINT,
   resolveComputerBinding,
@@ -40,8 +42,12 @@ import type {
 import {
   COMPUTER_ACT_COMMAND,
   computerHostKey,
+  MAX_SCREEN_SETTLE_POLLS,
   SCREENSHOT_QUALITY,
+  SCREEN_SETTLE_BUDGET_MS,
+  SCREEN_SETTLE_POLL_INTERVAL_MS,
   SCREEN_SNAPSHOT_COMMAND,
+  screenshotCaptureIdentity,
 } from "./computer-tool-shared.js";
 import type { GatewayCallOptions } from "./gateway.js";
 import { nodeToolIdempotencyKey } from "./nodes-utils.js";
@@ -516,6 +522,55 @@ export class ComputerToolSession {
       this.setTarget(resolved.target);
       throw error;
     }
+  }
+
+  /**
+   * Post-action capture with adaptive visual stabilization (EchoCUA-style):
+   * instead of trusting a single snapshot taken right after an action, poll
+   * until two consecutive frames carry the same identity (the visual delta
+   * settled) and return that frame. Bounded by a total time budget and a poll
+   * cap, and each poll capture is raced against the remaining budget so a
+   * stalled snapshot provider can never wedge the loop; on any ceiling the
+   * newest already-captured frame is returned so the caller always gets a
+   * screenshot.
+   */
+  async captureSettledScreenshot(
+    resolved: ResolvedComputerTarget,
+    refWidth: number,
+    options: {
+      settleBudgetMs?: number;
+      pollIntervalMs?: number;
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<ScreenshotCapture> {
+    const budgetMs = options.settleBudgetMs ?? SCREEN_SETTLE_BUDGET_MS;
+    const pollIntervalMs = options.pollIntervalMs ?? SCREEN_SETTLE_POLL_INTERVAL_MS;
+    const deadline = Date.now() + budgetMs;
+    let current = await this.captureScreenshot(resolved, refWidth, options.signal);
+    let identity = screenshotCaptureIdentity(current);
+    for (let polls = 0; polls < MAX_SCREEN_SETTLE_POLLS && Date.now() < deadline; polls += 1) {
+      await sleep(pollIntervalMs, options.signal);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        break;
+      }
+      const next = await raceWithTimeout(
+        this.captureScreenshot(resolved, refWidth, options.signal),
+        remaining,
+        () => undefined as ScreenshotCapture | undefined,
+        { ref: false },
+      );
+      if (!next) {
+        break;
+      }
+      const nextIdentity = screenshotCaptureIdentity(next);
+      current = next;
+      if (nextIdentity === identity) {
+        break;
+      }
+      identity = nextIdentity;
+    }
+    return current;
   }
 
   async invokeComputerAct(params: {

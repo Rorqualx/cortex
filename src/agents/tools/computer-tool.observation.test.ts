@@ -449,6 +449,9 @@ describe("computer targeted action observations", () => {
     expect(invoke.mock.calls.map(([request]) => request.command)).toEqual([
       "computer.act",
       "screen.snapshot",
+      // post-action screenshots settle on a confirming poll when consecutive
+      // frames are identical (static mock): initial capture + settle poll.
+      "screen.snapshot",
     ]);
     expect(result.content.some((block) => block.type === "image")).toBe(true);
     expect(sleepMock).toHaveBeenCalledWith(500, undefined);

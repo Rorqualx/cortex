@@ -441,7 +441,9 @@ describe("createComputerTool v2 execution", () => {
       ).toEqual(
         dialogAction === "inspect"
           ? [COMPUTER_ACT_COMMAND]
-          : [COMPUTER_ACT_COMMAND, "screen.snapshot"],
+          : // Post-action screenshots settle on the first confirming poll when
+            // consecutive frames are identical: initial capture + settle poll.
+            [COMPUTER_ACT_COMMAND, "screen.snapshot", "screen.snapshot"],
       );
     },
   );

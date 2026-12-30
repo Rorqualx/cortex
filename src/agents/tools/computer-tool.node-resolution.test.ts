@@ -231,6 +231,8 @@ describe("createComputerTool node resolution", () => {
       "screen.snapshot",
       "computer.act",
       "screen.snapshot",
+      // settle confirming poll for the post-action screenshot (static frames)
+      "screen.snapshot",
       "computer.act",
     ]);
     const snapshotRequest = invoke.mock.calls[0]?.[0];
@@ -243,7 +245,7 @@ describe("createComputerTool node resolution", () => {
         y: 0,
       },
     });
-    expect(invoke.mock.calls[3]?.[0]).toMatchObject({
+    expect(invoke.mock.calls[4]?.[0]).toMatchObject({
       nodeId: "session-desktop",
       commandParams: {
         action: "__close_execution",
@@ -261,7 +263,7 @@ describe("createComputerTool node resolution", () => {
     await expect(tool.execute("after-close", { action: "wait", duration: 0 })).rejects.toThrow(
       "computer: execution is closed",
     );
-    expect(invoke).toHaveBeenCalledTimes(4);
+    expect(invoke).toHaveBeenCalledTimes(5);
   });
 
   it("fences retained and queued calls while awaiting an in-flight capture before cleanup", async () => {

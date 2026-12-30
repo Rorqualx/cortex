@@ -378,8 +378,13 @@ export function createComputerTool(options?: {
     action: ComputerToolAction;
     toolCallId: string;
     signal?: AbortSignal;
+    settle?: boolean;
   }) => {
-    const capture = await session.captureScreenshot(params.resolved, referenceWidth, params.signal);
+    const capture = params.settle
+      ? await session.captureSettledScreenshot(params.resolved, referenceWidth, {
+          signal: params.signal,
+        })
+      : await session.captureScreenshot(params.resolved, referenceWidth, params.signal);
     const target = params.resolved.target;
     const { noteLines, action } = params;
     const frameId = crypto.randomUUID();
@@ -611,6 +616,7 @@ export function createComputerTool(options?: {
             action,
             toolCallId,
             signal,
+            settle: true,
           });
         } catch (err) {
           session.setTarget(resolved.target);

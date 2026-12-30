@@ -11,6 +11,9 @@ export const SCREEN_SNAPSHOT_COMMAND = "screen.snapshot";
 export const COMPUTER_REF_WIDTH = 1280;
 export const SCREENSHOT_QUALITY = 0.85;
 export const AFTER_ACTION_SCREENSHOT_DELAY_MS = 500;
+export const SCREEN_SETTLE_BUDGET_MS = 1500;
+export const SCREEN_SETTLE_POLL_INTERVAL_MS = 150;
+export const MAX_SCREEN_SETTLE_POLLS = 10;
 export const MAX_WAIT_SECONDS = 100;
 export const MAX_HOLD_SECONDS = 10;
 export const MODEL_OBSERVATION_MAX_ELEMENTS = 200;
@@ -88,6 +91,16 @@ export type ScreenshotCapture = {
   displayFrameId: string;
   mimeType: string;
 };
+
+/**
+ * Stable identity for a captured screenshot frame. Mirrors the identity
+ * computerFrameImageIdentity computes over delivered image blocks so the
+ * post-action settle loop can compare consecutive raw captures the same way
+ * delivered frames are deduplicated.
+ */
+export function screenshotCaptureIdentity(capture: ScreenshotCapture): string {
+  return sha256Hex(JSON.stringify([capture.mimeType, capture.base64]));
+}
 
 export type ComputerObservationState = {
   targetKey: string;

@@ -3,6 +3,7 @@ import type {
   ComputerUseCapabilityDescriptor,
   ComputerUseV2ActionName,
 } from "../../plugins/computer-use-contract.js";
+import { SCREEN_SETTLE_POLL_INTERVAL_MS } from "./computer-tool-shared.js";
 
 const mocks = vi.hoisted(() => ({
   listNodesMock: vi.fn(),
@@ -119,7 +120,7 @@ export function resetComputerToolMocks() {
     if (signal?.aborted) {
       return Promise.reject(new Error("Aborted"));
     }
-    if (ms === 500 || !signal) {
+    if (ms === 500 || !signal || ms === SCREEN_SETTLE_POLL_INTERVAL_MS) {
       return Promise.resolve();
     }
     return new Promise<void>((_resolve, reject) => {
