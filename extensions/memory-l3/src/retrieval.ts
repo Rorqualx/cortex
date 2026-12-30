@@ -1,7 +1,12 @@
 // MemoType type-dispatched retrieval (QW3, 2026-10-09): per-category scoring
 // presets for typed-fact items, following the intent-preset pattern above.
 import { getCategoryScoringPreset, resolveTypedFactCategory } from "./category-presets.js";
-import { readSharedFacts } from "./cross-context.js";
+import {
+  boundaryClassOf,
+  boundaryHomogeneity,
+  readSharedFacts,
+  type SharedLongTermFact,
+} from "./cross-context.js";
 import { recordRetrievalSignals } from "./entities.js";
 import {
   buildEdgeLookup,
@@ -378,6 +383,19 @@ export type RetrievalResult = {
    * guard (commit timestamp in the future of `now` beyond tolerance);
    * absent = none dropped. */
   causalDropped?: number;
+  /**
+   * QW-2 (MnemBound, arXiv:2612.46914, 2026-12-30): the trusted store-side
+   * boundary signal for the shared tier — true when every shared fact in the
+   * composed result shares one boundary class. The flag says WHETHER the
+   * evidence shares a boundary, never WHICH one. Absent when no shared-tier
+   * fact reached the result.
+   */
+  sharedBoundaryHomogeneous?: boolean;
+  /**
+   * QW-2 (MnemBound): shared-tier candidates dropped by the opt-in
+   * single-boundary hard filter. Absent when zero.
+   */
+  sharedBoundaryDropped?: number;
 };
 
 // ---------------------------------------------------------------------------
@@ -682,6 +700,15 @@ export async function retrieveTopK(params: {
    * preserves the intentional cross-agent sharing behavior.
    */
   sharedAdmissibleAgentIds?: string[];
+  /**
+   * QW-2 (MnemBound, arXiv:2612.46914, 2026-12-30): when true, shared-tier
+   * candidates from non-dominant boundary classes are dropped before
+   * ranking/composition — a hard filter against fragment-faithful,
+   * event-false cross-boundary recall (the paper: 99.1% boundary-invalid
+   * recall under cross-boundary retrieval vs 0/2400 with
+   * boundary-preserving retrieval). Default false (opt-in).
+   */
+  sharedRequireSingleBoundary?: boolean;
   /**
    * Optional actor/channel facet filter for the message-level fallback
    * tier (SQL-level pre-filter in `readMessageChunks`, mirroring the
@@ -1224,6 +1251,10 @@ export async function retrieveTopK(params: {
 
   // Cross-context shared memory tier (ZenBrain Layer 7) — read shared
   // facts published by other agents/sessions and include in ranking.
+  // QW-2 (MnemBound): shared candidates are tracked by fact id so the
+  // boundary signal (same-boundary flag / hard filter) is computed from the
+  // trusted store metadata, not guessed from composed text.
+  const sharedCandidateById = new Map<string, SharedLongTermFact>();
   if (params.sharedMemoryDir) {
     try {
       const shared = await readSharedFacts(params.sharedMemoryDir, {
@@ -1233,6 +1264,7 @@ export async function retrieveTopK(params: {
         if (sf.archived) {
           continue;
         }
+        sharedCandidateById.set(sf.id, sf);
         const fact: L2Fact = {
           id: sf.id,
           text: sf.text,
@@ -1264,6 +1296,43 @@ export async function retrieveTopK(params: {
       }
     } catch {
       // Shared memory unavailable — skip tier.
+    }
+  }
+
+  // QW-2 (MnemBound): optional hard boundary filter. When the shared-tier
+  // candidate set spans multiple boundary classes, composing across them is
+  // the fragment-faithful/event-false failure mode the paper measures. Keep
+  // only the boundary class of the highest-scoring shared candidate; drop
+  // the rest before ranking and composition (config-gated, default off).
+  let sharedBoundaryDropped = 0;
+  if (params.sharedRequireSingleBoundary && sharedCandidateById.size > 0) {
+    let dominantClass: string | null = null;
+    let dominantScore = -Infinity;
+    for (const entry of scored) {
+      if (entry.tier !== "shared") {
+        continue;
+      }
+      const sf = sharedCandidateById.get(entry.fact.id);
+      if (!sf) {
+        continue;
+      }
+      if (entry.score > dominantScore) {
+        dominantScore = entry.score;
+        dominantClass = boundaryClassOf(sf);
+      }
+    }
+    if (dominantClass !== null) {
+      for (let i = scored.length - 1; i >= 0; i--) {
+        const entry = scored[i]!;
+        if (entry.tier !== "shared") {
+          continue;
+        }
+        const sf = sharedCandidateById.get(entry.fact.id);
+        if (sf && boundaryClassOf(sf) !== dominantClass) {
+          scored.splice(i, 1);
+          sharedBoundaryDropped++;
+        }
+      }
     }
   }
 
@@ -1763,12 +1832,25 @@ export async function retrieveTopK(params: {
       ? trimToTokenBudget(compressedFacts, maxTokens)
       : compressedFacts;
 
+  // QW-2 (MnemBound): the store-side same-boundary primitive for the
+  // shared evidence actually composed — whether it shares one boundary,
+  // never which one.
+  const finalSharedFacts = budgetedFacts
+    .filter((r) => r.tier === "shared")
+    .map((r) => sharedCandidateById.get(r.fact.id))
+    .filter((sf): sf is SharedLongTermFact => sf !== undefined);
+  const sharedBoundary = boundaryHomogeneity(finalSharedFacts);
+
   return {
     facts: budgetedFacts,
     missingInfo,
     reformulated,
     ...(drillDepth > 0 ? { drillDepth } : {}),
     ...(causalDroppedTotal > 0 ? { causalDropped: causalDroppedTotal } : {}),
+    ...(finalSharedFacts.length > 0
+      ? { sharedBoundaryHomogeneous: sharedBoundary.sameBoundary }
+      : {}),
+    ...(sharedBoundaryDropped > 0 ? { sharedBoundaryDropped } : {}),
   };
 }
 

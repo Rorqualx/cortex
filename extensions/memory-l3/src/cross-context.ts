@@ -37,7 +37,50 @@ import type { LongTermFact } from "./types.js";
 export type SharedLongTermFact = LongTermFact & {
   /** Agent ID that originally promoted this fact. */
   sourceAgentId: string;
+  /**
+   * QW-2 (MnemBound, arXiv:2612.46914, 2026-12-30): trusted boundary class
+   * this fact belongs to, stamped at publish time. Default: the publishing
+   * agent ID (source-agent boundary); a coarser override (e.g. a workspace
+   * id) marks several agents as one confidentiality boundary. Enables the
+   * store-side same-boundary signal without the composition layer guessing.
+   * Absent on facts published before this feature — readers derive it from
+   * sourceAgentId via boundaryClassOf().
+   */
+  boundaryClass?: string;
 };
+
+/**
+ * QW-2 (MnemBound): the trusted boundary class of a shared fact. Facts
+ * published before this feature carry no boundaryClass — the publishing
+ * agent ID is the boundary (backfill-safe derivation, mirroring the QW-B
+ * embedding-identity adopt-on-missing pattern).
+ */
+export function boundaryClassOf(fact: SharedLongTermFact): string {
+  return fact.boundaryClass ?? fact.sourceAgentId;
+}
+
+/** QW-2 (MnemBound): the store-side boundary signal for a candidate set. */
+export type BoundaryHomogeneity = {
+  /** Number of distinct boundary classes represented in the set. */
+  distinctBoundaries: number;
+  /**
+   * True when every fact in the set shares one boundary class (single-fact
+   * sets are homogeneous). This is the paper's store-side primitive: it
+   * answers WHETHER the composed evidence shares a boundary — never WHICH
+   * one — so post-hoc verification can catch fragment-faithful, event-false
+   * recall without leaking boundary identity.
+   */
+  sameBoundary: boolean;
+};
+
+/**
+ * QW-2 (MnemBound): compute boundary homogeneity for a set of shared facts.
+ * Pure function — the trusted store metadata decides, not the model.
+ */
+export function boundaryHomogeneity(facts: ReadonlyArray<SharedLongTermFact>): BoundaryHomogeneity {
+  const classes = new Set(facts.map((f) => boundaryClassOf(f)));
+  return { distinctBoundaries: classes.size, sameBoundary: classes.size <= 1 };
+}
 
 /**
  * Legacy on-disk wrapper shape for `longterm-shared.json`. Retained only so the
@@ -182,6 +225,14 @@ function readAllSync(db: DatabaseSync): SharedLongTermFact[] {
  */
 export type ReadSharedFactsOptions = {
   admissibleAgentIds?: ReadonlyArray<string>;
+  /**
+   * QW-2 (MnemBound): admissible boundary classes. When provided
+   * (non-empty), only facts whose effective boundary class
+   * (boundaryClass ?? sourceAgentId) is in the list are returned — the
+   * boundary-grain analogue of admissibleAgentIds. Default: no boundary
+   * filter.
+   */
+  admissibleBoundaryClasses?: ReadonlyArray<string>;
 };
 
 /**
@@ -248,10 +299,21 @@ export async function readSharedFacts(
 ): Promise<SharedLongTermFact[]> {
   const db = openSharedDb(sharedDir);
   try {
+    let facts: SharedLongTermFact[];
     if (opts?.admissibleAgentIds && opts.admissibleAgentIds.length > 0) {
-      return readAdmissibleSync(db, opts.admissibleAgentIds);
+      facts = readAdmissibleSync(db, opts.admissibleAgentIds);
+    } else {
+      facts = readAllSync(db);
     }
-    return readAllSync(db);
+    // QW-2 (MnemBound): boundary-class filter, applied after the SQL
+    // agent pre-filter (the class lives in the payload / derives from the
+    // source agent). Empty list = no filter, mirroring agent semantics.
+    const classes = opts?.admissibleBoundaryClasses?.filter((c) => c.length > 0);
+    if (classes && classes.length > 0) {
+      const allowed = new Set(classes);
+      facts = facts.filter((f) => allowed.has(boundaryClassOf(f)));
+    }
+    return facts;
   } finally {
     closeSharedDb(db);
   }
@@ -293,6 +355,7 @@ export async function publishToFacts(
   facts: ReadonlyArray<LongTermFact>,
   sharedDir?: string,
   embeddingIdentity?: string,
+  boundaryClass?: string,
 ): Promise<{
   published: number;
   conflicts: number;
@@ -303,10 +366,17 @@ export async function publishToFacts(
   embeddingIdentityStatus?: "adopted" | "match" | "mismatch";
 }> {
   // Stamp agent ID on new facts (independent of the transaction).
+  // QW-2 (MnemBound): stamp the trusted boundary class at write time —
+  // default is the source-agent boundary; pass boundaryClass for a coarser
+  // boundary (e.g. a workspace) shared by several agents.
   const newShared: SharedLongTermFact[] = [];
   for (const fact of facts) {
     if (!fact.archived) {
-      newShared.push({ ...fact, sourceAgentId: agentId });
+      newShared.push({
+        ...fact,
+        sourceAgentId: agentId,
+        boundaryClass: boundaryClass ?? agentId,
+      });
     }
   }
 

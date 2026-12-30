@@ -206,6 +206,19 @@ export type HierarchicalL3EngineOptions = {
    */
   sharedAdmissibleAgentIds?: string[];
   /**
+   * QW-2 (MnemBound, arXiv:2612.46914, 2026-12-30): boundary class stamped
+   * on facts published to the shared store. Default: the agent ID
+   * (source-agent boundary). Set to a shared value (e.g. a workspace id)
+   * when several agents legitimately form one confidentiality boundary.
+   */
+  sharedBoundaryClass?: string;
+  /**
+   * QW-2 (MnemBound): when true, retrieval drops shared-tier candidates from
+   * non-dominant boundary classes before composition (hard filter against
+   * fragment-faithful/event-false cross-boundary recall). Default false.
+   */
+  sharedRequireSingleBoundary?: boolean;
+  /**
    * Actor/channel facet filter for the message-level fallback tier
    * (SQL-level pre-filter, mirrors sharedAdmissibleAgentIds). When
    * provided, only raw-conversation chunks whose actor/channel is in the
@@ -242,6 +255,8 @@ export class HierarchicalL3Engine implements ContextEngine {
   private readonly skillForgeDir: string | undefined;
   private readonly sharedMemoryDir: string | undefined;
   private readonly sharedAdmissibleAgentIds: string[] | undefined;
+  private readonly sharedBoundaryClass: string | undefined;
+  private readonly sharedRequireSingleBoundary: boolean | undefined;
   private readonly messageFacets: MessageChunkFacets | undefined;
   private readonly embeddingProviderIdOverride: string | undefined;
   private readonly embeddingProviderOverride: EmbeddingProvider | undefined;
@@ -263,6 +278,8 @@ export class HierarchicalL3Engine implements ContextEngine {
     this.skillForgeDir = options?.skillForgeDir;
     this.sharedMemoryDir = options?.sharedMemoryDir;
     this.sharedAdmissibleAgentIds = options?.sharedAdmissibleAgentIds;
+    this.sharedBoundaryClass = options?.sharedBoundaryClass;
+    this.sharedRequireSingleBoundary = options?.sharedRequireSingleBoundary;
     this.messageFacets = options?.messageFacets;
     this.embeddingProviderIdOverride = options?.embeddingProviderId;
   }
@@ -439,6 +456,7 @@ export class HierarchicalL3Engine implements ContextEngine {
       skillForgeDir: this.skillForgeDir,
       sharedMemoryDir: this.sharedMemoryDir,
       sharedAdmissibleAgentIds: this.sharedAdmissibleAgentIds,
+      sharedRequireSingleBoundary: this.sharedRequireSingleBoundary,
       messageFacets: this.messageFacets,
       queryEmbedding,
     });
@@ -667,6 +685,8 @@ export class HierarchicalL3Engine implements ContextEngine {
                 this.state.agentId ?? "unknown",
                 activeFacts,
                 this.sharedMemoryDir,
+                undefined,
+                this.sharedBoundaryClass,
               );
               if (pub.published > 0) {
                 l3debug(

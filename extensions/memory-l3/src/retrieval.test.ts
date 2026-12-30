@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writeSharedFacts, type SharedLongTermFact } from "./cross-context.js";
 import {
   buildEvidenceExpansionTerms,
   classifyQueryIntent,
@@ -2577,5 +2578,140 @@ describe("retrieveTopK evidence-conditioned drill (QW-C)", () => {
       },
     });
     expect(result.drillDepth).toBeUndefined();
+  });
+});
+
+describe("shared-tier boundary signal (MnemBound QW-2, arXiv:2612.46914)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  const sharedFact = (
+    id: string,
+    agentId: string,
+    boundaryClass: string | undefined,
+    text: string,
+  ): SharedLongTermFact => ({
+    id,
+    text,
+    dedupKey: "shared:" + id,
+    importance: 0.8,
+    firstSeenAt: NOW - 5 * DAY,
+    lastConfirmedAt: NOW - DAY,
+    recallCount: 2,
+    sourceChunkIds: ["chunk-shared"],
+    archived: false,
+    archivedAt: null,
+    supersededBy: null,
+    sourceAgentId: agentId,
+    ...(boundaryClass !== undefined ? { boundaryClass } : {}),
+  });
+
+  it("flags mixed-boundary shared evidence without filtering by default", async () => {
+    // The shared tier runs after the local-store gate — seed one local chunk.
+    await writeChunk(
+      "chunk-local-1",
+      [
+        {
+          id: "f-local-1",
+          text: "local filler fact",
+          importance: 0.5,
+          createdAt: NOW,
+          dedupKey: "local:filler",
+        },
+      ],
+      NOW,
+    );
+    const sharedDir = path.join(tmpRoot, "shared-mixed");
+    await writeSharedFacts(
+      [
+        sharedFact("s1", "agent-1", "workspace:main", "quantum flux capacitor spec"),
+        sharedFact("s2", "agent-2", "workspace:main", "quantum flux calibration notes"),
+        sharedFact("s3", "agent-3", undefined, "quantum flux"),
+      ],
+      sharedDir,
+    );
+    const result = await retrieveTopK({
+      query: "quantum flux",
+      storage,
+      topK: 10,
+      sharedMemoryDir: sharedDir,
+    });
+    expect(result.facts.filter((f) => f.tier === "shared")).toHaveLength(3);
+    // The trusted store-side flag: the composed shared evidence spans two
+    // boundary classes (workspace:main + agent-3). No filtering by default.
+    expect(result.sharedBoundaryHomogeneous).toBe(false);
+    expect(result.sharedBoundaryDropped).toBeUndefined();
+  });
+
+  it("drops non-dominant boundary candidates under the opt-in hard filter", async () => {
+    await writeChunk(
+      "chunk-local-2",
+      [
+        {
+          id: "f-local-2",
+          text: "local filler fact",
+          importance: 0.5,
+          createdAt: NOW,
+          dedupKey: "local:filler",
+        },
+      ],
+      NOW,
+    );
+    const sharedDir = path.join(tmpRoot, "shared-filter");
+    await writeSharedFacts(
+      [
+        // Stronger lexical overlap → workspace:main is the dominant boundary.
+        sharedFact("s1", "agent-1", "workspace:main", "quantum flux capacitor spec"),
+        sharedFact("s2", "agent-2", "workspace:main", "quantum flux calibration notes"),
+        sharedFact("s3", "agent-3", undefined, "quantum"),
+      ],
+      sharedDir,
+    );
+    const result = await retrieveTopK({
+      query: "quantum flux",
+      storage,
+      topK: 10,
+      sharedMemoryDir: sharedDir,
+      sharedRequireSingleBoundary: true,
+    });
+    expect(result.sharedBoundaryDropped).toBe(1);
+    expect(result.sharedBoundaryHomogeneous).toBe(true);
+    expect(result.facts.filter((f) => f.tier === "shared")).toHaveLength(2);
+  });
+
+  it("reports a same-boundary flag for single-boundary evidence", async () => {
+    await writeChunk(
+      "chunk-local-3",
+      [
+        {
+          id: "f-local-3",
+          text: "local filler fact",
+          importance: 0.5,
+          createdAt: NOW,
+          dedupKey: "local:filler",
+        },
+      ],
+      NOW,
+    );
+    const sharedDir = path.join(tmpRoot, "shared-single");
+    await writeSharedFacts(
+      [
+        sharedFact("s1", "agent-1", "workspace:main", "quantum flux capacitor spec"),
+        sharedFact("s2", "agent-2", "workspace:main", "quantum flux calibration notes"),
+      ],
+      sharedDir,
+    );
+    const result = await retrieveTopK({
+      query: "quantum flux",
+      storage,
+      topK: 10,
+      sharedMemoryDir: sharedDir,
+    });
+    expect(result.sharedBoundaryHomogeneous).toBe(true);
+  });
+
+  it("omits the boundary signal when no shared facts are composed", async () => {
+    const result = await retrieveTopK({ query: "quantum flux", storage, topK: 5 });
+    expect(result.sharedBoundaryHomogeneous).toBeUndefined();
+    expect(result.sharedBoundaryDropped).toBeUndefined();
   });
 });

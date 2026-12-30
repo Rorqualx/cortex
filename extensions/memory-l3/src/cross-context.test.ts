@@ -4,6 +4,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import {
+  boundaryClassOf,
+  boundaryHomogeneity,
   publishToFacts,
   readSharedEmbeddingModelIdentity,
   readSharedFacts,
@@ -257,6 +259,82 @@ describe("cross-context", () => {
       const agents = new Set(active.map((f) => f.sourceAgentId));
       assert.ok(agents.has("agent-1"));
       assert.ok(agents.has("agent-2"));
+      await cleanup();
+    });
+  });
+
+  describe("boundary signal (MnemBound QW-2, arXiv:2612.46914)", () => {
+    it("publishToFacts stamps the source-agent boundary by default", async () => {
+      const dir = path.join(tmpBase, "boundary-default");
+      await publishToFacts("agent-1", [makeLongTermFact("key:bd")], dir);
+      const stored = await readSharedFacts(dir);
+      assert.strictEqual(stored.length, 1);
+      assert.strictEqual(stored[0]!.boundaryClass, "agent-1");
+      assert.strictEqual(boundaryClassOf(stored[0]!), "agent-1");
+      await cleanup();
+    });
+
+    it("publishToFacts stamps an explicit coarser boundary class", async () => {
+      const dir = path.join(tmpBase, "boundary-override");
+      await publishToFacts(
+        "agent-1",
+        [makeLongTermFact("key:bo")],
+        dir,
+        undefined,
+        "workspace:main",
+      );
+      const stored = await readSharedFacts(dir);
+      assert.strictEqual(stored[0]!.boundaryClass, "workspace:main");
+      assert.strictEqual(boundaryClassOf(stored[0]!), "workspace:main");
+      await cleanup();
+    });
+
+    it("boundaryClassOf derives from sourceAgentId for pre-feature facts", () => {
+      const legacy = makeSharedFact("key:legacy", "agent-old");
+      assert.strictEqual(boundaryClassOf(legacy), "agent-old");
+      const stamped = makeSharedFact("key:stamped", "agent-1", {
+        boundaryClass: "workspace:main",
+      });
+      assert.strictEqual(boundaryClassOf(stamped), "workspace:main");
+    });
+
+    it("boundaryHomogeneity reports same-boundary for one class, mixed otherwise", () => {
+      const same = boundaryHomogeneity([
+        makeSharedFact("key:1", "agent-1", { boundaryClass: "workspace:main" }),
+        makeSharedFact("key:2", "agent-2", { boundaryClass: "workspace:main" }),
+      ]);
+      assert.strictEqual(same.sameBoundary, true);
+      assert.strictEqual(same.distinctBoundaries, 1);
+
+      const mixed = boundaryHomogeneity([
+        makeSharedFact("key:1", "agent-1", { boundaryClass: "workspace:main" }),
+        makeSharedFact("key:2", "agent-2"),
+      ]);
+      assert.strictEqual(mixed.sameBoundary, false);
+      assert.strictEqual(mixed.distinctBoundaries, 2);
+
+      // Single-fact sets are homogeneous; the flag never reveals WHICH class.
+      const single = boundaryHomogeneity([makeSharedFact("key:3", "agent-3")]);
+      assert.strictEqual(single.sameBoundary, true);
+      assert.strictEqual(single.distinctBoundaries, 1);
+    });
+
+    it("readSharedFacts filters by admissible boundary classes", async () => {
+      const dir = path.join(tmpBase, "boundary-filter");
+      await writeSharedFacts(
+        [
+          makeSharedFact("key:a", "agent-1", { boundaryClass: "workspace:main" }),
+          makeSharedFact("key:b", "agent-2", { boundaryClass: "workspace:main" }),
+          makeSharedFact("key:c", "agent-3"),
+        ],
+        dir,
+      );
+      const filtered = await readSharedFacts(dir, {
+        admissibleBoundaryClasses: ["workspace:main"],
+      });
+      assert.deepStrictEqual(filtered.map((f) => f.dedupKey).sort(), ["key:a", "key:b"]);
+      const none = await readSharedFacts(dir, { admissibleBoundaryClasses: [] });
+      assert.strictEqual(none.length, 3);
       await cleanup();
     });
   });
