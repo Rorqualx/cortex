@@ -251,6 +251,17 @@ export type RetrievalConfig = {
    */
   submodularTokenBudget: number | null;
   /**
+   * QW-1 (2026-12-31, SparseMem — arXiv:2612.47959): weight of the
+   * link-proximity term in the submodular objective (0–1). Adds a fourth
+   * gain term rewarding candidates that are Hebbian neighbours of, or
+   * chunk-co-located with, already-selected evidence — associative
+   * recovery fused into selection time. Pulls against the Jaccard
+   * diversity penalty (opposite forces), so keep values small when
+   * enabling and ablate on LongMemEval before any default change.
+   * Default 0 (term off).
+   */
+  submodularProximityWeight?: number;
+  /**
    * Controls which scoring signals are active. Default 'blended' (current behavior).
    * - 'keyword': only BM25/lexical signals, semantic zeroed.
    * - 'semantic': only cosine embedding signal, BM25 zeroed.
@@ -341,6 +352,7 @@ export const DEFAULT_RETRIEVAL_CONFIG: RetrievalConfig = {
   submodularDiversityWeight: 0.3,
   submodularCoverageWeight: 0.3,
   submodularTokenBudget: null,
+  submodularProximityWeight: 0,
   mode: "blended",
   enableMemoryCritique: false,
   reformulationPasses: 0,
@@ -1373,6 +1385,9 @@ export async function retrieveTopK(params: {
       retConfig.submodularDiversityWeight,
       retConfig.submodularCoverageWeight,
       retConfig.submodularTokenBudget,
+      // QW-1 (SparseMem): link-proximity term, default-off for ablation.
+      retConfig.submodularProximityWeight ?? 0,
+      edgeLookup,
     );
   } else {
     result = scored.slice(0, topK);
@@ -1386,6 +1401,18 @@ export async function retrieveTopK(params: {
   // conversation context that wasn't captured as structured facts.
   if (params.queryEmbedding && result.length < Math.ceil(topK / 2)) {
     try {
+      // QW-1 (2026-12-31, SparseMem — arXiv:2612.47959): link-aware fallback
+      // expansion. Message chunks share the L2 chunk id space, so a window
+      // whose chunk already contributed selected evidence (or whose sibling
+      // window was just admitted) is associatively co-located with it. Those
+      // windows get a modest multiplicative bonus so sparse fact-tier results
+      // surface the rest of the associated conversation before unrelated
+      // higher-similarity windows. A nudge, never an inversion — 0.25×
+      // leaves a 0.1+ similarity gap decisive.
+      const MESSAGE_FALLBACK_LINEAGE_BONUS = 0.25;
+      const representedChunkIds = new Set(
+        result.map((r) => r.chunkId).filter((cid) => cid.length > 0),
+      );
       const msgChunkIds = await params.storage.listMessageChunkIds();
       for (const cid of msgChunkIds) {
         const chunks = await params.storage.readMessageChunks(cid, params.messageFacets);
@@ -1404,6 +1431,10 @@ export async function retrieveTopK(params: {
             causalDroppedTotal++;
             continue;
           }
+          // QW-1 (SparseMem): co-located windows get a modest lineage bonus.
+          const lineageBonus = representedChunkIds.has(cid)
+            ? 1 + MESSAGE_FALLBACK_LINEAGE_BONUS
+            : 1;
           result.push({
             fact: {
               id: chunk.id,
@@ -1412,7 +1443,7 @@ export async function retrieveTopK(params: {
               createdAt: chunk.createdAt,
               dedupKey: `msg-chunk:${chunk.id}`,
             },
-            score: sim * 0.5, // Scale down — message chunks are supplementary
+            score: sim * 0.5 * lineageBonus, // Scale down — message chunks are supplementary
             signals: {
               lexical: 0,
               bm25: 0,
@@ -1431,6 +1462,7 @@ export async function retrieveTopK(params: {
             chunkId: cid,
             tier: "l2" as RetrievalTier,
           });
+          representedChunkIds.add(cid);
         }
       }
       // Re-sort after message chunk expansion
@@ -2153,8 +2185,11 @@ function chunkSeq(chunkId: string): number | null {
 // Greedy submodular fact selector (arXiv:2607.00725).
 // Optimises a budgeted monotone submodular objective:
 //   f(S) = Σ relevance(i) + λ_div * diversity(S) + λ_cov * coverage(S)
-// where diversity penalises redundancy (Jaccard on tokenised text) and
-// coverage rewards query tokens present in the selected set.
+//     + λ_prox * proximity(S)   [QW-1, SparseMem arXiv:2612.47959]
+// where diversity penalises redundancy (Jaccard on tokenised text),
+// coverage rewards query tokens present in the selected set, and
+// proximity rewards association with already-selected evidence
+// (Hebbian edges + source-chunk co-lineage).
 //
 // Budget may be expressed as a token count (approx 4 chars/token) or,
 // when null, falls back to a raw item-count cap.
@@ -2165,10 +2200,19 @@ export function submodularSelect(
   diversityWeight: number,
   coverageWeight: number,
   tokenBudget: number | null,
+  /**
+   * QW-1 (2026-12-31, SparseMem — arXiv:2612.47959): link-proximity gain
+   * weight. 0 (default) keeps the legacy three-term objective untouched.
+   */
+  proximityWeight = 0,
+  /** Hebbian edge lookup for adjacency to already-selected evidence. */
+  edgeLookup: Map<string, HebbianEdge[]> | null = null,
 ): RetrievedFact[] {
   const selected: RetrievedFact[] = [];
   const selectedKeys = new Set<string>();
+  const selectedChunkIds = new Set<string>();
   const coveredTokens = new Set<string>();
+  const useProximity = proximityWeight > 0;
   let usedTokens = 0;
   const budget = tokenBudget ?? topK * 20; // ~20 tokens per fact as rough default
 
@@ -2214,7 +2258,34 @@ export function submodularSelect(
       );
       const coverage = queryTokens.size > 0 ? newTokens.length / queryTokens.size : 0;
 
-      const gain = relevance + diversityWeight * diversity + coverageWeight * coverage;
+      // QW-1 (2026-12-31, SparseMem — arXiv:2612.47959): link-proximity
+      // term — associative recovery at selection time. Rewards candidates
+      // that are Hebbian neighbours of already-selected evidence (learned
+      // co-occurrence links) or co-located with it (same source chunk).
+      // Bounded 0–1 as the mean of the two components so the term cannot
+      // dominate relevance on its own. Deliberately pulls against the
+      // Jaccard diversity penalty — keep proximityWeight small when on.
+      let proximity = 0;
+      if (useProximity && selected.length > 0) {
+        let linkedNeighbors = 0;
+        if (edgeLookup) {
+          for (const edge of edgeLookup.get(item.fact.dedupKey) ?? []) {
+            const neighborKey = edge.a === item.fact.dedupKey ? edge.b : edge.a;
+            if (selectedKeys.has(neighborKey)) {
+              linkedNeighbors += 1;
+            }
+          }
+        }
+        const edgeProximity = Math.min(1, linkedNeighbors / selected.length);
+        const lineageProximity = selectedChunkIds.has(item.chunkId) ? 1 : 0;
+        proximity = (edgeProximity + lineageProximity) / 2;
+      }
+
+      const gain =
+        relevance +
+        diversityWeight * diversity +
+        coverageWeight * coverage +
+        proximityWeight * proximity;
 
       if (gain > bestGain) {
         bestGain = gain;
@@ -2232,6 +2303,9 @@ export function submodularSelect(
     }
     selected.push(chosen);
     selectedKeys.add(chosen.fact.dedupKey);
+    if (chosen.chunkId) {
+      selectedChunkIds.add(chosen.chunkId);
+    }
     const chosenTokens = tokenize(chosen.fact.text);
     for (const t of queryTokens) {
       if (chosenTokens.has(t)) {

@@ -18,7 +18,7 @@ import {
 } from "./retrieval.js";
 import { DEFAULT_SCORING_CONFIG } from "./scoring.js";
 import { Storage } from "./storage.js";
-import type { L2ChunkFrontmatter, TypedFact } from "./types.js";
+import type { L2ChunkFrontmatter, MessageChunk, TypedFact } from "./types.js";
 
 let tmpRoot: string;
 let storage: Storage;
@@ -1588,6 +1588,106 @@ describe("retrieveTopK retrieval mode", () => {
     expect(facts.length).toBeGreaterThan(0);
     // In blended mode, bm25 should be non-zero for lexical matches
     expect(facts[0]!.signals.bm25).toBeGreaterThan(0);
+  });
+});
+
+describe("submodular link-proximity plumbing (QW-1, SparseMem 2026-12-31)", () => {
+  it("passes edgeLookup and proximity weight through retrieveTopK", async () => {
+    await writeChunk("sc-1", [
+      {
+        id: "sf1",
+        text: "tokio runtime worker threads",
+        importance: 0.9,
+        createdAt: NOW,
+        dedupKey: "k:sf1",
+      },
+      {
+        id: "sf2",
+        text: "unrelated pantry inventory",
+        importance: 0.3,
+        createdAt: NOW,
+        dedupKey: "k:sf2",
+      },
+    ]);
+    await writeChunk("sc-2", [
+      {
+        id: "sf3",
+        text: "unrelated garage inventory",
+        importance: 0.7,
+        createdAt: NOW,
+        dedupKey: "k:sf3",
+      },
+    ]);
+    await storage.writeEdgeMap([{ a: "k:sf1", b: "k:sf2", weight: 1 }]);
+    const { facts } = await retrieveTopK({
+      query: "tokio runtime",
+      storage,
+      topK: 2,
+      now: NOW,
+      retrievalConfig: {
+        useEpochFirst: false,
+        epochExpandTopN: 3,
+        useSubmodularSelect: true,
+        submodularDiversityWeight: 0.3,
+        submodularCoverageWeight: 0.3,
+        submodularTokenBudget: null,
+        mode: "blended",
+        submodularProximityWeight: 1.0,
+      },
+    });
+    // sf1 wins on relevance; the Hebbian-linked + chunk-co-located sf2
+    // takes the second slot over the higher-importance unlinked sf3.
+    expect(facts.map((f) => f.fact.dedupKey)).toEqual(["k:sf1", "k:sf2"]);
+  });
+});
+
+describe("message-chunk fallback link-aware expansion (QW-1, SparseMem 2026-12-31)", () => {
+  const msgChunk = (
+    id: string,
+    chunkId: string,
+    seq: number,
+    embedding: number[],
+  ): MessageChunk => ({
+    id,
+    seq,
+    startMsgIndex: seq * 2,
+    endMsgIndex: seq * 2 + 2,
+    text: "window " + id,
+    embedding,
+    createdAt: NOW,
+    chunkId,
+  });
+
+  it("reorders co-located windows above unrelated higher-similarity windows", async () => {
+    await writeChunk("mc-1", [
+      {
+        id: "mf1",
+        text: "greenhouse build notes",
+        importance: 0.8,
+        createdAt: NOW,
+        dedupKey: "k:mf1",
+      },
+    ]);
+    await storage.writeMessageChunks([
+      msgChunk("ma", "mc-1", 0, [0.9, 0.43589]),
+      msgChunk("mb", "mc-1", 1, [0.6, 0.8]),
+      msgChunk("mc", "mc-2", 0, [0.7, 0.71414]),
+    ]);
+    const { facts } = await retrieveTopK({
+      query: "greenhouse build",
+      storage,
+      topK: 6,
+      now: NOW,
+      queryEmbedding: [1.0, 0.0],
+    });
+    const msgEntries = facts.filter((f) => f.fact.dedupKey.startsWith("msg-chunk:"));
+    expect(msgEntries.length).toBe(3);
+    // Cosine similarity vs [1,0]: ma 0.9, mb 0.6, mc 0.7; the base score
+    // halves them. The mc-1 windows are co-located with the selected fact
+    // (and with each other) so they get the 1.25x lineage bonus:
+    // ma 0.5625, mb 0.375 vs mc 0.35 — mb outranks the higher-similarity
+    // unrelated mc.
+    expect(msgEntries.map((f) => f.fact.id)).toEqual(["ma", "mb", "mc"]);
   });
 });
 
