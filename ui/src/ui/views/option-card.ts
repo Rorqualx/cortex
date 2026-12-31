@@ -1,4 +1,4 @@
-import { LitElement, html, nothing, type PropertyValues } from "lit";
+import { LitElement, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { t } from "../../i18n/index.ts";
 import "../../styles/option-card.css";
@@ -19,6 +19,24 @@ type OptionCardProps = {
   onSkip?: () => void;
 };
 
+/**
+ * QW-4 (2026-12-31, arXiv:2612.49042): neutral deterministic option order.
+ * Option lists arrive agent/custodian-composed, and favorite-first placement
+ * plus "recommended" marks measurably bias user choice (21,289-question
+ * study). Render options in a stable code-point order by value (label as
+ * tiebreak) so neither position nor the defensive top-4 truncation is
+ * composer-controlled; the recommended badge still marks the composer's
+ * preference explicitly, but nothing is preselected or auto-focused.
+ */
+function neutralOptionOrder(options: readonly OptionCardOption[]): OptionCardOption[] {
+  return [...options].sort((a, b) => {
+    if (a.value !== b.value) {
+      return a.value < b.value ? -1 : 1;
+    }
+    return a.label < b.label ? -1 : a.label > b.label ? 1 : 0;
+  });
+}
+
 class OptionCard extends LitElement {
   override createRenderRoot() {
     return this;
@@ -27,7 +45,6 @@ class OptionCard extends LitElement {
   @property({ attribute: false }) props?: OptionCardProps;
   @state() private selectedValue = "";
   private requestKey = "";
-  private focusPreselection = false;
 
   override willUpdate(): void {
     const props = this.props;
@@ -35,27 +52,22 @@ class OptionCard extends LitElement {
       ? JSON.stringify([
           props.header ?? "",
           props.question,
-          props.options.map((option) => [option.value, option.label, option.recommended === true]),
+          neutralOptionOrder(props.options).map((option) => [
+            option.value,
+            option.label,
+            option.recommended === true,
+          ]),
         ])
       : "";
     if (requestKey === this.requestKey) {
       return;
     }
     this.requestKey = requestKey;
-    this.selectedValue =
-      props?.options.slice(0, 4).find((option) => option.recommended)?.value ?? "";
-    this.focusPreselection = Boolean(this.selectedValue);
-  }
-
-  override updated(_changedProperties: PropertyValues): void {
-    if (!this.focusPreselection || this.props?.disabled) {
-      return;
-    }
-    this.focusPreselection = false;
-    const selected = [...this.querySelectorAll<HTMLButtonElement>(".option-card__choice")].find(
-      (button) => button.dataset.optionValue === this.selectedValue,
-    );
-    selected?.focus({ preventScroll: true });
+    // QW-4 (arXiv:2612.49042): no selection priming — nothing arrives
+    // pre-checked or focused when a new question renders. The recommended
+    // badge still marks the composer's preference explicitly; the user
+    // actively selects.
+    this.selectedValue = "";
   }
 
   private select(value: string): void {
@@ -86,7 +98,10 @@ class OptionCard extends LitElement {
     if (!props) {
       return nothing;
     }
-    const options = props.options.slice(0, 4);
+    // QW-4 (arXiv:2612.49042): neutral deterministic order before the
+    // defensive top-4 cap — neither ordering nor truncation is
+    // composer-controlled.
+    const options = neutralOptionOrder(props.options).slice(0, 4);
     const recommendedIndex = options.findIndex((option) => option.recommended === true);
     return html`
       <section class="option-card" role="group" aria-label=${props.question}>
@@ -110,15 +125,19 @@ class OptionCard extends LitElement {
               >
                 <span class="option-card__choice-copy">
                   <strong>${option.label}</strong>
-                  ${option.description
-                    ? html`<span class="option-card__description">${option.description}</span>`
-                    : nothing}
+                  ${
+                    option.description
+                      ? html`<span class="option-card__description">${option.description}</span>`
+                      : nothing
+                  }
                 </span>
-                ${recommended
-                  ? html`<span class="option-card__recommended">
-                      ${t("optionCard.recommended")}
-                    </span>`
-                  : nothing}
+                ${
+                  recommended
+                    ? html`<span class="option-card__recommended">
+                        ${t("optionCard.recommended")}
+                      </span>`
+                    : nothing
+                }
               </button>
             `;
           })}
