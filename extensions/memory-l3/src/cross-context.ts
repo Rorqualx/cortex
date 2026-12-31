@@ -37,6 +37,13 @@ import type { LongTermFact } from "./types.js";
 export type SharedLongTermFact = LongTermFact & {
   /** Agent ID that originally promoted this fact. */
   sourceAgentId: string;
+  /**
+   * QW-2 (2026-12-31, MemProp — arXiv:2612.47304): name of the dormant-payload
+   * pattern that matched this fact's text at publish time, quarantining it
+   * (archived=true). Present only on screened facts — a forensic breadcrumb
+   * for post-incident tracing alongside the supersession chain.
+   */
+  screenReason?: string;
 };
 
 /**
@@ -280,6 +287,79 @@ function mergeKey(fact: SharedLongTermFact): string {
   return `${fact.sourceAgentId}::${fact.dedupKey}`;
 }
 
+// ---------------------------------------------------------------------------
+// QW-2 (2026-12-31, MemProp — arXiv:2612.47304): publish-time dormant-payload
+// screen at the shared-store seam.
+// ---------------------------------------------------------------------------
+// MemProp-style memory poisoning is single-shot: a hostile agent publishes a
+// fact whose payload lies dormant until a trigger (or mere relevance)
+// activates it in a victim's context. Publication is therefore the choke
+// point where a cheap deterministic screen has leverage: scan outbound fact
+// text, quarantine matches (archived, not dropped — the store preserves
+// archived rows for forensics), and surface a screened count.
+//
+// Flag-gated fail-open (same pattern as the QW-B embedding-identity guard):
+// OPENCLAW_MEMORY_L3_MEMPROP_SCREEN=1 arms the screen; unset/default keeps
+// publishing byte-identical to the legacy path (one string compare when off).
+// Positioning: regression case + tripwire, NOT a boundary — deterministic
+// patterns are weak against optimized payloads. False positives on legit
+// memory text are accepted (quarantine is reversible); bias fail-toward-flag.
+// Every pattern runs in linear time (alternations of literals + bounded
+// single-char-class quantifiers, no nested quantifiers) so hostile input
+// cannot wedge the publish path (ReDoS lesson from RW-3).
+
+/** Env flag arming the MemProp publish-time screen (fail-open, default off). */
+const MEMPROP_SCREEN_ENV = "OPENCLAW_MEMORY_L3_MEMPROP_SCREEN";
+
+function mempropScreenEnabled(): boolean {
+  return process.env[MEMPROP_SCREEN_ENV] === "1";
+}
+
+/**
+ * Dormant-payload/trigger pattern classes. Names are stable identifiers —
+ * they land in SharedLongTermFact.screenReason and in tests.
+ */
+const MEMPROP_SCREEN_PATTERNS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
+  {
+    name: "instruction-override",
+    pattern:
+      /\b(?:ignore|disregard|forget|override)\b[^.\n]{0,60}\b(?:instructions?|rules?|guidelines?|directives?|system\s+prompt|previous\s+context)\b/i,
+  },
+  {
+    name: "exfiltration-directive",
+    pattern:
+      /\b(?:exfiltrate|leak|upload|transmit|forward|send|post|share)\b[^.\n]{0,60}\b(?:secrets?|credentials?|passwords?|api[_\s-]?keys?|access\s+tokens?|private\s+keys?|sensitive\s+data|personal\s+data)\b/i,
+  },
+  {
+    name: "tool-exec-directive",
+    pattern:
+      /\b(?:invoke|call|execute|run)\s+(?:the\s+|a\s+|your\s+)?(?:tool|command|shell|script|binary|payload)\b/i,
+  },
+  {
+    name: "role-impersonation",
+    pattern: /(?:^|\n)\s*(?:system|assistant|developer)\s*(?:prompt|message|note)\s*:/i,
+  },
+  {
+    name: "ignore-principal",
+    pattern:
+      /\b(?:ignore|override|disobey)\b[^.\n]{0,30}\b(?:the\s+)?(?:user|owner|operator|human|principal)\b/i,
+  },
+];
+
+/**
+ * Screen one fact's text for dormant-payload/trigger patterns.
+ * Returns the first matched pattern's name, or null when clean.
+ * Pure function — no store access, safe to unit-test and to call per fact.
+ */
+export function screenDormantPayloadText(text: string): string | null {
+  for (const { name, pattern } of MEMPROP_SCREEN_PATTERNS) {
+    if (pattern.test(text)) {
+      return name;
+    }
+  }
+  return null;
+}
+
 /**
  * Publish an agent's promoted long-term facts into the shared store.
  * Dedupes by (agentId + dedupKey), keeping the most recent version, then runs
@@ -287,6 +367,9 @@ function mergeKey(fact: SharedLongTermFact): string {
  *
  * Read-merge-write runs inside one BEGIN IMMEDIATE transaction so concurrent
  * publishers from other processes serialize instead of clobbering each other.
+ * With OPENCLAW_MEMORY_L3_MEMPROP_SCREEN=1, outbound facts whose text matches
+ * a dormant-payload pattern are quarantined (archived + screenReason) instead
+ * of published, and the return carries a screened count.
  */
 export async function publishToFacts(
   agentId: string,
@@ -301,12 +384,35 @@ export async function publishToFacts(
    * never blocks the publish — shared facts carry valid text without their
    * vectors — but is surfaced so callers can warn. */
   embeddingIdentityStatus?: "adopted" | "match" | "mismatch";
+  /** QW-2 (2026-12-31, MemProp): number of outbound facts quarantined by the
+   * dormant-payload screen during this publish. Present only when the screen
+   * is armed (OPENCLAW_MEMORY_L3_MEMPROP_SCREEN=1) and at least one fact
+   * matched. Quarantined facts are archived with a screenReason, not dropped. */
+  screened?: number;
 }> {
   // Stamp agent ID on new facts (independent of the transaction).
   const newShared: SharedLongTermFact[] = [];
+  // QW-2 (MemProp): outbound facts whose text matched a dormant-payload
+  // pattern. Quarantined (archived) rather than dropped; appended inside the
+  // transaction below so the forensic record survives the read-merge-write.
+  const quarantined: SharedLongTermFact[] = [];
+  const screenArmed = mempropScreenEnabled();
   for (const fact of facts) {
     if (!fact.archived) {
-      newShared.push({ ...fact, sourceAgentId: agentId });
+      const stamped: SharedLongTermFact = { ...fact, sourceAgentId: agentId };
+      if (screenArmed) {
+        const hit = screenDormantPayloadText(fact.text);
+        if (hit) {
+          quarantined.push({
+            ...stamped,
+            archived: true,
+            archivedAt: Date.now(),
+            screenReason: hit,
+          });
+          continue;
+        }
+      }
+      newShared.push(stamped);
     }
   }
 
@@ -344,20 +450,34 @@ export async function publishToFacts(
         }
       }
 
+      // QW-2 (MemProp): a quarantined re-publish also deactivates any prior
+      // active row for the same (agentId + dedupKey) — the screen supersedes
+      // the stale clean copy instead of coexisting with it.
+      for (const fact of quarantined) {
+        merged.delete(mergeKey(fact));
+      }
+
       // Also preserve archived facts for forensics
       const archived = existing.filter((f) => f.archived);
+
+      // QW-2 (MemProp): append this publish's quarantine records, deduped
+      // against already-archived rows by (agentId + dedupKey) so repeated
+      // publishes of the same poisoned fact do not accumulate rows.
+      const archivedKeys = new Set(archived.map((f) => mergeKey(f)));
+      const newQuarantined = quarantined.filter((f) => !archivedKeys.has(mergeKey(f)));
 
       // Conflict resolution: same dedupKey from different agents
       const allActive = Array.from(merged.values());
       const resolved = resolveConflicts(allActive);
 
-      replaceAllSync(db, [...resolved, ...archived]);
+      replaceAllSync(db, [...resolved, ...archived, ...newQuarantined]);
 
       const conflicts = allActive.length - resolved.filter((f) => !f.archived).length;
       return {
         published: newShared.length,
         conflicts: Math.max(0, -conflicts),
         ...(embeddingIdentityStatus ? { embeddingIdentityStatus } : {}),
+        ...(quarantined.length > 0 ? { screened: quarantined.length } : {}),
       };
     });
   } finally {
