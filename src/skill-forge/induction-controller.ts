@@ -29,6 +29,13 @@ export const INDUCTION_MIN_STAMPED = 5;
 export const INDUCTION_CONSECUTIVE_FAILURES = 2;
 /** Window (wrong+missed)/windowSize share that fires the wrong-rate trigger. */
 export const INDUCTION_WRONG_RATE = 0.5;
+/**
+ * QW-3 (2026-12-31, arXiv:2612.48676): minimum distinct failure contexts for
+ * a proposal to count as RECURRING. A learned editor only beats a frozen
+ * editor when the feedback context recurs; below this the editor-LLM spend
+ * is deferred (budget-priority signal, never a hard block on the proposal).
+ */
+export const INDUCTION_RECURRENCE_CONTEXTS = 2;
 /** Max induction proposal files per skill in the candidates dir (cap law). */
 export const INDUCTION_MAX_PROPOSALS_PER_SKILL = 3;
 
@@ -46,6 +53,15 @@ export type InductionEvidence = {
   consecutiveStreak: number;
   /** (wrong + missed) / windowSize — 0 when the window is empty. */
   wrongRate: number;
+  /**
+   * QW-3 (2026-12-31, arXiv:2612.48676): distinct contextKeys among the
+   * window's wrong/missed records. Records without a contextKey each count
+   * as their own context — unknown is not evidence of same-context, so the
+   * recurrence gate only defers editor-LLM spend when the data positively
+   * shows a single-context failure streak (legacy data fails open toward
+   * spending).
+   */
+  distinctFailureContexts: number;
 };
 
 export type InductionProposal = {
@@ -56,6 +72,15 @@ export type InductionProposal = {
   status: string;
   triggers: InductionTriggerReason[];
   evidence: InductionEvidence;
+  /**
+   * QW-3 (2026-12-31, arXiv:2612.48676): recurrence verdict — true when the
+   * failing invocations span at least INDUCTION_RECURRENCE_CONTEXTS distinct
+   * contexts. The editor-LLM budget gate: consumers skip the learned-editor
+   * spend on non-recurring proposals (single-context streaks are
+   * context-specific noise) and keep them for heuristic-only handling.
+   * Budget-priority signal, not a hard block — the proposal still emits.
+   */
+  recurring: boolean;
   suggestedAction: "induce-refinement";
   rationale: string;
 };
@@ -63,7 +88,13 @@ export type InductionProposal = {
 export type InductionSweepReport = {
   scanned: number;
   proposalsEmitted: number;
-  proposals: Array<{ skillName: string; triggers: InductionTriggerReason[]; file: string }>;
+  proposals: Array<{
+    skillName: string;
+    triggers: InductionTriggerReason[];
+    /** QW-3 (arXiv:2612.48676): recurrence verdict for the editor-LLM budget gate. */
+    recurring: boolean;
+    file: string;
+  }>;
 };
 
 /** Sanitize a skill name for a filename (safeTrajectorySessionFileName precedent,
@@ -97,6 +128,21 @@ export function aggregateEvidence(usageLog: ReadonlyArray<SkillUsageRecord>): In
     if (outcome === "wrong" || outcome === "missed") consecutiveStreak++;
     else break;
   }
+  // QW-3 (2026-12-31, arXiv:2612.48676): recurrence measurement — distinct
+  // contexts among the window's failing records. Unkeyed (legacy) failures
+  // each count as their own context, so only a positive single-context
+  // streak can defer editor-LLM spend.
+  const failureContexts = new Set<string>();
+  let unkeyedFailures = 0;
+  for (const record of window) {
+    if (record.invocationOutcome === "wrong" || record.invocationOutcome === "missed") {
+      if (record.contextKey) {
+        failureContexts.add(record.contextKey);
+      } else {
+        unkeyedFailures += 1;
+      }
+    }
+  }
   const wrongRate = window.length === 0 ? 0 : (wrongCount + missedCount) / window.length;
   return {
     windowSize: window.length,
@@ -106,6 +152,7 @@ export function aggregateEvidence(usageLog: ReadonlyArray<SkillUsageRecord>): In
     correctCount,
     consecutiveStreak,
     wrongRate,
+    distinctFailureContexts: failureContexts.size + unkeyedFailures,
   };
 }
 
@@ -125,6 +172,26 @@ export function evaluateTriggers(evidence: InductionEvidence): InductionTriggerR
   return triggers;
 }
 
+/**
+ * QW-3 (2026-12-31, arXiv:2612.48676): finite-budget RSI recurrence gate —
+ * the decision an editor-LLM consumer must consult BEFORE spending a
+ * learned-editor call on an induction proposal. A learned editor only beats
+ * a frozen editor when the feedback context recurs; a failure streak
+ * confined to one context is context-specific noise, so the spend is
+ * deferred there. Sufficient-not-necessary: a budget-priority signal,
+ * never a hard block — non-recurring proposals stay on disk for
+ * heuristic-only or later handling.
+ */
+export function recurrenceBudgetDecision(evidence: { distinctFailureContexts: number }): {
+  spendEditorLlm: boolean;
+  reason: "recurring-failure-contexts" | "single-context-failure-streak";
+} {
+  if (evidence.distinctFailureContexts >= INDUCTION_RECURRENCE_CONTEXTS) {
+    return { spendEditorLlm: true, reason: "recurring-failure-contexts" };
+  }
+  return { spendEditorLlm: false, reason: "single-context-failure-streak" };
+}
+
 /** Build the data-only proposal artifact. Pure: fixed rationale template, no
  *  timestamps anywhere; candidateId hashes the evidence (stable re-runs). */
 export function buildProposal(
@@ -140,6 +207,7 @@ export function buildProposal(
     status: entry.status,
     triggers,
     evidence,
+    recurring: evidence.distinctFailureContexts >= INDUCTION_RECURRENCE_CONTEXTS,
     suggestedAction: "induce-refinement",
     rationale:
       `Skill "${entry.name}" shows repeated failing invocations: trailing wrong/missed ` +
@@ -194,7 +262,12 @@ export async function runInductionSweep(
     await fsp.mkdir(dir, { recursive: true });
     await fsp.writeFile(path.join(dir, fileName), `${JSON.stringify(proposal, null, 2)}\n`, "utf8");
     existing.push(fileName);
-    proposals.push({ skillName: entry.name, triggers, file: fileName });
+    proposals.push({
+      skillName: entry.name,
+      triggers,
+      recurring: proposal.recurring,
+      file: fileName,
+    });
   }
   return {
     scanned: entries.length,

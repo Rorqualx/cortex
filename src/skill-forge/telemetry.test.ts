@@ -147,6 +147,36 @@ describe("skill-forge telemetry", () => {
     expect(used.lastPoolSize).toBe(2);
   });
 
+  it("usage stamps the QW-3 invoke-time contextKey onto the record", async () => {
+    const used = await recordSkillUsage({
+      name: "ctx",
+      poolSize: 1,
+      contextKey: "sess-42",
+      env: env(),
+    });
+    expect(used.usageLog?.[0]?.contextKey).toBe("sess-42");
+    // Omitting the key keeps the legacy record shape.
+    const bare = await recordSkillUsage({ name: "ctx", poolSize: 1, env: env() });
+    expect(bare.usageLog?.[1]?.contextKey).toBeUndefined();
+  });
+
+  it("outcome stamping never clobbers the contextKey (QW-3)", async () => {
+    await recordSkillUsage({
+      name: "ctx-outcome",
+      poolSize: 1,
+      contextKey: "sess-7",
+      env: env(),
+    });
+    const stamped = await recordSkillUsageOutcome({
+      name: "ctx-outcome",
+      taskSucceeded: false,
+      invocationOutcome: "wrong",
+      env: env(),
+    });
+    expect(stamped?.usageLog?.[0]?.contextKey).toBe("sess-7");
+    expect(stamped?.usageLog?.[0]?.invocationOutcome).toBe("wrong");
+  });
+
   it("usage honors an explicit poolSize override and caps the usage log", async () => {
     const used = await recordSkillUsage({ name: "cap", poolSize: 5, env: env() });
     for (let i = 0; i < USAGE_LOG_MAX_RECORDS + 3; i += 1) {

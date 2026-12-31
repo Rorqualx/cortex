@@ -23,6 +23,15 @@ export type SkillUsageRecord = {
   taskSucceeded?: boolean;
   /** Stamped post-run (needs a judge or heuristics; may stay absent). */
   invocationOutcome?: SkillInvocationOutcome;
+  /**
+   * QW-3 (2026-12-31, arXiv:2612.48676): invoke-time context fingerprint —
+   * session id is the zero-cost option; a cheap task fingerprint works too.
+   * Recurrence (the same skill failing across DISTINCT contexts) is the
+   * finite-budget signal that gates editor-LLM spend in the induction lane;
+   * a failure streak confined to one context is context-specific noise.
+   * Absent on legacy records; readers treat absent as unknown context.
+   */
+  contextKey?: string;
 };
 
 /** Cap on per-skill usage records kept (drops oldest first). */
@@ -267,6 +276,13 @@ export async function recordSkillUsage(params: {
   now?: Date;
   /** Override the pool-size snapshot (tests/backfill); defaults to counting entries. */
   poolSize?: number;
+  /**
+   * QW-3 (2026-12-31, arXiv:2612.48676): invoke-time context fingerprint
+   * (session id or cheap task fingerprint), stamped onto the usage record.
+   * Optional — absent keeps the legacy record shape; the outcome merge in
+   * recordSkillUsageOutcome never touches this field.
+   */
+  contextKey?: string;
   env?: NodeJS.ProcessEnv;
 }): Promise<SkillTelemetryEntry> {
   const existing = await readTelemetry({ name: params.name, env: params.env });
@@ -284,7 +300,12 @@ export async function recordSkillUsage(params: {
   // captured at invoke time. Count after write so the pool includes this skill.
   const poolSize =
     params.poolSize ?? (await listTelemetryEntries(params.env ?? process.env)).length;
-  const entry = appendUsageRecord(base, { at: now, poolSize });
+  const entry = appendUsageRecord(
+    base,
+    params.contextKey
+      ? { at: now, poolSize, contextKey: params.contextKey }
+      : { at: now, poolSize },
+  );
   const stamped: SkillTelemetryEntry = { ...entry, lastPoolSize: poolSize };
   await writeTelemetry({ entry: stamped, env: params.env });
   return stamped;
