@@ -37,6 +37,11 @@ import {
   type Signals,
   tokenize,
 } from "./scoring.js";
+import {
+  DEFAULT_INTENT_TIER_BUDGETS,
+  selectWithTierBudgets,
+  type TierBudgetSplit,
+} from "./tier-budget.js";
 
 // ---------------------------------------------------------------------------
 // SCM Query-Intent Router (arXiv:2607.19096 — Structured Contextual Memory)
@@ -332,6 +337,19 @@ export type RetrievalConfig = {
    * 2000 for a 2K-token budget.
    */
   maxInjectedTokens?: number;
+  /**
+   * ARCH-2 (0f708fae): When true, allocate the selection count between the
+   * episodic (l2/typed) and long-term (longterm/longterm-typed/insight)
+   * tier groups by query intent (OmniDelta-inspired, arXiv:2607.25669).
+   * The total topK is preserved; only the tier mix changes. Default false
+   * (opt-in). Env arm: OPENCLAW_MEMORY_L3_TIER_BUDGET=1.
+   */
+  tierBudgetAllocation?: boolean;
+  /**
+   * Per-intent overrides of the default tier budget split table. Absent
+   * intents fall back to DEFAULT_INTENT_TIER_BUDGETS.
+   */
+  tierBudgetPresets?: Partial<Record<QueryIntent, TierBudgetSplit>>;
 };
 
 export const DEFAULT_RETRIEVAL_CONFIG: RetrievalConfig = {
@@ -1364,6 +1382,20 @@ export async function retrieveTopK(params: {
     });
   }
 
+  // -----------------------------------------------------------------
+  // ARCH-2 (0f708fae): query-aware tier budget allocation — Seam 1
+  // -----------------------------------------------------------------
+  // OmniDelta-inspired intent-driven budget redistribution between the
+  // episodic (l2/typed) and long-term (longterm/longterm-typed/insight)
+  // groups of the scored pool. Total count is preserved; only the mix
+  // changes. Opt-in via config field or env arm (evidenceDrill precedent);
+  // default off → both branches below are identical to the legacy path.
+  const tierBudgetOn =
+    retConfig.tierBudgetAllocation ?? process.env.OPENCLAW_MEMORY_L3_TIER_BUDGET === "1";
+  const tierSplit = tierBudgetOn
+    ? (retConfig.tierBudgetPresets?.[queryIntent] ?? DEFAULT_INTENT_TIER_BUDGETS[queryIntent])
+    : null;
+
   let result: RetrievedFact[];
   if (retConfig.useSubmodularSelect) {
     result = submodularSelect(
@@ -1374,6 +1406,8 @@ export async function retrieveTopK(params: {
       retConfig.submodularCoverageWeight,
       retConfig.submodularTokenBudget,
     );
+  } else if (tierSplit) {
+    result = selectWithTierBudgets(scored, (pool, k) => pool.slice(0, k), topK, tierSplit);
   } else {
     result = scored.slice(0, topK);
   }
