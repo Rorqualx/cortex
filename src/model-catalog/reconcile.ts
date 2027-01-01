@@ -60,41 +60,89 @@ export function reconcileProviderModels(
   return { ok: true, added, deprecated, activeCount: liveIds.length };
 }
 
-/** Minimal capability metadata used to score a replacement, from merged catalog. */
+/**
+ * Minimal capability metadata used to score a replacement, from merged catalog.
+ * `input` carries the modalities the model accepts (text/image/audio/video) as
+ * a plain string set, when known — unknown modalities on either side never
+ * influence scoring.
+ */
 export type ReplacementCandidate = {
   provider: string;
   id: string;
   reasoning?: boolean;
   contextWindow?: number;
   costInput?: number;
+  input?: ReadonlySet<string>;
 };
+
+/** Score tuple: lower wins. Component order documented on scoreCandidate. */
+type ReplacementScore = [number, number, number, number, number, string];
 
 function scoreCandidate(
   deprecated: ReplacementCandidate,
   candidate: ReplacementCandidate,
   defaultModelId: string | undefined,
-): [number, number, number, number, string] {
-  // Lower tuples win. Order: reasoning parity, context closeness, cost
-  // closeness, default-model preference, then id for determinism.
+): ReplacementScore {
+  // Lower tuples win. Order: input-modality rank, reasoning parity, context
+  // closeness, cost closeness, default-model preference, then id for
+  // determinism. The modality rank is first so a survivor that verifiably
+  // keeps the deprecated model's non-text inputs (image/audio/video) always
+  // beats a text-only one, even when the text-only model is otherwise "nearer"
+  // — the Jan-2027 OpenAI removals route realtime/audio pins onto the
+  // gpt-6-luna family, and a cost-scoped text twin must not win that lane.
+  const modalityRank = inputModalityRank(deprecated, candidate);
   const reasoningMismatch =
     (candidate.reasoning ?? false) === (deprecated.reasoning ?? false) ? 0 : 1;
   const ctxDelta = Math.abs((candidate.contextWindow ?? 0) - (deprecated.contextWindow ?? 0));
   const costDelta = Math.abs((candidate.costInput ?? 0) - (deprecated.costInput ?? 0));
   const defaultPreference = defaultModelId && candidate.id === defaultModelId ? 0 : 1;
-  return [reasoningMismatch, ctxDelta, costDelta, defaultPreference, candidate.id];
+  return [modalityRank, reasoningMismatch, ctxDelta, costDelta, defaultPreference, candidate.id];
 }
 
-function compareScores(
-  a: [number, number, number, number, string],
-  b: [number, number, number, number, string],
+/**
+ * Input-modality compatibility rank for one candidate (lower wins):
+ *   0 — every non-text modality the deprecated model accepted is verifiably
+ *       kept by the candidate (or the deprecated model had none recorded);
+ *   1 — unverifiable: the candidate declares no input modalities, so keeping
+ *       e.g. an audio/realtime or vision pin on it cannot be confirmed;
+ *   2 — definite drop: the candidate is known not to accept a non-text
+ *       modality the deprecated model did (e.g. an audio pin repointed at a
+ *       text-only survivor).
+ *
+ * Candidates without declared modalities therefore rank above known
+ * incompatible ones but below verifiably compatible ones; when the deprecated
+ * model's modalities are unknown the rank is uniformly 0 and legacy scoring
+ * decides unchanged.
+ */
+function inputModalityRank(
+  deprecated: ReplacementCandidate,
+  candidate: ReplacementCandidate,
 ): number {
-  for (let i = 0; i < 4; i += 1) {
+  const from = deprecated.input;
+  if (!from || from.size === 0) {
+    return 0;
+  }
+  const to = candidate.input;
+  if (!to) {
+    return 1;
+  }
+  let worst = 0;
+  for (const modality of from) {
+    if (modality !== "text" && !to.has(modality)) {
+      worst = 2;
+    }
+  }
+  return worst;
+}
+
+function compareScores(a: ReplacementScore, b: ReplacementScore): number {
+  for (let i = 0; i < 5; i += 1) {
     const delta = (a[i] as number) - (b[i] as number);
     if (delta !== 0) {
       return delta;
     }
   }
-  return a[4].localeCompare(b[4]);
+  return a[5].localeCompare(b[5]);
 }
 
 /**

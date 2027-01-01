@@ -52,12 +52,28 @@ export function buildProviderIndexInputCaps(index: ProviderIndexLike): ModelInpu
   return caps;
 }
 
+/** Human label for a dropped non-text input modality. */
+function modalityDropLabel(modality: string): string {
+  switch (modality) {
+    case "image":
+      return "vision capability";
+    case "audio":
+      return "audio input";
+    case "video":
+      return "video input";
+    default:
+      return `${modality} input`;
+  }
+}
+
 /**
- * Warning note for reassignments that silently drop image input: the pinned
- * (deprecated) model accepted images while the replacement is text-only.
- * Null when the swap keeps vision, either side is unknown, or nothing survives.
+ * Warning note for reassignments that silently drop a non-text input modality:
+ * the pinned (deprecated) model accepted image/audio/video input while the
+ * replacement does not (e.g. a realtime/audio pin rewritten onto a text-only
+ * survivor). Null when the swap keeps every modality, either side is unknown,
+ * or nothing survives.
  */
-export function visionDropNote(
+export function modalityDropNote(
   action: {
     binding: { kind: string; ref: { provider: string; modelId: string } };
     outcome: "rewrite" | "clear";
@@ -74,10 +90,13 @@ export function visionDropNote(
   if (!fromCaps || !toCaps) {
     return null;
   }
-  if (!fromCaps.has("image") || toCaps.has("image")) {
+  const dropped = [...fromCaps].filter((m) => m !== "text" && !toCaps.has(m));
+  if (dropped.length === 0) {
     return null;
   }
-  return `${modelId} accepts images but ${action.replacementModelId} is text-only — this reassignment silently drops vision capability`;
+  const inputList = dropped.join("/");
+  const labelList = dropped.map(modalityDropLabel).join(" and ");
+  return `${modelId} accepts ${inputList} input but ${action.replacementModelId} does not — this reassignment silently drops ${labelList}`;
 }
 
 async function loadInputCaps(): Promise<ModelInputCaps> {
@@ -163,13 +182,13 @@ export const MODEL_DEPRECATION_HEALTH_CHECK: HealthCheck = {
     const caps = await loadInputCaps();
     const upgrades = await loadSilentUpgrades();
     return plan.actions.map((action) => {
-      const note = visionDropNote(action, caps);
+      const note = modalityDropNote(action, caps);
       const swapNote = serveSwapNote(action, upgrades);
       const base =
         action.outcome === "rewrite"
           ? `Pinned to a deprecated or superseded model; reassign ${describeReassignment(action)}.`
           : `Pinned to a deprecated model with no replacement: ${describeReassignment(action)}.`;
-      // A vision-dropping or serve-swapped pin deserves operator visibility
+      // A modality-dropping or serve-swapped pin deserves operator visibility
       // even for aliases, which otherwise report as info-only.
       const notes = [note, swapNote].filter((n): n is string => n !== null);
       return {
@@ -244,7 +263,7 @@ export const MODEL_DEPRECATION_HEALTH_CHECK: HealthCheck = {
     const caps = await loadInputCaps();
     const upgrades = await loadSilentUpgrades();
     for (const action of plan.actions) {
-      for (const note of [visionDropNote(action, caps), serveSwapNote(action, upgrades)]) {
+      for (const note of [modalityDropNote(action, caps), serveSwapNote(action, upgrades)]) {
         if (note !== null) {
           changes.push(`${describeReassignment(action)} — ${note}`);
         }

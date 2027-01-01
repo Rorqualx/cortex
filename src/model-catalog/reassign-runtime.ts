@@ -56,6 +56,7 @@ function toCandidate(entry: ModelCatalogEntry): ReplacementCandidate {
     id: entry.id,
     ...(entry.reasoning !== undefined ? { reasoning: entry.reasoning } : {}),
     ...(entry.contextWindow !== undefined ? { contextWindow: entry.contextWindow } : {}),
+    ...(entry.input !== undefined ? { input: new Set<string>(entry.input) } : {}),
   };
 }
 
@@ -150,17 +151,42 @@ export async function buildRuntimeReassignmentPlan(
   // Also collect pre-announced deprecations from the provider-index preview catalog
   // (pre-install discovery data; models here may not yet be in the runtime catalog).
   const providerIndexReplacements: DeprecatedReplacement[] = [];
+  // Capability hints (input modalities, reasoning, context window) for models
+  // discovery flagged deprecated. The merged runtime catalog filters vanished
+  // entries out, so the provider index is often the last place their input
+  // modalities (image, audio, realtime lanes) are still recorded; without these
+  // hints the planner falls back to the provider-default preference and can
+  // pick a modality-incompatible survivor (e.g. a text-only model for an
+  // audio/realtime pin). Advisory only — missing rows degrade to legacy scoring.
+  const providerIndexDeprecatedMeta = new Map<string, ReplacementCandidate>();
   try {
     const index = loadOpenClawProviderIndex();
     if (index) {
+      const deprecatedKeys = new Set(
+        deprecated.map(
+          (row) =>
+            `${normalizeModelCatalogProviderId(row.provider)}/${row.modelId.trim().toLowerCase()}`,
+        ),
+      );
       for (const provider of Object.values(index.providers)) {
         if (!provider.previewCatalog) continue;
+        const providerId = normalizeModelCatalogProviderId(provider.id);
         for (const model of provider.previewCatalog.models) {
           if (model.status === "deprecated" && model.replacedBy) {
             providerIndexReplacements.push({
               provider: provider.id,
               deprecatedModelId: model.id,
               replacementModelId: model.replacedBy,
+            });
+          }
+          const metaKey = `${providerId}/${model.id.trim().toLowerCase()}`;
+          if (deprecatedKeys.has(metaKey)) {
+            providerIndexDeprecatedMeta.set(metaKey, {
+              provider: providerId,
+              id: model.id,
+              ...(model.reasoning !== undefined ? { reasoning: model.reasoning } : {}),
+              ...(model.contextWindow !== undefined ? { contextWindow: model.contextWindow } : {}),
+              ...(model.input !== undefined ? { input: new Set<string>(model.input) } : {}),
             });
           }
         }
@@ -194,6 +220,7 @@ export async function buildRuntimeReassignmentPlan(
   const deprecatedReplacements = buildReplacementDecisions({
     deprecated: deprecated.map((row) => ({ provider: row.provider, modelId: row.modelId })),
     candidates,
+    deprecatedMeta: providerIndexDeprecatedMeta,
     defaultModelByProvider: new Map([[defaultRef.provider, defaultRef.model]]),
   });
   // Silent upgrades repoint the superseded id directly onto its served id.

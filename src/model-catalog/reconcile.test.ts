@@ -126,4 +126,165 @@ describe("pickReplacementModel", () => {
     });
     expect(pick).toBe("glm-b");
   });
+
+  // Modality parity ranks above reasoning/context/cost: a survivor that keeps
+  // the deprecated model's non-text inputs always wins the lane.
+  it("prefers a modality-preserving survivor over a nearer text-only twin", () => {
+    const pick = pickReplacementModel({
+      deprecated: {
+        provider: "zai",
+        id: "glm-old-realtime",
+        reasoning: false,
+        contextWindow: 128_000,
+        costInput: 0.5,
+        input: new Set(["text", "audio"]),
+      },
+      candidates: [
+        // Text-only twin: perfect legacy axes (reasoning parity, exact context
+        // and cost) — must lose to the audio-capable survivor.
+        {
+          provider: "zai",
+          id: "glm-twin",
+          reasoning: false,
+          contextWindow: 128_000,
+          costInput: 0.5,
+          input: new Set(["text"]),
+        },
+        {
+          provider: "zai",
+          id: "glm-realtime",
+          reasoning: false,
+          contextWindow: 128_000,
+          costInput: 0.6,
+          input: new Set(["text", "audio"]),
+        },
+      ],
+    });
+    expect(pick).toBe("glm-realtime");
+  });
+
+  it("keeps vision-capable survivors ranked above text-only ones", () => {
+    const pick = pickReplacementModel({
+      deprecated: {
+        provider: "zai",
+        id: "glm-old-vision",
+        reasoning: false,
+        contextWindow: 128_000,
+        input: new Set(["text", "image"]),
+      },
+      candidates: [
+        { provider: "zai", id: "glm-text", reasoning: false, contextWindow: 128_000 },
+        {
+          provider: "zai",
+          id: "glm-vision",
+          reasoning: true,
+          contextWindow: 200_000,
+          input: new Set(["text", "image"]),
+        },
+      ],
+    });
+    expect(pick).toBe("glm-vision");
+  });
+
+  it("keeps legacy scoring when the deprecated model's modalities are unknown", () => {
+    const pick = pickReplacementModel({
+      deprecated: {
+        provider: "zai",
+        id: "glm-old",
+        reasoning: false,
+        contextWindow: 128_000,
+        costInput: 0.5,
+      },
+      candidates: [
+        {
+          provider: "zai",
+          id: "glm-twin",
+          reasoning: false,
+          contextWindow: 128_000,
+          costInput: 0.5,
+        },
+        {
+          provider: "zai",
+          id: "glm-audio",
+          reasoning: false,
+          contextWindow: 128_000,
+          costInput: 0.9,
+          input: new Set(["text", "audio"]),
+        },
+      ],
+    });
+    expect(pick).toBe("glm-twin");
+  });
+
+  it("ranks unverifiable candidates between compatible and incompatible ones", () => {
+    const deprecated = {
+      provider: "zai",
+      id: "glm-old-audio",
+      reasoning: false,
+      contextWindow: 128_000,
+      costInput: 0.5,
+      input: new Set(["text", "audio"]),
+    };
+    // Known-compatible beats unverifiable even at a legacy-scoring cost.
+    expect(
+      pickReplacementModel({
+        deprecated,
+        candidates: [
+          {
+            provider: "zai",
+            id: "glm-unknown",
+            reasoning: false,
+            contextWindow: 128_000,
+            costInput: 0.5,
+          },
+          {
+            provider: "zai",
+            id: "glm-audio",
+            reasoning: false,
+            contextWindow: 128_000,
+            costInput: 0.9,
+            input: new Set(["text", "audio"]),
+          },
+        ],
+      }),
+    ).toBe("glm-audio");
+    // Unverifiable beats a known text-only dropper.
+    expect(
+      pickReplacementModel({
+        deprecated,
+        candidates: [
+          {
+            provider: "zai",
+            id: "glm-unknown",
+            reasoning: false,
+            contextWindow: 128_000,
+            costInput: 0.5,
+          },
+          {
+            provider: "zai",
+            id: "glm-text",
+            reasoning: false,
+            contextWindow: 128_000,
+            costInput: 0.5,
+            input: new Set(["text"]),
+          },
+        ],
+      }),
+    ).toBe("glm-unknown");
+    // With no compatible survivor, an unverifiable sole survivor is still returned.
+    expect(
+      pickReplacementModel({
+        deprecated,
+        candidates: [
+          {
+            provider: "zai",
+            id: "glm-twin",
+            reasoning: false,
+            contextWindow: 128_000,
+            costInput: 0.5,
+          },
+        ],
+      }),
+    ).toBe("glm-twin");
+  });
 });

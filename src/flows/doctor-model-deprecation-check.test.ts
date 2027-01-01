@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { loadOpenClawProviderIndex } from "../model-catalog/provider-index/index.js";
 import {
   buildProviderIndexInputCaps,
+  modalityDropNote,
   serveSwapNote,
-  visionDropNote,
 } from "./doctor-model-deprecation-check.js";
 
 const CAPS = buildProviderIndexInputCaps({
@@ -39,9 +39,9 @@ describe("buildProviderIndexInputCaps", () => {
   });
 });
 
-describe("visionDropNote", () => {
+describe("modalityDropNote", () => {
   it("warns when a text-only replacement silently drops image input", () => {
-    const note = visionDropNote(
+    const note = modalityDropNote(
       rewriteAction("deepseek", "deepseek-v4-flash-vision-exp", "deepseek-flash"),
       CAPS,
     );
@@ -50,16 +50,61 @@ describe("visionDropNote", () => {
     expect(note).toContain("drops vision capability");
   });
 
+  it("warns when a text-only replacement silently drops audio input (realtime lane)", () => {
+    // NOTE: Map ignores a second constructor argument — spread CAPS entries
+    // first, then the additions, or the lookup keys silently go missing.
+    const caps = new Map<string, ReadonlySet<string>>([
+      ...CAPS,
+      ["deepseek/deepseek-realtime-old", new Set(["text", "audio"])],
+    ]);
+    const note = modalityDropNote(
+      rewriteAction("deepseek", "deepseek-realtime-old", "deepseek-flash"),
+      caps,
+    );
+    expect(note).toContain("deepseek-realtime-old");
+    expect(note).toContain("audio input");
+  });
+
+  it("stays silent when the replacement keeps audio input", () => {
+    const caps = new Map<string, ReadonlySet<string>>([
+      ...CAPS,
+      ["deepseek/deepseek-realtime-old", new Set(["text", "audio"])],
+      ["deepseek/deepseek-realtime-new", new Set(["text", "audio"])],
+    ]);
+    expect(
+      modalityDropNote(
+        rewriteAction("deepseek", "deepseek-realtime-old", "deepseek-realtime-new"),
+        caps,
+      ),
+    ).toBeNull();
+  });
+
+  it("lists every dropped modality when a swap loses image and audio at once", () => {
+    const caps = new Map<string, ReadonlySet<string>>([
+      ...CAPS,
+      ["deepseek/omni-old", new Set(["text", "image", "audio"])],
+    ]);
+    const note = modalityDropNote(rewriteAction("deepseek", "omni-old", "deepseek-flash"), caps);
+    expect(note).toContain("image");
+    expect(note).toContain("audio");
+    expect(note).toContain("drops vision capability and audio input");
+  });
+
   it("stays silent when both sides are text-only", () => {
     expect(
-      visionDropNote(rewriteAction("deepseek", "deepseek-v4-flash", "deepseek-flash"), CAPS),
+      modalityDropNote(rewriteAction("deepseek", "deepseek-v4-flash", "deepseek-flash"), CAPS),
     ).toBeNull();
   });
 
   it("stays silent when the replacement also accepts images", () => {
-    const withVisionKeep = new Map(CAPS, [["deepseek/vision-keep", new Set(["text", "image"])]]);
+    // Spread CAPS first: a second Map constructor argument is ignored, which
+    // made the earlier form of this test pass vacuously (missing lookup key).
+    const withVisionKeep = new Map<string, ReadonlySet<string>>([
+      ...CAPS,
+      ["deepseek/vision-keep", new Set(["text", "image"])],
+    ]);
     expect(
-      visionDropNote(
+      modalityDropNote(
         rewriteAction("deepseek", "deepseek-v4-flash-vision-exp", "vision-keep"),
         withVisionKeep,
       ),
@@ -68,10 +113,10 @@ describe("visionDropNote", () => {
 
   it("stays silent when either side is unknown or the pin is cleared", () => {
     expect(
-      visionDropNote(rewriteAction("deepseek", "unknown-model", "deepseek-flash"), CAPS),
+      modalityDropNote(rewriteAction("deepseek", "unknown-model", "deepseek-flash"), CAPS),
     ).toBeNull();
     expect(
-      visionDropNote(
+      modalityDropNote(
         {
           binding: {
             kind: "alias",
@@ -93,7 +138,7 @@ describe("visionDropNote", () => {
   it("stays silent for the live provider index: retired vision alias -> deepseek-flash (V4.1 keeps vision)", () => {
     const liveCaps = buildProviderIndexInputCaps(loadOpenClawProviderIndex());
     expect(
-      visionDropNote(
+      modalityDropNote(
         rewriteAction("deepseek", "deepseek-v4-flash-vision-exp", "deepseek-flash"),
         liveCaps,
       ),
