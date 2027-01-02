@@ -1,6 +1,9 @@
 // Covers the workboard.research.stage RPC — the load-bearing contract between the
 // Deep Pipeline cron and the nightly Implementation cron (implement → ready flip),
 // plus its guards (category, no forward-skip, validation).
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createWorkboardGatewayHandlers } from "./api.js";
 import type { WorkboardKeyedStore } from "./persistence-types.js";
@@ -82,6 +85,103 @@ describe("workboard.research.stage RPC", () => {
       } as never)) as StageResult;
       expect(res.card.metadata?.research?.stage).toBe("implement");
       expect(res.card.status).toBe("ready");
+    } finally {
+      close();
+    }
+  });
+
+  it("keeps the legacy fallback: no design doc resolves, still flips to ready", async () => {
+    const { store, handlers, close } = openHandlers();
+    try {
+      const card = await makeCard(store, "long-horizon", "review");
+      const reportsDir = await fs.mkdtemp(path.join(os.tmpdir(), "wb-stage-"));
+      const res = (await handlers["workboard.research.stage"]!({
+        id: card.id,
+        stage: "implement",
+        reportsDir,
+      } as never)) as StageResult;
+      expect(res.card.status).toBe("ready");
+    } finally {
+      close();
+    }
+  });
+
+  it("flips to ready at implement when the design doc satisfies the contract", async () => {
+    const { store, handlers, close } = openHandlers();
+    try {
+      const card = await makeCard(store, "architecture", "review");
+      const reportsDir = await fs.mkdtemp(path.join(os.tmpdir(), "wb-stage-"));
+      const docPath = path.join(reportsDir, "lab", "2026-07-01_" + card.id + ".md");
+      await fs.mkdir(path.dirname(docPath), { recursive: true });
+      await fs.writeFile(
+        docPath,
+        [
+          "# ARCH-2 card",
+          "## Goal",
+          "g",
+          "## Approach",
+          "a",
+          "## Files touched",
+          "f",
+          "## Test plan",
+          "t",
+        ].join("\n"),
+        "utf-8",
+      );
+      const res = (await handlers["workboard.research.stage"]!({
+        id: card.id,
+        stage: "implement",
+        reportsDir,
+      } as never)) as StageResult & {
+        card: { metadata?: { research?: { designDocPath?: string } } };
+      };
+      expect(res.card.status).toBe("ready");
+      expect(res.card.metadata?.research?.designDocPath).toBe(docPath);
+    } finally {
+      close();
+    }
+  });
+
+  it("walks a card back to design at implement when the design doc misses sections", async () => {
+    const { store, handlers, close } = openHandlers();
+    try {
+      const card = await makeCard(store, "architecture", "review");
+      const reportsDir = await fs.mkdtemp(path.join(os.tmpdir(), "wb-stage-"));
+      const docPath = path.join(reportsDir, "lab", "2026-07-01_" + card.id + ".md");
+      await fs.mkdir(path.dirname(docPath), { recursive: true });
+      await fs.writeFile(docPath, "# Probe notes\n## Evidence\nprobe held\n", "utf-8");
+      const res = (await handlers["workboard.research.stage"]!({
+        id: card.id,
+        stage: "implement",
+        reportsDir,
+      } as never)) as StageResult;
+      expect(res.card.metadata?.research?.stage).toBe("design");
+      // The card was created in backlog; the walk-back must not queue it.
+      expect(res.card.status).toBe("backlog");
+      const log = (res.card.metadata?.research?.stageLog ?? []) as Array<{ note?: string }>;
+      expect(log.at(-1)?.note).toMatch(/design-doc gate: missing \[goal, approach, files\]/);
+    } finally {
+      close();
+    }
+  });
+
+  it("persists designDocPath when the design stage completes (design -> plan)", async () => {
+    const { store, handlers, close } = openHandlers();
+    try {
+      const card = await makeCard(store, "long-horizon", "design");
+      const reportsDir = await fs.mkdtemp(path.join(os.tmpdir(), "wb-stage-"));
+      const docPath = path.join(reportsDir, "lab", "2026-07-01_" + card.id + ".md");
+      await fs.mkdir(path.dirname(docPath), { recursive: true });
+      await fs.writeFile(docPath, "# design notes\n", "utf-8");
+      const res = (await handlers["workboard.research.stage"]!({
+        id: card.id,
+        stage: "plan",
+        reportsDir,
+      } as never)) as StageResult & {
+        card: { metadata?: { research?: { designDocPath?: string } } };
+      };
+      expect(res.card.metadata?.research?.stage).toBe("plan");
+      expect(res.card.metadata?.research?.designDocPath).toBe(docPath);
     } finally {
       close();
     }

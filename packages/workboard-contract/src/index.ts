@@ -460,6 +460,14 @@ export type WorkboardResearchMeta = {
   /** Operator edited this card; re-sync must preserve status/assignee/nextSteps. */
   userTouched?: boolean;
   /**
+   * Latest resolved lab design doc for the deep pipeline
+   * (`memory/reports/lab/<cycleDate>_<cardId>.md`), persisted when the design
+   * stage completes and re-stamped at the implement flip. Consumed by the
+   * design-doc contract gate (see src/workboard/design-doc-gate.ts) and by the
+   * 06:00 Implementation cron, which lands the card from this doc.
+   */
+  designDocPath?: string;
+  /**
    * Checkpoint-preservation gate (RSIBench-Data, arXiv:2607.25886):
    * baseline metric captured before the probe stage ran. When present,
    * advancing from `probe` to `test` requires `probeResult` to beat this

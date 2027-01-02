@@ -1315,6 +1315,12 @@ function normalizeResearchMeta(
     stageLog: stageLog && stageLog.length > 0 ? stageLog : undefined,
     userTouched:
       typeof record.userTouched === "boolean" ? record.userTouched : fallback?.userTouched,
+    designDocPath: normalizeBoundedString(
+      record.designDocPath,
+      fallback?.designDocPath,
+      512,
+      "designDocPath",
+    ),
   };
 }
 

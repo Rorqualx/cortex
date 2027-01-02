@@ -2,6 +2,7 @@ import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { GatewayMethodHandler } from "../gateway/methods/descriptor.js";
+import { evaluateDesignDocGate, resolveDesignDocs } from "./design-doc-gate.js";
 import { DEFAULT_PROBE_PROMOTION_THRESHOLD, evaluateProbeGate } from "./probe-gate.js";
 /**
  * Workboard API — bridge from store to core gateway method registry.
@@ -337,6 +338,69 @@ export function createWorkboardGatewayHandlers(
           return { card: redactToken(walkedBack as unknown as Record<string, unknown>) };
         }
       }
+
+      // -----------------------------------------------------------------
+      // Design-doc contract gate (arXiv:2612.51150, finding 11)
+      // -----------------------------------------------------------------
+      // Reaching the implement stage flips the card to ready for the 06:00
+      // Implementation cron, which lands it from the lab design doc
+      // (memory/reports/lab/<cycleDate>_<cardId>.md). Before flipping,
+      // resolve the card docs (glob, falling back to the persisted
+      // research.designDocPath) and check the contract sections (goal /
+      // approach / files / test plan). A card that cannot satisfy the
+      // contract walks back to design with a stageLog note — the probe-gate
+      // shape above — instead of erroring. Legacy fallback: when no doc
+      // resolves at all, validation is skipped so pre-existing cards are not
+      // stranded. Quick-wins seeded ready by research-ingest carry no
+      // design doc and never reach this RPC (category guard above).
+      let designDocPath = research.designDocPath;
+      if (stage === "plan" || stage === "implement") {
+        const reportsDir =
+          typeof p.reportsDir === "string" && p.reportsDir.trim()
+            ? p.reportsDir.trim()
+            : resolveResearchReportsDir();
+        const docPaths = await resolveDesignDocs(reportsDir, card.id);
+        // Persist the latest doc when the design stage completes and at the
+        // implement flip, so the ready card carries its contract location.
+        if (docPaths.length > 0) {
+          designDocPath = docPaths[0];
+        }
+        if (stage === "implement") {
+          const gatePaths =
+            docPaths.length > 0 ? docPaths : research.designDocPath ? [research.designDocPath] : [];
+          if (gatePaths.length > 0) {
+            const contents = (
+              await Promise.all(
+                gatePaths.map((docPath) => fs.readFile(docPath, "utf-8").catch(() => null)),
+              )
+            ).filter((content): content is string => typeof content === "string");
+            if (contents.length > 0) {
+              const gate = evaluateDesignDocGate(contents);
+              if (!gate.ok) {
+                const missing = gate.missing.join(", ");
+                const walkBackLog = [
+                  ...(research.stageLog ?? []),
+                  {
+                    stage: "design" as const,
+                    at: Date.now(),
+                    note: (
+                      "design-doc gate: missing [" +
+                      missing +
+                      "] in lab docs, walked back to design"
+                    ).slice(0, 400),
+                  },
+                ];
+                const walkedBack = await s.update(id, {
+                  metadata: {
+                    research: { ...research, stage: "design" as const, stageLog: walkBackLog },
+                  },
+                });
+                return { card: redactToken(walkedBack as unknown as Record<string, unknown>) };
+              }
+            }
+          }
+        }
+      }
       const note =
         typeof p.note === "string" && p.note.trim() ? p.note.trim().slice(0, 400) : undefined;
       const stageLog = [
@@ -356,7 +420,14 @@ export function createWorkboardGatewayHandlers(
             : {};
       const updated = await s.update(id, {
         ...statusPatch,
-        metadata: { research: { ...research, stage, stageLog } },
+        metadata: {
+          research: {
+            ...research,
+            stage,
+            stageLog,
+            ...(designDocPath ? { designDocPath } : {}),
+          },
+        },
       });
       return { card: redactToken(updated as unknown as Record<string, unknown>) };
     },
