@@ -41,6 +41,14 @@ import { DatabaseSync } from "node:sqlite";
 // QW2 (2026-11-14): axis-counterfactual embedding drift helpers (pure,
 // side-effect-free module so tests import them directly).
 import { cosine, perturbTimeAxis, summarizeDrift } from "./axis-drift.mjs";
+// QW-C (2027-01-02): de-noised pre-side helpers for the position axis — same
+// denoiser the 2026-11-28 loss-attribution slice used (ambient tool/system
+// timestamps stripped so queue noise cannot dominate the position buckets).
+import {
+  denoisedTextFromLines,
+  POSITION_BUCKETS,
+  positionBucketForOffset,
+} from "./temporal-attribution.mjs";
 
 // Temporal-anchor regexes — MIRRORED from src/compression/temporal.ts with
 // the `g` flag added for extraction (keep in sync; all run in linear time).
@@ -203,6 +211,10 @@ const selectChunk = db.prepare("SELECT frontmatter, body FROM l3_l2_chunks WHERE
 const stats = new Map(CATEGORIES.map(({ name }) => [name, { survived: 0, total: 0 }]));
 // QW-A: aspectual-form stats, same shape (matched-pair survival per class).
 const aspectStats = new Map(ASPECT_CATEGORIES.map(({ name }) => [name, { survived: 0, total: 0 }]));
+// QW-C: per-position-bucket anchor survival on the de-noised pre side.
+const positionStats = new Map(
+  POSITION_BUCKETS.map((bucket) => [bucket, { survived: 0, total: 0 }]),
+);
 let chunksWithAspects = 0;
 const chunkRows = [];
 let unpaired = 0;
@@ -219,11 +231,11 @@ for (const file of archiveFiles) {
     continue;
   }
   let pre = "";
+  let denoisedPre = "";
   try {
     const raw = await readFile(path.join(archiveDir, file), "utf8");
-    pre = raw
-      .split(/\r?\n/)
-      .filter((l) => l.trim().length > 0)
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    pre = lines
       .map((l) => {
         try {
           return messageText(JSON.parse(l));
@@ -232,6 +244,7 @@ for (const file of archiveFiles) {
         }
       })
       .join("\n");
+    denoisedPre = denoisedTextFromLines(lines);
   } catch {
     unpaired += 1;
     continue;
@@ -286,6 +299,27 @@ for (const file of archiveFiles) {
         survived: chunkSurvived,
         total: chunkTotal,
       });
+    }
+  }
+  // QW-C (2027-01-02): within-chunk position axis on the DE-NOISED pre side.
+  // Position WITHIN chunk (first-occurrence offset over the de-noised chunk
+  // length), distinct from position within any single message: segmented
+  // compaction sees chunk text, so edge dilution shows up here. Survival is
+  // still substring presence in the same distilled post haystack. First
+  // occurrence keeps a repeated anchor attributable to where it entered the
+  // chunk; anchors the denoiser removed never reach this table.
+  if (denoisedPre.length > 0) {
+    const denoisedAnchors = extractAnchors(denoisedPre);
+    for (const set of denoisedAnchors.values()) {
+      for (const anchor of set) {
+        const bucket = positionBucketForOffset(denoisedPre.indexOf(anchor), denoisedPre.length);
+        if (!bucket) continue;
+        const s = positionStats.get(bucket);
+        s.total += 1;
+        if (post.includes(anchor)) {
+          s.survived += 1;
+        }
+      }
     }
   }
   // QW-A: aspectual matched-pair survival for the same chunk. Pair = the
@@ -362,6 +396,34 @@ for (const c of perAspect) {
 }
 console.log(
   `ASPECT OVERALL: ${aspectSurvivedAll}/${aspectTotalAll} aspectual forms survived = ${pct(aspectSurvivedAll, aspectTotalAll) ?? "n/a"} — lost forms = aspectual flattening (progressive/habitual wording rewritten under compaction)`,
+);
+
+// QW-C (2027-01-02): position-within-chunk survival table (de-noised pre).
+const bucketRates = [];
+for (const bucket of POSITION_BUCKETS) {
+  const s = positionStats.get(bucket);
+  bucketRates.push(s.total > 0 ? { bucket, rate: s.survived / s.total } : null);
+}
+const live = bucketRates.filter((r) => r !== null);
+const best = live.length > 0 ? live.reduce((a, b) => (b.rate > a.rate ? b : a)) : null;
+const worst = live.length > 0 ? live.reduce((a, b) => (b.rate < a.rate ? b : a)) : null;
+console.log("");
+console.log(
+  "position-within-chunk survival (de-noised pre side; first-occurrence offset, thirds):",
+);
+console.log("bucket        survived/total  survival");
+for (const bucket of POSITION_BUCKETS) {
+  const s = positionStats.get(bucket);
+  console.log(
+    `${bucket.padEnd(13)} ${String(s.survived).padStart(4)}/${String(s.total).padEnd(6)}    ${pct(s.survived, s.total) ?? "n/a"}`,
+  );
+}
+const positionGap =
+  best && worst && best !== worst
+    ? `${(100 * (best.rate - worst.rate)).toFixed(1)}pp (best: ${best.bucket}, worst: ${worst.bucket})`
+    : "n/a";
+console.log(
+  `POSITION best-to-worst bucket gap: ${positionGap} — Spark-Regroup phase-gap reference: 28.71pp; a large gap says segmented compaction dilutes anchors near chunk edges`,
 );
 
 if (overall !== null) {

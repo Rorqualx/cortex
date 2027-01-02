@@ -10,3 +10,9 @@ export declare function attributionForLostAnchor(
   ownerCreatedAt: number,
   containingCreatedAts: ReadonlyArray<number>,
 ): "retained-earlier" | "retained-later" | "extraction-lost";
+// QW-C (2027-01-02): within-chunk position buckets for the survival axis.
+export declare const POSITION_BUCKETS: ReadonlyArray<"head" | "mid" | "tail">;
+export declare function positionBucketForOffset(
+  offset: number,
+  textLength: number,
+): "head" | "mid" | "tail" | null;

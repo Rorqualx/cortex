@@ -114,3 +114,20 @@ export function attributionForLostAnchor(ownerCreatedAt, containingCreatedAts) {
   }
   return times.length > 0 ? "retained-later" : "extraction-lost";
 }
+
+// QW-C (2027-01-02): position-within-chunk buckets (Spark-Regroup,
+// arXiv:2612.50290 §5). Contiguous sparse-attention indexers show periodic
+// weak spots near segment edges (28.71pp best-to-worst phase gap); bucketing
+// anchor survival by within-chunk position tests whether L3 segmented
+// compaction dilutes facts near chunk edges the same way. Lives here (pure,
+// importable) because the audit script runs its CLI body at module scope.
+export const POSITION_BUCKETS = ["head", "mid", "tail"];
+
+/** Bucket a first-occurrence offset into head/mid/tail thirds of the source
+ * text. Returns null for a negative offset (anchor not found — caller skips)
+ * or a non-positive text length. */
+export function positionBucketForOffset(offset, textLength) {
+  if (textLength <= 0 || offset < 0) return null;
+  const rel = offset / textLength;
+  return rel < 1 / 3 ? "head" : rel < 2 / 3 ? "mid" : "tail";
+}

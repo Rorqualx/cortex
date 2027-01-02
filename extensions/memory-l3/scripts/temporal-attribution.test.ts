@@ -4,6 +4,8 @@ import {
   attributionForLostAnchor,
   denoisedTextFromLines,
   isAmbientNoiseRecord,
+  POSITION_BUCKETS,
+  positionBucketForOffset,
   parseSince,
   V18_LANDED_AT,
 } from "./temporal-attribution.mjs";
@@ -138,5 +140,26 @@ describe("attributionForLostAnchor", () => {
 
   it("treats missing arrays as no other chunks", () => {
     expect(attributionForLostAnchor(owner, undefined)).toBe("extraction-lost");
+  });
+});
+
+describe("positionBucketForOffset (QW-C: within-chunk position axis)", () => {
+  it("buckets normalized first-occurrence offsets into thirds", () => {
+    expect(positionBucketForOffset(0, 300)).toBe("head");
+    expect(positionBucketForOffset(99, 300)).toBe("head");
+    // Exactly 1/3 lands in mid; exactly 2/3 in tail.
+    expect(positionBucketForOffset(100, 300)).toBe("mid");
+    expect(positionBucketForOffset(199, 300)).toBe("mid");
+    expect(positionBucketForOffset(200, 300)).toBe("tail");
+    expect(positionBucketForOffset(299, 300)).toBe("tail");
+  });
+
+  it("returns null for negative offsets (anchor not found) or empty text", () => {
+    expect(positionBucketForOffset(-1, 300)).toBeNull();
+    expect(positionBucketForOffset(0, 0)).toBeNull();
+  });
+
+  it("exposes exactly the head/mid/tail buckets the CLI table prints", () => {
+    expect(POSITION_BUCKETS).toEqual(["head", "mid", "tail"]);
   });
 });
