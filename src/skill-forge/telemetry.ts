@@ -23,6 +23,13 @@ export type SkillUsageRecord = {
   taskSucceeded?: boolean;
   /** Stamped post-run (needs a judge or heuristics; may stay absent). */
   invocationOutcome?: SkillInvocationOutcome;
+  /**
+   * Wall time of the skill invocation, whole ms (monotonic clock, from the
+   * tool_execution_end durationMs substrate). Stamped post-run — the
+   * per-skill weight signal for heavy-legacy-skill surfacing and the eCtx
+   * duration-prior substrate; absent until known.
+   */
+  durationMs?: number;
 };
 
 /** Cap on per-skill usage records kept (drops oldest first). */
@@ -49,6 +56,8 @@ export type SkillTelemetryEntry = {
   lastPoolSize?: number;
   lastTaskSucceeded?: boolean;
   lastInvocationOutcome?: SkillInvocationOutcome;
+  /** Most recent recorded invocation wall time, ms; absent until stamped. */
+  lastDurationMs?: number;
 };
 
 async function ensureTelemetryDir(env: NodeJS.ProcessEnv): Promise<string> {
@@ -303,6 +312,8 @@ export async function recordSkillUsageOutcome(params: {
   name: string;
   taskSucceeded?: boolean;
   invocationOutcome?: SkillInvocationOutcome;
+  /** Invocation wall time; finite and non-negative or it is ignored. */
+  durationMs?: number;
   env?: NodeJS.ProcessEnv;
 }): Promise<SkillTelemetryEntry | null> {
   const existing = await readTelemetry({ name: params.name, env: params.env });
@@ -315,6 +326,13 @@ export async function recordSkillUsageOutcome(params: {
   }
   if (params.invocationOutcome !== undefined) {
     wanted.invocationOutcome = params.invocationOutcome;
+  }
+  if (
+    typeof params.durationMs === "number" &&
+    Number.isFinite(params.durationMs) &&
+    params.durationMs >= 0
+  ) {
+    wanted.durationMs = params.durationMs;
   }
   if (Object.keys(wanted).length === 0) {
     return existing;
@@ -341,6 +359,7 @@ export async function recordSkillUsageOutcome(params: {
       ...(wanted.invocationOutcome === undefined
         ? {}
         : { lastInvocationOutcome: wanted.invocationOutcome }),
+      ...(wanted.durationMs === undefined ? {} : { lastDurationMs: wanted.durationMs }),
     };
     // 2026-10-13 fitness gate: the first verified successful task after
     // promotion proves a trial skill in production — flip it to active so the

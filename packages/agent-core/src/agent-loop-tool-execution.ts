@@ -63,6 +63,12 @@ export type ExecutedToolCallOutcome = {
   isError: boolean;
   executionStarted: boolean;
   callerCancelled?: true;
+  /**
+   * Wall time the tool implementation actually ran (implementation start to
+   * outcome settlement), rounded to whole ms. Absent when execution never
+   * started (admission/steering/validation) — those have no runtime to weigh.
+   */
+  durationMs?: number;
 };
 
 export type ReadyToolCallExecution = {
@@ -196,6 +202,16 @@ export async function prepareToolCallExecution(
         let executionStarted = false;
         let implementationStartError: { error: unknown } | undefined;
         let executionFailure: ExecutedToolCallBatch["fatal"];
+        let implementationStartedAt: number | undefined;
+        // Stamp the wall-time the implementation ran onto the outcome. Uses the
+        // monotonic clock so queueing/steering delays outside execute() cannot
+        // skew the per-call weight (heavy-skill surfacing, eCtx priors).
+        const executionDuration = (): { durationMs?: number } =>
+          implementationStartedAt === undefined
+            ? {}
+            : {
+                durationMs: Math.max(0, Math.round(performance.now() - implementationStartedAt)),
+              };
         try {
           if (signal?.aborted) {
             return {
@@ -220,6 +236,7 @@ export async function prepareToolCallExecution(
                 throw error;
               }
               executionStarted = true;
+              implementationStartedAt = performance.now();
             });
             if (implementationStartError) {
               throw implementationStartError.error;
@@ -230,8 +247,9 @@ export async function prepareToolCallExecution(
                   isError: true,
                   executionStarted,
                   callerCancelled: true,
+                  ...executionDuration(),
                 }
-              : { result, isError: false, executionStarted };
+              : { result, isError: false, executionStarted, ...executionDuration() };
           } catch (error) {
             executionFailure = { error: implementationStartError?.error ?? error };
             if (implementationStartError) {
@@ -246,6 +264,7 @@ export async function prepareToolCallExecution(
                 : createToolExecutionErrorResult(error),
               isError: true,
               executionStarted,
+              ...executionDuration(),
               ...(executionStarted &&
               (interruption?.interrupted || (signal?.aborted && error === signal.reason))
                 ? { callerCancelled: true }

@@ -10,8 +10,8 @@ import type {
   Tool,
   ToolResultMessage,
 } from "@openclaw/llm-core";
-import type { ToolInterruptions } from "./tool-interruption.js";
 import type { Static, TSchema } from "typebox";
+import type { ToolInterruptions } from "./tool-interruption.js";
 
 /**
  * Stream function used by the agent loop.
@@ -613,6 +613,8 @@ export type AgentEvent =
       isError: boolean;
       /** False when resolution, preparation, validation, policy, or queued steering prevented execution. */
       executionStarted?: boolean;
+      /** Wall time the tool implementation actually ran, whole ms (monotonic clock); absent when it never started. */
+      durationMs?: number;
       /** Typed pre-execution failure provenance for safe downstream diagnostics. */
       errorKind?: ToolPreExecutionErrorKind;
       hideFromChannelProgress?: boolean;

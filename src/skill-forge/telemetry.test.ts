@@ -188,6 +188,48 @@ describe("skill-forge telemetry", () => {
     expect(judged?.lastInvocationOutcome).toBe("correct");
   });
 
+  it("recordSkillUsageOutcome stamps durationMs onto the pending record and lastDurationMs", async () => {
+    await recordSkillUsage({ name: "heavy", poolSize: 2, env: env() });
+    const stamped = await recordSkillUsageOutcome({
+      name: "heavy",
+      durationMs: 4321,
+      env: env(),
+    });
+    expect(stamped?.usageLog?.[0].durationMs).toBe(4321);
+    expect(stamped?.lastDurationMs).toBe(4321);
+    // Duration drains onto the most recent record still missing it, like the
+    // other post-run stamps.
+    await recordSkillUsage({ name: "heavy", poolSize: 2, env: env() });
+    const second = await recordSkillUsageOutcome({
+      name: "heavy",
+      durationMs: 88,
+      taskSucceeded: true,
+      env: env(),
+    });
+    expect(second?.usageLog?.[1]?.durationMs).toBe(88);
+    expect(second?.usageLog?.[1]?.taskSucceeded).toBe(true);
+    expect(second?.lastDurationMs).toBe(88);
+  });
+
+  it("recordSkillUsageOutcome ignores invalid durationMs values", async () => {
+    await recordSkillUsage({ name: "invalid", poolSize: 1, env: env() });
+    // Negative, non-finite, and NaN durations are dropped: nothing is wanted,
+    // so the entry is returned unchanged (the early no-wanted-fields return).
+    const negative = await recordSkillUsageOutcome({
+      name: "invalid",
+      durationMs: -5,
+      env: env(),
+    });
+    expect(negative?.usageLog?.[0].durationMs).toBeUndefined();
+    expect(negative?.lastDurationMs).toBeUndefined();
+    const infinite = await recordSkillUsageOutcome({
+      name: "invalid",
+      durationMs: Number.POSITIVE_INFINITY,
+      env: env(),
+    });
+    expect(infinite?.usageLog?.[0].durationMs).toBeUndefined();
+  });
+
   it("recordSkillUsageOutcome drains pending records newest-first, then null", async () => {
     await recordSkillUsage({ name: "multi", poolSize: 1, env: env() });
     await recordSkillUsage({ name: "multi", poolSize: 1, env: env() });

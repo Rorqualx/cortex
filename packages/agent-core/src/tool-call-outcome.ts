@@ -63,6 +63,8 @@ export type FinalizedToolCallOutcome = {
   errorKind?: ToolPreExecutionErrorKind;
   hideFromChannelProgress?: boolean;
   resultContentSource?: ObservedToolResultContentSource;
+  /** Wall time the tool implementation ran, whole ms; absent when it never started. */
+  durationMs?: number;
 };
 
 function applyToolResultUpdate(
@@ -123,6 +125,7 @@ export async function finalizeExecutedToolCall(
       result,
       isError,
       executionStarted: executed.executionStarted,
+      ...(executed.durationMs !== undefined ? { durationMs: executed.durationMs } : {}),
       ...(prepared.tool.hideFromChannelProgress === true ? { hideFromChannelProgress: true } : {}),
       ...(executed.executionStarted && !executed.callerCancelled
         ? resolveToolResultContentSource(prepared.tool, executed.result)
